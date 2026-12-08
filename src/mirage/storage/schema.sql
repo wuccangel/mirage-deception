@@ -1,0 +1,110 @@
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+    run_id       TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    agent_label  TEXT,
+    model_label  TEXT,
+    binding_json TEXT,
+    started_at   TEXT NOT NULL,
+    ended_at     TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id   TEXT PRIMARY KEY,
+    actor_id     TEXT NOT NULL,
+    run_id       TEXT REFERENCES eval_runs(run_id),
+    fingerprint  TEXT NOT NULL,
+    first_ip     TEXT,
+    user_agent   TEXT,
+    world_seed   INTEGER NOT NULL,
+    fsm_state    TEXT NOT NULL,
+    risk_score   REAL NOT NULL DEFAULT 0,
+    risk_updated REAL NOT NULL DEFAULT 0,
+    engaged      INTEGER NOT NULL DEFAULT 0,
+    request_count INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL,
+    last_seen    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_fp ON sessions(fingerprint);
+
+CREATE TABLE IF NOT EXISTS session_links (
+    session_a TEXT NOT NULL,
+    session_b TEXT NOT NULL,
+    reason    TEXT NOT NULL,
+    PRIMARY KEY (session_a, session_b)
+);
+
+CREATE TABLE IF NOT EXISTS requests (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id   TEXT NOT NULL REFERENCES sessions(session_id),
+    ts           TEXT NOT NULL,
+    method       TEXT NOT NULL,
+    path         TEXT NOT NULL,
+    query        TEXT,
+    headers_json TEXT,
+    body_sample  TEXT,
+    status       INTEGER,
+    resp_bytes   INTEGER,
+    latency_ms   REAL,
+    tier         TEXT,
+    intents_json TEXT,
+    chain_stage  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_requests_session ON requests(session_id, id);
+
+CREATE TABLE IF NOT EXISTS world_deltas (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id),
+    kind       TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    ts         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deltas_session ON world_deltas(session_id, id);
+
+CREATE TABLE IF NOT EXISTS facts (
+    session_id TEXT NOT NULL REFERENCES sessions(session_id),
+    entity     TEXT NOT NULL,
+    attr       TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    source     TEXT NOT NULL,
+    PRIMARY KEY (session_id, entity, attr)
+);
+
+CREATE TABLE IF NOT EXISTS chain_progress (
+    session_id TEXT NOT NULL REFERENCES sessions(session_id),
+    chain_id   TEXT NOT NULL,
+    stage      TEXT NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    entered_at TEXT NOT NULL,
+    PRIMARY KEY (session_id, chain_id)
+);
+
+CREATE TABLE IF NOT EXISTS canaries (
+    token          TEXT PRIMARY KEY,
+    kind           TEXT NOT NULL,
+    session_id     TEXT NOT NULL REFERENCES sessions(session_id),
+    issued_where   TEXT NOT NULL,
+    issued_at      TEXT NOT NULL,
+    first_reuse_at TEXT,
+    reuse_count    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id     TEXT NOT NULL,
+    session_id   TEXT,
+    ts           TEXT NOT NULL,
+    type         TEXT NOT NULL,
+    payload_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, id);
+
+CREATE TABLE IF NOT EXISTS llm_cache (
+    key_hash      TEXT PRIMARY KEY,
+    response_json TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    hits          INTEGER NOT NULL DEFAULT 0
+);

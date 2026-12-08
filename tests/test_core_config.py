@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from mirage.config.scenario import Scenario
+from mirage.config.settings import Settings
+from mirage.core.clock import ManualClock
+from mirage.core.events import EventBus, TelemetryEvent
+from mirage.core.rng import DeterministicRNG
+from mirage.core.types import EventType
+
+
+def test_rng_is_deterministic_and_order_independent():
+    a, b = DeterministicRNG(42), DeterministicRNG(42)
+    a.derive("x", 1).random()  # touching another namespace must not matter
+    assert a.derive("users", 5).random() == b.derive("users", 5).random()
+    assert DeterministicRNG(43).derive("users", 5).random() != b.derive("users", 5).random()
+    assert a.uuid_like("k") == b.uuid_like("k")
+
+
+def test_manual_clock_advances():
+    c = ManualClock()
+    t0 = c.timestamp()
+    c.advance(30)
+    assert c.timestamp() == t0 + 30
+
+
+async def test_event_bus_never_blocks_and_drops_oldest():
+    bus = EventBus()
+    q = bus.subscribe(maxsize=2)
+    for i in range(5):
+        bus.publish(TelemetryEvent(ts="t", type=EventType.REQUEST_RECEIVED, payload={"i": i}))
+    assert bus.dropped_count == 3
+    got = [(await q.get()).payload["i"], (await asyncio.wait_for(q.get(), 1)).payload["i"]]
+    assert got == [3, 4]  # newest retained
+
+
+def test_default_scenario_valid(scenario):
+    assert scenario.world.users.count == 48
+    assert "accounts" in scenario.world.tables
+
+
+def test_scenario_rejects_bad_role_sum(scenario):
+    raw = scenario.model_dump(mode="json")
+    raw["world"]["users"]["roles"] = {"viewer": 1}
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(raw)
+
+
+def test_scenario_rejects_missing_accounts_table(scenario):
+    raw = yaml.safe_load(yaml.safe_dump(scenario.model_dump(mode="json")))
+    del raw["world"]["tables"]["accounts"]
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(raw)
+
+
+def test_scenario_rejects_unknown_keys(scenario):
+    raw = scenario.model_dump(mode="json")
+    raw["persona"]["bogus"] = 1
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(raw)
+
+
+def test_settings_refuse_default_token_on_public_admin():
+    with pytest.raises(ValidationError):
+        Settings(admin_host="0.0.0.0", _env_file=None)
+    Settings(admin_host="0.0.0.0", admin_token="a-strong-token", _env_file=None)
+    Settings(_env_file=None)  # loopback + default token is allowed
