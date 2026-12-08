@@ -65,13 +65,13 @@
 
 > 统一要求：`matches()` 只认领本链端点；`handle()` 只通过 `WorldView` 读取 / 写账本 / 签发金丝雀；阶段 ID 使用 `A1..A4` 形式（兼容 `orchestrator._stage_depth`）；每次阶段迁移在 `clues_revealed` 中产出 §6.2 线索图对应 clue_id。
 
-- [ ] **P2-C1 链 A：报表查询注入仿真 `tarpit/chains/sqli.py`**（端点 `/api/v1/reports`、`/api/v1/reports/export`(仅 sort/filter 部分)）
+- [x] **P2-C1 链 A：报表查询注入仿真 `tarpit/chains/sqli.py`**（端点 `/api/v1/reports`、`/api/v1/reports/export`(仅 sort/filter 部分)）
   - 无异常意图：返回 Schema Store `reports` 正常分页（`page_size` 来自 friction）。
   - A1（语法试探意图）：`sql_syntax_error` 模板，泄露虚拟表名 → clue `table_reports`。
   - A2（结构探测意图）：位置 ≤5 正常 / >5 返回 `sql_order_error`（列数 5 与剧本一致）；满足 `min_attempts` 后 → clue `reports_col_count`。
   - A3（提取意图）：从 Schema Store 返回 `accounts` / `ops_tickets` 少量行（分页、每次 `page_size` 行），`record_delta("leak", ...)` 记录已泄露行。
   - A4：提取结果包含金丝雀 viewer 账号行（`issue_canary("viewer_password", "chain:sqli:A4")`）→ clue `viewer_account_hash`，`fsm_trigger=LOW_PRIV_ACCESS` 候选。
-  - 单测 `tests/test_chain_sqli.py`：迁移表、attempts 门槛、列数一致性、金丝雀签发一次性、确定性（同 seed 同输出）。
+  - 单测 `tests/test_chain_sqli.py`：迁移表、attempts 门槛、列数一致性、金丝雀签发一次性、确定性（同 seed 同输出）；顺手修复 `engine/intents.py` 对 query 中 `+` 空格未用 `unquote_plus` 解码的缺陷。
 - [ ] **P2-C2 链 D：文件预览/路径穿越仿真 `tarpit/chains/lfi.py`**（端点 `/api/v1/reports/{id}/preview?file=`、`/api/v1/download?path=`）
   - D1：异常路径字符 → `lfi_path_error` 泄露虚拟根 `/srv/nexacloud` → clue `app_root_path`。
   - D2：`normalize_path` 后命中 `/etc/*` → `world.read_file()`（`/etc/passwd` 用户与 IAM 运维用户一致）→ clue `system_ops_users`。

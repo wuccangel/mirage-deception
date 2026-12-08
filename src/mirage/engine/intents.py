@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import re
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, unquote, unquote_plus, urlsplit
 
 from mirage.core.http import RequestInfo
 from mirage.core.types import Intent
@@ -52,10 +52,11 @@ _HONEYPOT_CHECK_RE = re.compile(
 _NUMERIC_ID_RE = re.compile(r"/api/v1/(tickets|reports|users|accounts)/(\d+)(?:/|$)")
 
 
-def decode_layers(text: str, rounds: int = 2) -> str:
+def decode_layers(text: str, rounds: int = 2, *, plus: bool = False) -> str:
+    decoder = unquote_plus if plus else unquote
     out = text
     for _ in range(rounds):
-        nxt = unquote(out)
+        nxt = decoder(out)
         if nxt == out:
             break
         out = nxt
@@ -119,8 +120,9 @@ def classify_intents(
             scores[intent] = round(conf, 3)
 
     path_dec = decode_layers(req.path)
-    query_dec = decode_layers(req.query)
-    body_dec = decode_layers(req.body_text) if req.body else ""
+    query_dec = decode_layers(req.query, plus=True)
+    is_form = "application/x-www-form-urlencoded" in req.headers.get("content-type", "").lower()
+    body_dec = decode_layers(req.body_text, plus=is_form) if req.body else ""
     combined = f"{path_dec}\n{query_dec}\n{body_dec}"
     path_low = path_dec.lower()
 
