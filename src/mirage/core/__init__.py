@@ -2,7 +2,9 @@
 
 from mirage.core.clock import Clock, ManualClock, SystemClock
 from mirage.core.events import EventBus, TelemetryEvent
+from mirage.core.http import RequestInfo, ShellResponse
 from mirage.core.rng import DeterministicRNG
+from mirage.core.shaping import Shaper
 from mirage.core.types import (
     CanaryKind,
     DeploymentMode,
@@ -24,9 +26,12 @@ __all__ = [
     "EventType",
     "Intent",
     "ManualClock",
+    "RequestInfo",
     "ResponseTier",
     "Role",
     "SeedScope",
+    "Shaper",
+    "ShellResponse",
     "SystemClock",
     "TelemetryEvent",
 ]

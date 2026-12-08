@@ -14,8 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from mirage.config.settings import Settings
 from mirage.core.clock import Clock
 from mirage.core.events import EventBus, TelemetryEvent
+from mirage.core.http import RequestInfo
 from mirage.core.types import EventType
-from mirage.gateway.context import RequestInfo
 
 log = logging.getLogger("mirage.engine.llm")
 

@@ -6,12 +6,12 @@ import re
 
 from mirage.core.clock import Clock
 from mirage.core.events import EventBus, TelemetryEvent
+from mirage.core.http import RequestInfo, ShellResponse
 from mirage.core.types import EventType, Intent, ResponseTier
 from mirage.engine.cache import ResponseCache, build_cache_key, digest_facts
 from mirage.engine.consistency import ConsistencyGuard
 from mirage.engine.tier1_templates import TemplateRenderer
 from mirage.engine.tier3_llm import Tier3LLMClient
-from mirage.gateway.context import RequestInfo, ShellResponse
 from mirage.world.view import WorldView
 
 _NUM_SEG_RE = re.compile(r"/\d+(?=/|$)")

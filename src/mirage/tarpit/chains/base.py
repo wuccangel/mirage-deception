@@ -5,10 +5,10 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
+from mirage.core.http import RequestInfo, ShellResponse
+from mirage.core.shaping import Shaper
 from mirage.core.types import Intent
 from mirage.engine.pipeline import ResponseEngine
-from mirage.gateway.context import RequestInfo, ShellResponse
-from mirage.gateway.shaping import Shaper
 from mirage.storage.repos import ChainProgressRecord
 from mirage.world.fsm import Trigger
 from mirage.world.view import WorldView

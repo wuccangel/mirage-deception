@@ -42,12 +42,12 @@
 
 ### P2-A 架构整理（先做，避免后续返工）
 
-- [ ] **P2-A1 下沉公共请求/响应模型**
-  - 新建 `core/http.py`（或 `core/context.py`）：迁移 `RequestInfo`、`ShellResponse`；`Shaper` 迁移至 `core/shaping.py`（若其仅依赖 `Clock`）。
+- [x] **P2-A1 下沉公共请求/响应模型**
+  - 新建 `core/http.py`：迁移 `RequestInfo`、`ShellResponse`；`Shaper` 迁移至 `core/shaping.py`（仅依赖 `Clock` 与 `ShellResponse`）；补充 `tarpit/__init__.py`。
   - `gateway/context.py`、`gateway/shaping.py` 改为 re-export，保证阶段一测试不改动即可通过。
   - `engine/*`、`tarpit/*` 改为从 `core` 导入。
-  - 验收：`grep -rn "mirage.gateway" src/mirage/{engine,tarpit,world}` 为空；全量测试通过。
-- [ ] **P2-A2 依赖方向静态测试**：在 `tests/test_isolation.py` 新增 `test_layer_dependency_direction`，断言 `world/` 不导入 `engine|tarpit|gateway`，`engine/` 不导入 `tarpit|gateway`，`tarpit/` 不导入 `gateway`。
+  - 验收：`grep -rn --include="*.py" "mirage.gateway" src/mirage/{engine,tarpit,world}` 为空；全量测试通过。
+- [x] **P2-A2 依赖方向静态测试**：在 `tests/test_isolation.py` 新增基于 AST 的 `test_layer_dependency_direction`，断言 `core`/`config`/`storage`/`world`/`engine`/`tarpit`/`telemetry` 严格遵循单向依赖。
 
 ### P2-B 链公共设施
 

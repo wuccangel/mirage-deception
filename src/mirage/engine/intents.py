@@ -11,8 +11,8 @@ import json
 import re
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from mirage.core.http import RequestInfo
 from mirage.core.types import Intent
-from mirage.gateway.context import RequestInfo
 
 _RECON_PATHS = (
     "/.git",

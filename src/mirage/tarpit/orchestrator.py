@@ -7,11 +7,11 @@ from dataclasses import dataclass, field
 from mirage.config.scenario import Scenario
 from mirage.core.clock import Clock
 from mirage.core.events import EventBus, TelemetryEvent
+from mirage.core.http import RequestInfo, ShellResponse
+from mirage.core.shaping import Shaper
 from mirage.core.types import EventType, Intent
 from mirage.engine.intents import classify_intents
 from mirage.engine.pipeline import ResponseEngine
-from mirage.gateway.context import RequestInfo, ShellResponse
-from mirage.gateway.shaping import Shaper
 from mirage.storage.repos import ChainProgressRepo, SessionRecord
 from mirage.tarpit.chains.base import BaseChain, ChainContext
 from mirage.tarpit.clue_graph import ClueGraph

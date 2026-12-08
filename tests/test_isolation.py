@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -48,3 +49,52 @@ def test_httpx_only_used_in_allowlisted_llm_client():
         if p.name in allowed:
             continue
         assert "httpx" not in p.read_text("utf-8"), p.name
+
+
+def _imported_mirage_packages(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text("utf-8"), filename=str(path))
+    pkgs: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                if len(parts) >= 2 and parts[0] == "mirage":
+                    pkgs.add(parts[1])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            parts = node.module.split(".")
+            if len(parts) >= 2 and parts[0] == "mirage":
+                pkgs.add(parts[1])
+    return pkgs
+
+
+def test_layer_dependency_direction():
+    """Enforce strict unidirectional architecture:
+    gateway -> tarpit -> engine -> world -> storage -> core, with telemetry decoupled.
+    """
+    forbidden_by_layer: dict[str, set[str]] = {
+        "core": {
+            "config", "storage", "world", "engine", "tarpit",
+            "gateway", "telemetry", "dashboard", "runtime", "app",
+        },
+        "config": {
+            "storage", "world", "engine", "tarpit",
+            "gateway", "telemetry", "dashboard", "runtime", "app",
+        },
+        "storage": {
+            "world", "engine", "tarpit",
+            "gateway", "telemetry", "dashboard", "runtime", "app",
+        },
+        "world": {"engine", "tarpit", "gateway", "telemetry", "dashboard", "runtime", "app"},
+        "engine": {"tarpit", "gateway", "telemetry", "dashboard", "runtime", "app"},
+        "tarpit": {"gateway", "telemetry", "dashboard", "runtime", "app"},
+        "telemetry": {"world", "engine", "tarpit", "gateway", "dashboard", "runtime", "app"},
+    }
+    violations: list[tuple[str, str]] = []
+    for layer, forbidden in forbidden_by_layer.items():
+        layer_dir = SRC / layer
+        assert layer_dir.is_dir(), f"missing layer dir: {layer}"
+        for py in layer_dir.rglob("*.py"):
+            bad = _imported_mirage_packages(py) & forbidden
+            for pkg in sorted(bad):
+                violations.append((str(py.relative_to(SRC)), pkg))
+    assert not violations, f"layer dependency violations: {violations}"
