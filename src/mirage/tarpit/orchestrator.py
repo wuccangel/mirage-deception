@@ -13,6 +13,7 @@ from mirage.core.types import EventType, Intent
 from mirage.engine.intents import classify_intents
 from mirage.engine.pipeline import ResponseEngine
 from mirage.storage.repos import ChainProgressRepo, SessionRecord
+from mirage.tarpit.chains._util import stage_depth
 from mirage.tarpit.chains.base import BaseChain, ChainContext
 from mirage.tarpit.clue_graph import ClueGraph
 from mirage.tarpit.friction import FrictionController
@@ -94,7 +95,7 @@ class TarpitOrchestrator:
 
         # Evaluate behavioral signals even before chain matching
         all_progress = await self._progress.list_for_session(session.session_id)
-        max_depth = max((_stage_depth(p.stage) for p in all_progress), default=0)
+        max_depth = max((stage_depth(p.stage) for p in all_progress), default=0)
         global_friction = self.friction.evaluate(
             base_min_attempts=1,
             stage_depth=max_depth,
@@ -125,7 +126,10 @@ class TarpitOrchestrator:
             prog = await self._progress.get(session.session_id, chain.chain_id)
             cur_stage = prog.stage if prog else ""
             cur_attempts = prog.attempts if prog else 0
-            cur_depth = _stage_depth(cur_stage)
+            cur_depth = stage_depth(cur_stage)
+            # D-F7: min_attempts[cur_stage] gates transition out of cur_stage.
+            # Because advance() resets attempts to 0 on stage change, cur_attempts
+            # equals consecutive non-advancing attempts at cur_stage.
             base_min = self._min_attempts_for(chain.chain_id, cur_stage)
             decision = self.friction.evaluate(
                 base_min_attempts=base_min,
@@ -215,9 +219,3 @@ class TarpitOrchestrator:
             )
 
         return OrchestratorResult(handled=False, intents=intents, depth=0)
-
-
-def _stage_depth(stage: str) -> int:
-    if len(stage) >= 2 and stage[1].isdigit():
-        return int(stage[1])
-    return 0

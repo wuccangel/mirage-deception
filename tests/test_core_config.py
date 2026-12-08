@@ -65,6 +65,21 @@ def test_scenario_rejects_unknown_keys(scenario):
         Scenario.model_validate(raw)
 
 
+def test_scenario_validates_chain_min_attempts(scenario):
+    assert scenario.chains.sqli.min_attempts["A2"] == 3
+    assert scenario.chains.lfi.min_attempts["D3"] == 2
+
+    bad_stage = scenario.model_dump(mode="json")
+    bad_stage["chains"]["sqli"]["min_attempts"]["B1"] = 2
+    with pytest.raises(ValidationError, match="unknown stage 'B1'"):
+        Scenario.model_validate(bad_stage)
+
+    bad_count = scenario.model_dump(mode="json")
+    bad_count["chains"]["lfi"]["min_attempts"]["D1"] = 0
+    with pytest.raises(ValidationError, match="must be between 1 and 50"):
+        Scenario.model_validate(bad_count)
+
+
 def test_settings_refuse_default_token_on_public_admin():
     with pytest.raises(ValidationError):
         Settings(admin_host="0.0.0.0", _env_file=None)

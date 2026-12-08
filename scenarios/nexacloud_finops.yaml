@@ -73,10 +73,19 @@ gateway:
     - { kind: path_prefix, match: "/debug", weight: 50, label: debug_probe }
 
 chains:
-  sqli: { enabled: true }
-  jwt_idor: { enabled: true }
-  ssrf: { enabled: true }
-  lfi: { enabled: true }
+  # min_attempts[stage]: attempts required while staying at `stage` to advance to the next stage
+  sqli:
+    enabled: true
+    min_attempts: { A1: 1, A2: 3, A3: 2 }
+  jwt_idor:
+    enabled: true
+    min_attempts: { B1: 1, B2: 2 }
+  ssrf:
+    enabled: true
+    min_attempts: { C1: 1, C2: 2 }
+  lfi:
+    enabled: true
+    min_attempts: { D1: 1, D2: 1, D3: 2 }
 
 friction:
   base_latency_ms: 45

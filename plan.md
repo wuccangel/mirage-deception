@@ -51,15 +51,15 @@
 
 ### P2-B 链公共设施
 
-- [ ] **P2-B1 链辅助工具 `tarpit/chains/_util.py`**
-  - `json_response(status, obj)`、`advance(ctx, next_stage, ...) -> ChainOutcome`（attempts 清零、`stage_changed=True`）、`near_miss(ctx, resp) -> ChainOutcome`（attempts+1）、`stay(ctx, resp)`。
+- [x] **P2-B1 链辅助工具 `tarpit/chains/_util.py`**
+  - `json_response(status, obj)`、`template_response(...)`、`advance(ctx, ...)`（attempts 清零、`stage_changed=True`；同阶段重入时累加 attempts）、`near_miss(ctx, ...)`、`stay(ctx, ...)`、`pick_progressive(pool, attempt)`。
   - `should_break_through(ctx) -> bool`：`ctx.current_attempts + 1 >= ctx.required_attempts`。
-  - 统一 `depth` 计算：由阶段号推导（A1→1 … A4→4）。
-- [ ] **P2-B2 Near-miss 模板池扩充 `engine/tier1_templates.py`**
-  - 每条链每阶段 ≥2 条半成功反馈模板，按 `attempts` **单调递进**选择（第 n 次给出比第 n-1 次多一点信息），选择函数确定性（`session_rng` + attempts）。
-  - 新增模板（示例名）：`sql_union_mismatch`、`sql_page_hint`、`lfi_not_found`、`lfi_permission_denied`、`ticket_forbidden`、`webhook_result`、`webhook_timeout`、`object_store_listing`。
-  - 验收：模板全部经 `SandboxedEnvironment` + `StrictUndefined` 渲染单测；不含 `ConsistencyGuard` 禁止字样。
-- [ ] **P2-B3 剧本补充**：`scenarios/nexacloud_finops.yaml` 增加 `chains.sqli.min_attempts: {A1: 1, A2: 3, A3: 2}` 等；在 `config/scenario.py` 注释中写明 D-F7 语义；`check-scenario` 校验 min_attempts 的键必须是该链合法阶段 ID。
+  - 统一 `stage_depth` 计算并在 `orchestrator.py` 中复用与补注释（对应 F6）。
+- [x] **P2-B2 Near-miss 模板池扩充 `engine/tier1_templates.py`**
+  - 每条链提供递进式模板池 `PROGRESSIVE_POOLS` 与 `render_progressive(pool_name, attempt, context)`，新增 `jesc` JSON 转义过滤器防止含引号/换行的用户输入破坏 JSON 语法。
+  - 覆盖 4 条链全部阶段提示与边界错误（`sql_syntax_near_miss_*`、`sql_order_near_miss_*`、`sql_union_mismatch`、`sql_page_hint`、`lfi_path_near_miss_1`、`lfi_not_found`、`lfi_is_directory`、`lfi_permission_denied`、`jwt_near_miss_*`、`ticket_forbidden_*`、`admin_approval_invalid`、`webhook_timeout`、`webhook_refused`、`webhook_result`）。
+  - 验收：全模板经 `SandboxedEnvironment` + `StrictUndefined` + 特殊字符渲染校验为合法 JSON，且不含 `ConsistencyGuard` 禁止字样（见 `tests/test_chain_common.py`）。
+- [x] **P2-B3 剧本补充**：`scenarios/nexacloud_finops.yaml` 增加四链 `min_attempts`；`config/scenario.py` 注释写明 D-F7 语义并校验 `min_attempts` 阶段 ID 合法性与取值范围（1..50）。
 
 ### P2-C 四条链状态机（每条链 = 实现 + 单测，独立提交）
 

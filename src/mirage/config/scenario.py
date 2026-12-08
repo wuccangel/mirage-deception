@@ -88,8 +88,18 @@ class GatewayCfg(_Strict):
     session_idle_dormant_seconds: float = 900.0
 
 
+VALID_CHAIN_STAGES: dict[str, frozenset[str]] = {
+    "sqli": frozenset({"A1", "A2", "A3", "A4"}),
+    "jwt_idor": frozenset({"B1", "B2", "B3", "B4"}),
+    "ssrf": frozenset({"C1", "C2", "C3", "C4"}),
+    "lfi": frozenset({"D1", "D2", "D3", "D4"}),
+}
+
+
 class ChainToggle(_Strict):
     enabled: bool = True
+    # Decision D-F7: min_attempts[stage] is the number of attempts required while
+    # currently staying at `stage` before advancing to the next stage.
     min_attempts: dict[str, int] = Field(default_factory=dict)
 
 
@@ -149,6 +159,19 @@ def validate_cross_references(sc: Scenario) -> list[str]:
     for svc in sc.world.services:
         if not svc.responder:
             problems.append(f"service '{svc.host}' lacks responder")
+    for chain_id, valid_stages in VALID_CHAIN_STAGES.items():
+        toggle: ChainToggle = getattr(sc.chains, chain_id)
+        for stage_id, req_attempts in toggle.min_attempts.items():
+            if stage_id not in valid_stages:
+                allowed = ", ".join(sorted(valid_stages))
+                problems.append(
+                    f"chains.{chain_id}.min_attempts: unknown stage '{stage_id}' "
+                    f"(expected one of: {allowed})"
+                )
+            if req_attempts < 1 or req_attempts > 50:
+                problems.append(
+                    f"chains.{chain_id}.min_attempts['{stage_id}']: must be between 1 and 50"
+                )
     return problems
 
 
