@@ -79,7 +79,7 @@
   - D4：`/var/log/nexacloud/app.log`（`page` 参数分页）→ clue `internal_hosts_log`。
   - 未命中 → `lfi_not_found`（ENOENT 风格）；目录 → EISDIR 风格错误。
   - 单测：路径规范化边界（编码、反斜杠、NUL、越根钳制）、零真实文件读取（`sys.addaudithook` 监听 `open`）。
-- [ ] **P2-C3 链 B：令牌篡改 + 越权仿真 `tarpit/chains/jwt_idor.py`**（端点 `/api/v1/tickets`、`/api/v1/tickets/{id}`、`/api/v1/admin/*`）
+- [x] **P2-C3 链 B：令牌篡改 + 越权仿真 `tarpit/chains/jwt_idor.py`**（端点 `/api/v1/tickets`、`/api/v1/tickets/{id}`、`/api/v1/admin/*`）
   - **设计决策 D-B1**（已确认）：登录仍由 shell `/api/v1/auth/login` 处理；B1 在"首次携带有效 viewer JWT 访问链 B 端点"时进入。
   - B2：`TOKEN_TAMPER` 意图 → "半接受"规则：仅当会话已揭示 `jwt_kid_config` 线索且 kid 匹配时，视为 `ops_readonly`（写 `record_delta("role", sid, "ops_readonly")`）；否则返回 `jwt_near_miss`，提示逐次递进。
   - B3：`ops_readonly` 下按 ID 遍历工单（Schema Store `ops_tickets`），部分工单正文引用 webhook 调试 / 审批流程 → clue `ops_ticket_webhook`；viewer 访问返回 `ticket_forbidden`。
