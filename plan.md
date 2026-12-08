@@ -72,7 +72,7 @@
   - A3（提取意图）：从 Schema Store 返回 `accounts` / `ops_tickets` 少量行（分页、每次 `page_size` 行），`record_delta("leak", ...)` 记录已泄露行。
   - A4：提取结果包含金丝雀 viewer 账号行（`issue_canary("viewer_password", "chain:sqli:A4")`）→ clue `viewer_account_hash`，`fsm_trigger=LOW_PRIV_ACCESS` 候选。
   - 单测 `tests/test_chain_sqli.py`：迁移表、attempts 门槛、列数一致性、金丝雀签发一次性、确定性（同 seed 同输出）；顺手修复 `engine/intents.py` 对 query 中 `+` 空格未用 `unquote_plus` 解码的缺陷。
-- [ ] **P2-C2 链 D：文件预览/路径穿越仿真 `tarpit/chains/lfi.py`**（端点 `/api/v1/reports/{id}/preview?file=`、`/api/v1/download?path=`）
+- [x] **P2-C2 链 D：文件预览/路径穿越仿真 `tarpit/chains/lfi.py`**（端点 `/api/v1/reports/{id}/preview?file=`、`/api/v1/download?path=`）
   - D1：异常路径字符 → `lfi_path_error` 泄露虚拟根 `/srv/nexacloud` → clue `app_root_path`。
   - D2：`normalize_path` 后命中 `/etc/*` → `world.read_file()`（`/etc/passwd` 用户与 IAM 运维用户一致）→ clue `system_ops_users`。
   - D3：命中 `/srv/nexacloud/config/app.yaml` → 自动签发 `db_password/jwt_kid/api_key` → clue `jwt_kid_config`。
