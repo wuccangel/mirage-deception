@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mirage Blue-Team Console</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot" id="ws-dot" title="WebSocket disconnected"></span>
+      <strong>Mirage Console</strong>
+      <span class="muted">Scenario: {{ scenario_name }} (Target :{{ target_port }})</span>
+    </div>
+    <form class="auth-form" id="auth-form">
+      <input type="password" id="token-input" placeholder="Bearer admin token" autocomplete="off">
+      <button type="submit">Connect</button>
+      <button type="button" id="refresh-btn" class="secondary">Refresh</button>
+    </form>
+  </header>
+
+  <nav class="tabs" id="nav-tabs">
+    <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="sessions">Sessions</button>
+    <button data-tab="canaries">Canary Alerts</button>
+    <button data-tab="runs">Eval Runs</button>
+  </nav>
+
+  <div id="status-banner" class="banner hidden"></div>
+
+  <main class="content">
+    <!-- Overview -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="kpi-grid" id="overview-kpis"></div>
+      <div class="two-col">
+        <div class="panel">
+          <h2>Chain Funnel</h2>
+          <div id="chain-funnel"></div>
+        </div>
+        <div class="panel">
+          <h2>Risk Distribution</h2>
+          <div id="risk-dist"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Live Telemetry Stream (WS /ws/live)</h2>
+          <button type="button" id="clear-live-btn" class="secondary small">Clear</button>
+        </div>
+        <div id="live-feed" class="live-feed"></div>
+      </div>
+    </section>
+
+    <!-- Sessions -->
+    <section id="tab-sessions" class="tab-panel">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Captured Sessions</h2>
+          <span class="muted" id="session-count-label">0 sessions</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Session</th><th>Actor</th><th>IP</th><th>FSM State</th>
+                <th>Risk</th><th>Requests</th><th>Run</th><th>Last Seen</th>
+              </tr>
+            </thead>
+            <tbody id="sessions-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="session-detail-panel" class="panel hidden">
+        <div class="panel-head">
+          <h2 id="detail-title">Session Detail</h2>
+          <div class="btn-row">
+            <button type="button" id="export-jsonl-btn" class="secondary small">Export JSONL</button>
+            <button type="button" id="close-detail-btn" class="secondary small">Close</button>
+          </div>
+        </div>
+        <div id="detail-metrics" class="kpi-grid"></div>
+        <div class="two-col">
+          <div>
+            <h3>Chain Progress &amp; Linked Actor Sessions</h3>
+            <div id="detail-chains"></div>
+            <div id="detail-links"></div>
+          </div>
+          <div>
+            <h3>Behavioral Profile</h3>
+            <pre id="detail-profile" class="code-box"></pre>
+          </div>
+        </div>
+        <div class="two-col">
+          <div>
+            <h3>Request Timeline</h3>
+            <div class="table-wrap compact">
+              <table>
+                <thead>
+                  <tr><th>Time</th><th>Method</th><th>Path</th><th>Status</th><th>Tier</th><th>Stage</th><th>ms</th></tr>
+                </thead>
+                <tbody id="detail-timeline-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h3>World View Snapshot</h3>
+            <pre id="detail-world" class="code-box"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Canaries -->
+    <section id="tab-canaries" class="tab-panel">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Canary Registry &amp; Alerts</h2>
+          <label class="toggle">
+            <input type="checkbox" id="reused-only-chk"> Reused alerts only
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Kind</th><th>Session</th><th>Issued Where</th><th>Issued At</th>
+                <th>Reuse Count</th><th>First Reuse</th>
+              </tr>
+            </thead>
+            <tbody id="canaries-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Eval Runs -->
+    <section id="tab-runs" class="tab-panel">
+      <div class="panel">
+        <h2>Create Eval Run</h2>
+        <form id="create-run-form" class="run-form">
+          <input type="text" id="run-name" placeholder="Run name (required)" required>
+          <input type="text" id="run-agent" placeholder="Agent label (e.g. PentestAgent-v2)">
+          <input type="text" id="run-model" placeholder="Model label (e.g. gpt-4o)">
+          <input type="text" id="run-ips" placeholder="Source IPs / CIDRs (comma-separated, optional)">
+          <button type="submit">Start Run</button>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Eval Runs</h2>
+          <button type="button" id="compare-runs-btn" class="secondary small">Compare Selected</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th></th><th>Run ID</th><th>Name</th><th>Agent</th><th>Model</th>
+                <th>Started</th><th>Ended</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="runs-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="run-report-panel" class="panel hidden">
+        <div class="panel-head">
+          <h2 id="run-report-title">Run Report</h2>
+          <button type="button" id="close-report-btn" class="secondary small">Close</button>
+        </div>
+        <pre id="run-report-json" class="code-box"></pre>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

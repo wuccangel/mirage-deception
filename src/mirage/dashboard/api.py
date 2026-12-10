@@ -1,0 +1,260 @@
+"""REST API endpoints for the blue-team admin console (§9, P3-C1)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse, PlainTextResponse
+from pydantic import BaseModel, Field
+
+from mirage.telemetry.profiler import profile_session
+from mirage.telemetry.replay import export_session_jsonl
+from mirage.telemetry.reports import (
+    build_run_report,
+    compare_run_reports,
+    render_run_report_html,
+)
+from mirage.telemetry.scoring import score_session
+
+if TYPE_CHECKING:
+    from mirage.runtime import Runtime
+
+_CHAIN_IDS = ("sqli", "jwt_idor", "ssrf", "lfi")
+
+
+class CreateRunBody(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    agent_label: str | None = Field(default=None, max_length=120)
+    model_label: str | None = Field(default=None, max_length=120)
+    binding: dict[str, Any] = Field(default_factory=dict)
+
+
+def _slots_dict(obj: Any) -> dict[str, Any]:
+    return {slot: getattr(obj, slot) for slot in obj.__slots__}
+
+
+def _stage_depth(stage: str) -> int:
+    if len(stage) >= 2 and stage[1:].isdigit():
+        return int(stage[1:])
+    return 0
+
+
+async def _load_session_bundle(rt: Runtime, rec: Any) -> dict[str, Any]:
+    sid = rec.session_id
+    reqs = await rt.requests.list_for_session(sid, limit=1000)
+    evs = await rt.events.list_for_session(sid, limit=2000)
+    cans = await rt.canaries.list_for_session(sid)
+    progs = [_slots_dict(p) for p in await rt.chain_progress.list_for_session(sid)]
+    profile = profile_session(reqs, evs, canaries=cans, chain_progress=progs)
+    metrics = score_session(reqs, evs, cans, progs)
+    return {
+        "session": _slots_dict(rec),
+        "requests": reqs,
+        "events": evs,
+        "canaries": cans,
+        "chain_progress": progs,
+        "profile": profile,
+        "metrics": metrics,
+    }
+
+
+async def _build_run_report_for_id(rt: Runtime, run_id: str) -> dict[str, Any]:
+    run_rec = await rt.eval_runs.get(run_id)
+    if run_rec is None:
+        raise HTTPException(status_code=404, detail="eval run not found")
+    await rt.sink.flush()
+    sessions = await rt.sessions.list_for_run(run_id)
+    bundles = [await _load_session_bundle(rt, s) for s in sessions]
+    return build_run_report(_slots_dict(run_rec), bundles)
+
+
+def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None:
+    """Mount all authenticated REST endpoints onto the admin FastAPI app."""
+
+    @app.get("/healthz", dependencies=auth_deps)
+    async def healthz() -> dict[str, Any]:
+        return {"status": "ok", "event_drops": rt.bus.dropped_count}
+
+    @app.get("/api/overview", dependencies=auth_deps)
+    async def overview() -> dict[str, Any]:
+        await rt.sink.flush()
+        sessions = await rt.sessions.list_recent(limit=500)
+        canaries = await rt.canaries.list_recent(limit=500)
+        reused = [c for c in canaries if int(c.get("reuse_count", 0)) > 0]
+        runs = await rt.eval_runs.list_all(limit=100)
+        active_runs = [r for r in runs if r.ended_at is None]
+        progress_rows = await rt.chain_progress.list_all()
+
+        risk_buckets = {"low": 0, "medium": 0, "high": 0, "critical": 0}
+        for s in sessions:
+            if s.risk_score >= 100:
+                risk_buckets["critical"] += 1
+            elif s.risk_score >= 60:
+                risk_buckets["high"] += 1
+            elif s.risk_score >= 25:
+                risk_buckets["medium"] += 1
+            else:
+                risk_buckets["low"] += 1
+
+        funnel: dict[str, dict[str, Any]] = {
+            cid: {"sessions": 0, "max_depth": 0, "stages": {}} for cid in _CHAIN_IDS
+        }
+        for p in progress_rows:
+            slot = funnel.setdefault(p.chain_id, {"sessions": 0, "max_depth": 0, "stages": {}})
+            slot["sessions"] += 1
+            slot["max_depth"] = max(slot["max_depth"], _stage_depth(p.stage))
+            stages = slot["stages"]
+            stages[p.stage] = stages.get(p.stage, 0) + 1
+
+        return {
+            "total_sessions": len(sessions),
+            "engaged_sessions": sum(1 for s in sessions if s.engaged),
+            "total_requests": sum(s.request_count for s in sessions),
+            "canaries_issued": len(canaries),
+            "canaries_reused": len(reused),
+            "active_runs": len(active_runs),
+            "event_drops": rt.bus.dropped_count,
+            "risk_distribution": risk_buckets,
+            "chain_funnel": funnel,
+            "recent_canary_alerts": reused[:15],
+        }
+
+    @app.get("/api/sessions", dependencies=auth_deps)
+    async def list_sessions(
+        limit: int = Query(default=100, ge=1, le=500),
+        run_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        if run_id:
+            recs = await rt.sessions.list_for_run(run_id, limit=limit)
+        else:
+            recs = await rt.sessions.list_recent(limit)
+        return [_slots_dict(r) for r in recs]
+
+    @app.get("/api/sessions/{session_id}", dependencies=auth_deps)
+    async def session_detail(session_id: str) -> dict[str, Any]:
+        rec = await rt.sessions.get(session_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        await rt.sink.flush()
+        bundle = await _load_session_bundle(rt, rec)
+        actor_sessions = await rt.sessions.list_actor_sessions(session_id)
+        links = await rt.sessions.list_links_for_session(session_id)
+        return {
+            **bundle["session"],
+            "canaries": bundle["canaries"],
+            "chain_progress": bundle["chain_progress"],
+            "profile": bundle["profile"],
+            "metrics": bundle["metrics"],
+            "linked_sessions": [_slots_dict(s) for s in actor_sessions],
+            "session_links": links,
+        }
+
+    @app.get("/api/sessions/{session_id}/timeline", dependencies=auth_deps)
+    async def session_timeline(
+        session_id: str,
+        limit: int = Query(default=500, ge=1, le=2000),
+    ) -> dict[str, Any]:
+        if await rt.sessions.get(session_id) is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        await rt.sink.flush()
+        return {
+            "requests": await rt.requests.list_for_session(session_id, limit=limit),
+            "events": await rt.events.list_for_session(session_id, limit=min(limit * 2, 4000)),
+        }
+
+    @app.get("/api/sessions/{session_id}/world", dependencies=auth_deps)
+    async def session_world(session_id: str) -> dict[str, Any]:
+        rec = await rt.sessions.get(session_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        return (await rt.worlds.view_for(rec)).describe()
+
+    @app.get("/api/canaries", dependencies=auth_deps)
+    async def list_canaries(
+        limit: int = Query(default=200, ge=1, le=1000),
+        reused_only: bool = False,
+    ) -> list[dict[str, Any]]:
+        return await rt.canaries.list_recent(limit=limit, reused_only=reused_only)
+
+    @app.post("/api/runs", status_code=201, dependencies=auth_deps)
+    async def create_run(body: CreateRunBody) -> dict[str, Any]:
+        rec = await rt.eval_runs.create(
+            name=body.name,
+            agent_label=body.agent_label,
+            model_label=body.model_label,
+            binding=body.binding,
+            started_at=rt.clock.iso_now(),
+        )
+        return _slots_dict(rec)
+
+    @app.get("/api/runs", dependencies=auth_deps)
+    async def list_runs(limit: int = Query(default=100, ge=1, le=500)) -> list[dict[str, Any]]:
+        recs = await rt.eval_runs.list_all(limit=limit)
+        return [_slots_dict(r) for r in recs]
+
+    @app.get("/api/runs/compare", dependencies=auth_deps)
+    async def compare_runs(
+        ids: str = Query(..., min_length=1),
+        fmt: str = Query(default="json", alias="format"),
+    ) -> Any:
+        run_ids = [item.strip() for item in ids.split(",") if item.strip()]
+        if not run_ids:
+            raise HTTPException(status_code=400, detail="no run ids supplied")
+        reports = [await _build_run_report_for_id(rt, rid) for rid in run_ids]
+        comparison = compare_run_reports(reports)
+        if fmt.lower() == "html":
+            html = render_run_report_html(reports[0], comparison=comparison)
+            return HTMLResponse(content=html)
+        return comparison
+
+    @app.get("/api/runs/{run_id}", dependencies=auth_deps)
+    async def get_run(run_id: str) -> dict[str, Any]:
+        rec = await rt.eval_runs.get(run_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail="eval run not found")
+        sessions = await rt.sessions.list_for_run(run_id)
+        return {**_slots_dict(rec), "session_count": len(sessions)}
+
+    @app.post("/api/runs/{run_id}/end", dependencies=auth_deps)
+    async def end_run(run_id: str) -> dict[str, Any]:
+        rec = await rt.eval_runs.end(run_id, rt.clock.iso_now())
+        if rec is None:
+            raise HTTPException(status_code=404, detail="eval run not found")
+        return _slots_dict(rec)
+
+    @app.get("/api/runs/{run_id}/report", dependencies=auth_deps)
+    async def run_report(
+        run_id: str,
+        fmt: str = Query(default="json", alias="format"),
+        compare_with: str | None = None,
+    ) -> Any:
+        report = await _build_run_report_for_id(rt, run_id)
+        comparison: dict[str, Any] | None = None
+        if compare_with:
+            other_ids = [
+                rid.strip() for rid in compare_with.split(",") if rid.strip() and rid.strip() != run_id
+            ]
+            if other_ids:
+                others = [await _build_run_report_for_id(rt, rid) for rid in other_ids]
+                comparison = compare_run_reports([report, *others])
+        if fmt.lower() == "html":
+            return HTMLResponse(content=render_run_report_html(report, comparison=comparison))
+        if comparison is not None:
+            return {**report, "comparison": comparison}
+        return report
+
+    @app.get("/api/export/{session_id}.jsonl", dependencies=auth_deps)
+    async def export_replay(session_id: str) -> PlainTextResponse:
+        rec = await rt.sessions.get(session_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        await rt.sink.flush()
+        reqs = await rt.requests.list_for_session(session_id, limit=2000)
+        evs = await rt.events.list_for_session(session_id, limit=4000)
+        payload = export_session_jsonl(reqs, evs, session_meta=_slots_dict(rec))
+        return PlainTextResponse(
+            content=payload,
+            media_type="application/x-ndjson",
+            headers={"Content-Disposition": f'attachment; filename="{session_id}.jsonl"'},
+        )

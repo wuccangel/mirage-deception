@@ -1,0 +1,86 @@
+"""Real-time WebSocket event stream (``WS /ws/live``) with slow-consumer backpressure (P3-C2)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import TYPE_CHECKING
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+
+from mirage.dashboard.auth import extract_ws_token, verify_token
+
+if TYPE_CHECKING:
+    from mirage.runtime import Runtime
+
+_WS_QUEUE_MAXSIZE = 256
+_FIRST_FRAME_AUTH_TIMEOUT_S = 5.0
+
+
+def register_ws_routes(app: FastAPI, rt: Runtime) -> None:
+    """Register ``WS /ws/live`` on ``app`` backed by ``rt.bus``."""
+    expected = rt.settings.admin_token
+
+    @app.websocket("/ws/live")
+    async def ws_live(websocket: WebSocket) -> None:
+        token = extract_ws_token(websocket)
+        await websocket.accept()
+
+        if token is None:
+            try:
+                raw = await asyncio.wait_for(
+                    websocket.receive_text(), timeout=_FIRST_FRAME_AUTH_TIMEOUT_S
+                )
+                msg = json.loads(raw)
+                if isinstance(msg, dict) and isinstance(msg.get("token"), str):
+                    token = msg["token"]
+            except (asyncio.TimeoutError, WebSocketDisconnect, ValueError):
+                await websocket.close(code=4401, reason="unauthorized")
+                return
+
+        if not verify_token(token, expected):
+            await websocket.close(code=4401, reason="unauthorized")
+            return
+
+        queue = rt.bus.subscribe(maxsize=_WS_QUEUE_MAXSIZE)
+        try:
+            await websocket.send_json(
+                {
+                    "type": "ws.connected",
+                    "event_drops": rt.bus.dropped_count,
+                }
+            )
+
+            async def _drain_incoming() -> None:
+                try:
+                    while True:
+                        await websocket.receive_text()
+                except WebSocketDisconnect:
+                    return
+
+            reader = asyncio.create_task(_drain_incoming())
+            try:
+                while not reader.done():
+                    get_task = asyncio.create_task(queue.get())
+                    done, _ = await asyncio.wait(
+                        {reader, get_task}, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    if reader in done:
+                        get_task.cancel()
+                        break
+                    ev = get_task.result()
+                    await websocket.send_json(
+                        {
+                            "event_id": ev.event_id,
+                            "session_id": ev.session_id,
+                            "ts": ev.ts,
+                            "type": ev.type.value,
+                            "payload": ev.payload,
+                        }
+                    )
+            finally:
+                reader.cancel()
+        except WebSocketDisconnect:
+            return
+        finally:
+            rt.bus.unsubscribe(queue)

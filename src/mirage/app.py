@@ -23,7 +23,7 @@ def _server(app: object, host: str, port: int) -> uvicorn.Server:
 
 async def serve(settings: Settings) -> None:
     if settings.mode is DeploymentMode.PROXY:
-        raise SystemExit("MIRAGE_MODE=proxy is scheduled for Phase 3; use 'standalone'.")
+        raise SystemExit("MIRAGE_MODE=proxy is currently deferred (decision D-P3); use 'standalone'.")
     rt = Runtime(settings)
     await rt.start()
     target = _server(create_target_app(rt), settings.target_host, settings.target_port)
