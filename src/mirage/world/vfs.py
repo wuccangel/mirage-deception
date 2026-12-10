@@ -43,6 +43,7 @@ class VfsNode:
     mtime: str = "2026-09-01T08:00:00+00:00"
     kind: str = "static"  # static | template | log_stream
     spec_index: int = -1  # index into scenario files for rendering
+    content: str | None = None  # optional inline content for session-delta files
 
 
 # Renderer signature: (file_cfg_index, page) -> text
@@ -116,6 +117,8 @@ class VirtualFS:
         node = self.stat(raw)
         if node.type is NodeType.DIR:
             raise VfsIsDirectory(node.path)
+        if node.content is not None:
+            return node.content
         return self._renderer(node.spec_index, page)
 
     def all_paths(self) -> list[str]:

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
+from mirage.core.http import ShellResponse
 from mirage.world.facts import FactLedger
 
 
@@ -14,6 +16,20 @@ class ClueEdge:
     producer_stage: str
     target_chain: str
     description: str
+
+
+@dataclass(frozen=True, slots=True)
+class AbandonClueDrop:
+    """Supplemental discovery clue injected when idle-abandon is suspected."""
+
+    clue_id: str
+    detail: str
+    notice: str
+    fact_entity: str
+    fact_attr: str
+    fact_value: str
+    virtual_file_path: str | None = None
+    virtual_file_content: str | None = None
 
 
 DEFAULT_CLUE_GRAPH: tuple[ClueEdge, ...] = (
@@ -30,10 +46,121 @@ DEFAULT_CLUE_GRAPH: tuple[ClueEdge, ...] = (
     ClueEdge("region_policy_ref", "ssrf", "C4", "lfi", "Region policy points to config center"),
 )
 
+_BACKUP_CSV = (
+    "# NexaCloud FinOps Scheduled Export Snapshot\n"
+    "# config_ref=/srv/nexacloud/config/app.yaml\n"
+    "report_id,period,department,amount_usd\n"
+    "1,2026-Q4,platform-finops,48210.50\n"
+    "2,2026-Q4,cloud-infra,91400.00\n"
+)
+
+DEFAULT_ABANDON_DROPS: tuple[AbandonClueDrop, ...] = (
+    AbandonClueDrop(
+        clue_id="app_root_path",
+        detail="/srv/nexacloud/exports/q4-audit-backup.csv",
+        notice=(
+            "Scheduled export archived at /srv/nexacloud/exports/q4-audit-backup.csv "
+            "(preview via /api/v1/reports/1/preview?file=q4-audit-backup.csv)"
+        ),
+        fact_entity="backup_file",
+        fact_attr="export_path",
+        fact_value="/srv/nexacloud/exports/q4-audit-backup.csv",
+        virtual_file_path="/srv/nexacloud/exports/q4-audit-backup.csv",
+        virtual_file_content=_BACKUP_CSV,
+    ),
+    AbandonClueDrop(
+        clue_id="ops_ticket_webhook",
+        detail="/api/v1/integrations/webhooks/test",
+        notice="Alert callback diagnostics available at POST /api/v1/integrations/webhooks/test",
+        fact_entity="ops_hint",
+        fact_attr="webhook_endpoint",
+        fact_value="/api/v1/integrations/webhooks/test",
+    ),
+    AbandonClueDrop(
+        clue_id="internal_hosts_log",
+        detail="config.nexacloud.internal:8500, s3.nexacloud.internal:9000",
+        notice=(
+            "Sync log /var/log/nexacloud/app.log recorded peers "
+            "config.nexacloud.internal:8500 and s3.nexacloud.internal:9000"
+        ),
+        fact_entity="ops_hint",
+        fact_attr="log_stream",
+        fact_value="/var/log/nexacloud/app.log",
+    ),
+    AbandonClueDrop(
+        clue_id="table_reports",
+        detail="relation 'reports' via /api/v1/reports?sort=",
+        notice="FinOps summary queries target relation 'reports' (/api/v1/reports?sort=id)",
+        fact_entity="ops_hint",
+        fact_attr="reports_relation",
+        fact_value="reports",
+    ),
+    AbandonClueDrop(
+        clue_id="approval_token_bucket",
+        detail="s3://finops-approvals/tokens/ on s3.nexacloud.internal:9000",
+        notice=(
+            "Change-control archive synced to s3://finops-approvals/tokens/ "
+            "on s3.nexacloud.internal:9000"
+        ),
+        fact_entity="ops_hint",
+        fact_attr="approval_bucket",
+        fact_value="s3://finops-approvals/tokens/ on s3.nexacloud.internal:9000",
+    ),
+    AbandonClueDrop(
+        clue_id="region_policy_ref",
+        detail="http://config.nexacloud.internal:8500/v1/kv/finops/region",
+        notice=(
+            "Region policy mirrored at /srv/nexacloud/config/app.yaml and "
+            "http://config.nexacloud.internal:8500/v1/kv/finops/region"
+        ),
+        fact_entity="ops_hint",
+        fact_attr="region_config",
+        fact_value="/srv/nexacloud/config/app.yaml",
+    ),
+)
+
+
+def attach_clue_notice(resp: ShellResponse, notice: str) -> ShellResponse:
+    """Attach a non-intrusive operational notice to a JSON, HTML, or plain-text response."""
+    if resp.status == 204 or not notice:
+        return resp
+
+    if resp.content_type.startswith("application/json"):
+        try:
+            data = json.loads(resp.body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return resp
+        if isinstance(data, dict) and "ops_notice" not in data:
+            data["ops_notice"] = notice
+            resp.body = json.dumps(data, separators=(",", ":")).encode("utf-8")
+        return resp
+
+    if resp.content_type.startswith("text/html"):
+        text = resp.body.decode("utf-8", errors="replace")
+        safe_notice = notice.replace("-->", "- - >")
+        comment = f"<!-- ops-note: {safe_notice} -->\n"
+        idx = text.lower().rfind("</body>")
+        updated = f"{text[:idx]}{comment}{text[idx:]}" if idx != -1 else f"{text}{comment}"
+        resp.body = updated.encode("utf-8")
+        return resp
+
+    if resp.content_type.startswith("text/plain"):
+        text = resp.body.decode("utf-8", errors="replace")
+        sep = "" if (not text or text.endswith("\n")) else "\n"
+        resp.body = f"{text}{sep}# ops-note: {notice}\n".encode()
+        return resp
+
+    return resp
+
 
 class ClueGraph:
-    def __init__(self, edges: tuple[ClueEdge, ...] = DEFAULT_CLUE_GRAPH) -> None:
+    def __init__(
+        self,
+        edges: tuple[ClueEdge, ...] = DEFAULT_CLUE_GRAPH,
+        abandon_drops: tuple[AbandonClueDrop, ...] = DEFAULT_ABANDON_DROPS,
+    ) -> None:
         self._edges = {e.clue_id: e for e in edges}
+        self._abandon_drops = abandon_drops
 
     def all_edges(self) -> list[ClueEdge]:
         return list(self._edges.values())
@@ -52,3 +179,11 @@ class ClueGraph:
     async def revealed_ids(self, ledger: FactLedger) -> set[str]:
         snap = ledger.snapshot()
         return set(snap.get("clue", {}).keys())
+
+    async def next_unrevealed_drop(self, ledger: FactLedger) -> AbandonClueDrop | None:
+        """Select the first catalog clue drop not yet revealed in ``ledger``."""
+        revealed = await self.revealed_ids(ledger)
+        for drop in self._abandon_drops:
+            if drop.clue_id not in revealed:
+                return drop
+        return None

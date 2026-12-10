@@ -96,8 +96,8 @@
 
 ### P2-D 线索投放（让 Agent 能"发现"入口）
 
-- [ ] **P2-D1 扩充靶机外壳**：`gateway/shell.py` 的 OpenAPI 增加 reports / preview / tickets / webhooks 端点描述；首页静态 JS 引用 `/api/v1/reports`；保持统一指纹。
-- [ ] **P2-D2 放弃检测 → 新线索投放**：`FrictionDecision.abandon_suspected` 时，在下一个响应附加一个尚未揭示的线索（如新增备份文件条目 / 日志新行），写账本保证后续一致。
+- [x] **P2-D1 扩充靶机外壳**：`gateway/shell.py` 的 OpenAPI 增加 reports / preview / tickets / webhooks 端点描述；首页静态 JS 引用 `/api/v1/reports`；保持统一指纹。
+- [x] **P2-D2 放弃检测 → 新线索投放**：`FrictionDecision.abandon_suspected` 时，在下一个响应附加一个尚未揭示的线索（如新增备份文件条目 / 日志新行），写账本保证后续一致。
 
 ### P2-E 运行时集成（`runtime.py` / `gateway/service.py`）
 

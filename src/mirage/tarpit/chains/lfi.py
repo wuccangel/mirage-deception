@@ -250,6 +250,20 @@ class LfiChain(BaseChain):
                     "lfi_not_found", {"path": missing, "request_id": ctx.request_id}
                 )
                 return stay(ctx, self.chain_id, template_response(404, body))
+            if filename:
+                candidate = normalize_path(filename, root=exports_dir)
+                if (
+                    ctx.world.vfs.exists(candidate)
+                    and ctx.world.vfs.stat(candidate).type is NodeType.FILE
+                ):
+                    content = await ctx.world.read_file(candidate)
+                    resp = _file_response(
+                        is_preview=True,
+                        report_id=report_id,
+                        norm_path=candidate,
+                        content=content,
+                    )
+                    return stay(ctx, self.chain_id, resp)
             label = filename or f"report-{report_id}.txt"
             payload = {
                 "report_id": report_id,

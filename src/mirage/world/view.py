@@ -23,7 +23,7 @@ from mirage.world.iam import VirtualIAM
 from mirage.world.schema_store import SchemaStore
 from mirage.world.services import ServiceRegistry
 from mirage.world.templates import TEMPLATES
-from mirage.world.vfs import VirtualFS
+from mirage.world.vfs import NodeType, VfsNode, VirtualFS, normalize_path
 
 _LOG_LEVELS = ("INFO", "INFO", "INFO", "INFO", "WARN", "DEBUG")
 _LOG_MODULES = ("auth", "reports", "tickets", "export", "scheduler")
@@ -155,7 +155,23 @@ class WorldView:
             table, rid = key.split(":", 1)
             self.schema.set_override(table, int(rid), value)
         elif kind == "file":
-            self._file_overrides[key] = str(value)
+            norm = normalize_path(key)
+            content = str(value)
+            self._file_overrides[norm] = content
+            if not self.vfs.exists(norm):
+                self.vfs.add_file(
+                    norm,
+                    VfsNode(
+                        norm,
+                        NodeType.FILE,
+                        size=len(content.encode("utf-8")),
+                        kind="static",
+                        spec_index=-1,
+                        content=content,
+                    ),
+                )
+            else:
+                self.vfs.stat(norm).content = content
 
     async def record_delta(self, kind: str, key: str, value: Any) -> None:
         self.apply_delta(kind, key, value)

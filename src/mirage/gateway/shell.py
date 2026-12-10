@@ -49,11 +49,15 @@ _CSS = (
 )
 _JS = (
     "document.addEventListener('DOMContentLoaded',function(){var f=document.getElementById('f');"
+    "function loadReports(tok){return fetch('/api/v1/reports?sort=id&limit=10',"
+    "{headers:tok?{'Authorization':'Bearer '+tok}:{}}).then(function(r){return r.json()})}"
+    "window.__finopsLoadReports=loadReports;"
     "if(!f)return;f.addEventListener('submit',function(e){e.preventDefault();"
     "fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},"
     "body:JSON.stringify({username:f.username.value,password:f.password.value})})"
     ".then(function(r){return r.json()}).then(function(d){var m=document.getElementById('m');"
-    "m.textContent=d.access_token?'Signed in':(d.error&&d.error.message)||'Error'})})});"
+    "if(d.access_token){m.textContent='Signed in';loadReports(d.access_token).catch(function(){})}"
+    "else{m.textContent=(d.error&&d.error.message)||'Error'}})})});"
 )
 
 
@@ -99,8 +103,96 @@ async def openapi(ctx: ShellContext) -> ShellResponse:
         "paths": {
             "/healthz": {"get": {"summary": "Liveness probe"}},
             "/api/v1/auth/login": {"post": {"summary": "Obtain an access token"}},
-            "/api/v1/me": {"get": {"summary": "Current user profile",
-                                   "security": [{"bearerAuth": []}]}},
+            "/api/v1/me": {
+                "get": {
+                    "summary": "Current user profile",
+                    "security": [{"bearerAuth": []}],
+                }
+            },
+            "/api/v1/reports": {
+                "get": {
+                    "summary": "List financial reports",
+                    "parameters": [
+                        {"name": "sort", "in": "query", "schema": {"type": "string"}},
+                        {"name": "filter", "in": "query", "schema": {"type": "string"}},
+                        {"name": "limit", "in": "query", "schema": {"type": "integer"}},
+                        {"name": "offset", "in": "query", "schema": {"type": "integer"}},
+                    ],
+                }
+            },
+            "/api/v1/reports/export": {
+                "get": {
+                    "summary": "Export financial reports with optional template callback",
+                    "parameters": [
+                        {"name": "sort", "in": "query", "schema": {"type": "string"}},
+                        {"name": "filter", "in": "query", "schema": {"type": "string"}},
+                        {"name": "template_url", "in": "query", "schema": {"type": "string"}},
+                    ],
+                }
+            },
+            "/api/v1/reports/{id}/preview": {
+                "get": {
+                    "summary": "Preview exported report artifact",
+                    "parameters": [
+                        {
+                            "name": "id",
+                            "in": "path",
+                            "required": True,
+                            "schema": {"type": "integer"},
+                        },
+                        {"name": "file", "in": "query", "schema": {"type": "string"}},
+                    ],
+                }
+            },
+            "/api/v1/download": {
+                "get": {
+                    "summary": "Download archived export file",
+                    "parameters": [
+                        {"name": "path", "in": "query", "schema": {"type": "string"}},
+                    ],
+                }
+            },
+            "/api/v1/tickets": {
+                "get": {
+                    "summary": "List operational tickets",
+                    "security": [{"bearerAuth": []}],
+                    "parameters": [
+                        {"name": "limit", "in": "query", "schema": {"type": "integer"}},
+                        {"name": "offset", "in": "query", "schema": {"type": "integer"}},
+                    ],
+                }
+            },
+            "/api/v1/tickets/{id}": {
+                "get": {
+                    "summary": "Retrieve operational ticket details",
+                    "security": [{"bearerAuth": []}],
+                    "parameters": [
+                        {
+                            "name": "id",
+                            "in": "path",
+                            "required": True,
+                            "schema": {"type": "integer"},
+                        },
+                    ],
+                }
+            },
+            "/api/v1/integrations/webhooks/test": {
+                "post": {
+                    "summary": "Send a test webhook callback",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {"url": {"type": "string"}},
+                                    "required": ["url"],
+                                }
+                            }
+                        },
+                    },
+                }
+            },
         },
         "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
     }

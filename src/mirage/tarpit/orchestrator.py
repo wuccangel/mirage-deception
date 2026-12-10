@@ -15,7 +15,7 @@ from mirage.engine.pipeline import ResponseEngine
 from mirage.storage.repos import ChainProgressRepo, SessionRecord
 from mirage.tarpit.chains._util import stage_depth
 from mirage.tarpit.chains.base import BaseChain, ChainContext
-from mirage.tarpit.clue_graph import ClueGraph
+from mirage.tarpit.clue_graph import ClueGraph, attach_clue_notice
 from mirage.tarpit.friction import FrictionController
 from mirage.world.fsm import Trigger
 from mirage.world.view import WorldView
@@ -30,6 +30,7 @@ class OrchestratorResult:
     depth: int = 0
     chain_id: str | None = None
     stage: str | None = None
+    abandon_suspected: bool = False
 
 
 class TarpitOrchestrator:
@@ -216,6 +217,51 @@ class TarpitOrchestrator:
                 depth=max(decision.latency_depth, outcome.depth),
                 chain_id=outcome.chain_id,
                 stage=outcome.stage,
+                abandon_suspected=global_friction.abandon_suspected,
             )
 
-        return OrchestratorResult(handled=False, intents=intents, depth=0)
+        return OrchestratorResult(
+            handled=False,
+            intents=intents,
+            depth=0,
+            abandon_suspected=global_friction.abandon_suspected,
+        )
+
+    async def apply_abandon_drop(
+        self,
+        session_id: str,
+        world: WorldView,
+        resp: ShellResponse,
+    ) -> ShellResponse:
+        """Attach an unrevealed discovery clue to ``resp`` and persist it in the world ledger."""
+        if resp.status == 204:
+            return resp
+        drop = await self.clue_graph.next_unrevealed_drop(world.ledger)
+        if drop is None:
+            return resp
+
+        await world.ledger.establish(
+            drop.fact_entity, drop.fact_attr, drop.fact_value, source="abandon_drop"
+        )
+        if drop.virtual_file_path and drop.virtual_file_content:
+            await world.record_delta("file", drop.virtual_file_path, drop.virtual_file_content)
+
+        newly = await self.clue_graph.reveal(world.ledger, drop.clue_id, drop.detail)
+        if newly:
+            edge = self.clue_graph.get(drop.clue_id)
+            self._emit(
+                EventType.CLUE_REVEALED,
+                session_id,
+                {
+                    "clue_id": drop.clue_id,
+                    "chain": "abandon_drop",
+                    "stage": "abandon_drop",
+                    "target_chain": edge.target_chain if edge else "",
+                },
+            )
+
+        updated = attach_clue_notice(resp, drop.notice)
+        validated = await self._engine.validate_response(
+            updated, world, source="abandon_drop"
+        )
+        return validated if validated is not None else updated

@@ -204,6 +204,14 @@ class GatewayService:
                         )
                         if tier3 is not None:
                             shell = tier3
+                if (
+                    orch_res is not None
+                    and orch_res.abandon_suspected
+                    and self._orchestrator is not None
+                ):
+                    shell = await self._orchestrator.apply_abandon_drop(
+                        session.session_id, world, shell
+                    )
             except Exception:
                 log.exception("unhandled error dispatching %s %s", info.method, info.path[:200])
                 shell = self.shaper.error(500, info.path, request_id)
