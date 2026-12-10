@@ -43,13 +43,15 @@ mirage-deception/
   - `engine/`（L4 混合响应引擎）：意图分类器（`intents.py`）、渐进式沙箱模板池（`tier1_templates.py`）、内存仿真服务响应器（`tier2_sim.py`）、受限外联白名单与预算控制的轻量 LLM 兜底（`tier3_llm.py`）、二级缓存（`cache.py`）、一致性守卫（`consistency.py`）及响应管线（`pipeline.py`）。
   - `tarpit/`（L3 多阶段诱捕编排）：跨链线索图与放弃检测线索投放（`clue_graph.py`）、自适应阻力控制器（`friction.py`）、四大诱捕链状态机（`chains/sqli.py`、`chains/lfi.py`、`chains/jwt_idor.py`、`chains/ssrf.py`）与编排器（`orchestrator.py`）。
   - `runtime.py` & `gateway/`：完成 L3/L4 全链路挂载（路由编排、意图与响应层级持久化、会话 FSM `advance_to` 联动、自适应延迟塑形、OpenAPI/前端诱饵扩充及优雅停机），配套基线脚本化对抗代理（`tests/sim/baseline_agent.py`）、跨端点一致性审计与安全隔离测试全部通过。
-- [ ] **阶段三编码（待开始）**：L5 遥测画像与蓝队控制台
-  1. 完成 `telemetry/profiler.py`（会话行为画像）、`telemetry/scoring.py`（驻留时间、步数、成本比、覆盖率等量化指标）与 `telemetry/replay.py`（JSONL 回放导出）。
-  2. 完善独立监控端口（`:9090`）的 `dashboard/`（Bearer 鉴权、REST 查询接口、WebSocket 实时事件流与可视化前端页面）。
-  3. 按需支持 `proxy` 分流模式，并结合自动化评估智能体进行端到端压测与参数调优。
+- [x] **阶段三编码（已完成）**：L5 遥测画像与蓝队控制台（Proxy 模式与 Docker 交付按决策 D-P3 暂缓）
+  - `telemetry/`（L5 遥测计算）：行为画像（`profiler.py`）、§8.4 全量对抗指标与可配置权重的 Mirage Score（`scoring.py`）、敏感头脱敏的 JSONL 回放导出（`replay.py`）、Eval Run 报告聚合与沙箱 HTML 渲染（`reports.py`）。
+  - `storage/repos.py` & `gateway/stitcher.py`：新增 `EvalRunRepo`（源 IP / CIDR / 时间窗自动绑定 `sessions.run_id`，靶机流量零标记泄露）及 `SessionRepo.list_actor_sessions` 跨会话 Actor 聚类查询。
+  - `dashboard/`（`:9090` 蓝队控制台）：拆分常量时间 Bearer 鉴权（`auth.py`）、§9 全量 REST 接口（`api.py`：总览、会话详情与世界视图、金丝雀、Eval Run 报告与对比、JSONL 导出）、带背压的实时事件流 `WS /ws/live`（`ws.py`），以及零构建原生前端（`templates/` + `static/`）。
+  - 本机双端口实测：`python3 -m mirage run` 启动 `:8080` / `127.0.0.1:9090`，实测 `BaselineAgent` 对真实端口跑通四链并在控制台实时接收 WebSocket 事件与 Mirage Score 报告。
 
 ## 迁移与交接说明
 
 1. **环境恢复**：Python >= 3.10（3.10 兼容由 `mirage.core.compat` 提供，新代码请从该模块导入 `StrEnum` / `UTC`），在项目根目录安装依赖 `pip install -e ".[dev]"`，默认配置文件参考 `.env.example`，默认场景定义位于 `scenarios/nexacloud_finops.yaml`（可通过 `python -m mirage check-scenario scenarios/nexacloud_finops.yaml` 校验）。
-2. **当前代码状态**：阶段一与阶段二全部模块及测试均已完成并挂载至 `runtime.py` 与 `gateway/service.py`；在 `MIRAGE_LLM_ENABLED=false`（默认）且零外联条件下，内置脚本化基线攻击者（`tests/sim/baseline_agent.py`）可完整走通 A/B/C/D 四条诱捕链及 B4/C4 天花板回环，`pytest -q` 与 `ruff check src tests` 全绿。
-3. **继续开发入口**：进入阶段三（详见 `plan.md` 中 `P3-A` ~ `P3-D` 与 `docs/ARCHITECTURE_DESIGN.md` 第 8、9 节），优先实现 `src/mirage/telemetry/` 下的会话行为画像（`profiler.py`）、红蓝对抗量化评分（`scoring.py`）与会话回放导出（`replay.py`），随后补全 Eval Run 与 `:9090` 蓝队控制台 REST / WebSocket / 前端视图。
+2. **本机运行**：设置强随机 `MIRAGE_ADMIN_TOKEN` 后执行 `python -m mirage run`，靶机业务面默认监听 `:8080`，蓝队控制台默认绑定 `127.0.0.1:9090`（浏览器打开控制台填入 Bearer Token 即可实时观测）。
+3. **当前代码状态**：阶段一、阶段二、阶段三（L5 + 蓝队控制台）全部核心能力与测试已落地；在 `MIRAGE_LLM_ENABLED=false`（默认）且零外联条件下，内置 `tests/sim/baseline_agent.py` 可走通 A/B/C/D 四链及 B4/C4 天花板回环，`pytest -q` 与 `ruff check src tests` 全绿。
+4. **后续扩展入口**：如需接入真实上游业务，可按 `plan.md` 中暂缓项 `P3-D1`（`proxy` 分流模式）与 `P3-D2`（容器隔离部署）继续演进，或基于 `scenarios/` 扩展更多行业剧本。

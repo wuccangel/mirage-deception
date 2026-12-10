@@ -1,6 +1,6 @@
 # Mirage — 状态化主动欺骗与认知诱捕系统详细设计文档
 
-> **文档版本**：v1.1（评审稿）
+> **文档版本**：v1.2（实施定稿）
 > **目标项目**：`mirage-deception`
 > **设计定位**：面向蓝队防御研究与紫队（Purple Team）自动化评估的**高交互、状态化应用层诱捕系统（Stateful Application Honeypot & Cognitive Deception Platform）**。在受控评测环境中观测、留存和画像自动化安全评估智能体（Autonomous Pentesting Agents）的行为特征，并量化主动欺骗策略的有效性。
 > **使用边界**：仅部署于自有/授权的隔离实验网络；系统内所有"漏洞"、"凭据"、"密钥"均为仿真数据与金丝雀标记，**不存在任何真实可利用面**。
@@ -13,6 +13,7 @@
 | :--- | :--- |
 | v1.0 | 设计目标、L1 网关、L2 虚拟世界、会话状态机草案 |
 | v1.1 | 补全 L2 一致性机制（事实账本）、L3 四条诱捕链、L4 混合响应引擎、L5 遥测/画像/评分、蓝队控制台、数据模型、剧本 Schema、安全隔离、测试与评测方法、分阶段实施计划、待评审决策点 |
+| v1.2 | 同步阶段一至阶段三实施决策与落地：Python >= 3.10 兼容层（D-P0，`core/compat.py`）；`RequestInfo/ShellResponse/Shaper` 下沉至 `core/` 并以静态 AST 强制单向分层依赖（D-A1）；登录留在 shell 且首次携带有效 viewer JWT 访问链 B 端点进入 B1（D-B1）；明确 `min_attempts[stage]` 为离开当前阶段所需尝试次数（D-F7）；统一网关路由顺序为编排器 → shell → Tier 3 → 404（D-E2）；阶段三聚焦 L5 遥测画像、Eval Run 与 `:9090` 蓝队控制台（REST/WS/原生前端），Proxy 模式与 Docker 交付暂缓（D-P3） |
 
 ---
 

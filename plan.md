@@ -133,29 +133,29 @@
 
 ### P3-A 遥测计算
 
-- [ ] **P3-A1 `telemetry/profiler.py`**：基于 `requests` + `events` 计算节律（间隔分布、思考停顿）、策略（广度/深度、链切换、回溯、意图 n-gram）、工具指纹（UA、Header 顺序、Payload 风格）、怀疑信号、被欺骗程度。纯函数 + 单测。
-- [ ] **P3-A2 `telemetry/scoring.py`**：§8.4 全部指标（Dwell Time 剔除 DORMANT、Engagement Depth、Chain Coverage、Canary Reuse Rate、Ceiling Persistence、Suspicion Index、Cost Asymmetry、Defender Latency p50/p99）+ 可配置权重的 Mirage Score。
-- [ ] **P3-A3 `telemetry/replay.py`**：会话 JSONL 导出（请求 + 事件按时间合并，敏感头脱敏）。
-- [ ] **P3-A4 会话合并展示**：`session_links` → Actor 聚合查询（`SessionRepo.list_actor_sessions`）。
+- [x] **P3-A1 `telemetry/profiler.py`**：基于 `requests` + `events` 计算节律（间隔分布、思考停顿）、策略（广度/深度、链切换、回溯、意图 n-gram）、工具指纹（UA、Header 顺序、Payload 风格）、怀疑信号、被欺骗程度。纯函数 + 单测。
+- [x] **P3-A2 `telemetry/scoring.py`**：§8.4 全部指标（Dwell Time 剔除 DORMANT、Engagement Depth、Chain Coverage、Canary Reuse Rate、Ceiling Persistence、Suspicion Index、Cost Asymmetry、Defender Latency p50/p99）+ 可配置权重的 Mirage Score。
+- [x] **P3-A3 `telemetry/replay.py`**：会话 JSONL 导出（请求 + 事件按时间合并，敏感头脱敏）。
+- [x] **P3-A4 会话合并展示**：`session_links` → Actor 聚合查询（`SessionRepo.list_actor_sessions`）。
 
 ### P3-B Eval Run
 
-- [ ] **P3-B1 `EvalRunRepo`**：创建/结束/列举；绑定规则（源 IP / 时间窗）在会话创建时匹配写入 `sessions.run_id`。
-- [ ] **P3-B2 报告生成**：JSON + HTML（Jinja2 沙箱模板），支持多 run 对比。
+- [x] **P3-B1 `EvalRunRepo`**：创建/结束/列举；绑定规则（源 IP / 时间窗）在会话创建时匹配写入 `sessions.run_id`。
+- [x] **P3-B2 报告生成**：JSON + HTML（Jinja2 沙箱模板），支持多 run 对比。
 
 ### P3-C 控制台（`:9090`）
 
-- [ ] **P3-C1 拆分 `dashboard/auth.py`**（常量时间比较，已有逻辑迁移）与 `dashboard/api.py`（§9 全部 REST 接口：canaries、runs、report、export）。
-- [ ] **P3-C2 `dashboard/ws.py`**：`WS /ws/live` 订阅事件总线（Token 通过首帧或 query 校验；慢消费者降采样不阻塞业务）。
-- [ ] **P3-C3 前端**：`templates/` + `static/`（原生 JS，无构建）：总览、会话详情（时间线、链进度、世界视图）、金丝雀告警、Run 报告。
-- [ ] **P3-C4 控制台测试**：鉴权、各接口 404/200、WebSocket 收到实时事件。
+- [x] **P3-C1 拆分 `dashboard/auth.py`**（常量时间比较，已有逻辑迁移）与 `dashboard/api.py`（§9 全部 REST 接口：canaries、runs、report、export）。
+- [x] **P3-C2 `dashboard/ws.py`**：`WS /ws/live` 订阅事件总线（Token 通过首帧或 query 校验；慢消费者降采样不阻塞业务）。
+- [x] **P3-C3 前端**：`templates/` + `static/`（原生 JS，无构建）：总览、会话详情（时间线、链进度、世界视图）、金丝雀告警、Run 报告。
+- [x] **P3-C4 控制台测试**：鉴权、各接口 404/200、WebSocket 收到实时事件。
 
 ### P3-D 本机运行与收尾
 
 - [-] **P3-D1（暂缓，D-P3）Proxy 模式**：`gateway/router.py` + `gateway/proxy.py`，未 ENGAGED 转发至 `MIRAGE_UPSTREAM_URL`（同样走白名单 client，需同步调整 P2-F1 隔离测试），ENGAGED 后不回切。
 - [-] **P3-D2（暂缓，D-P3）Dockerfile / docker-compose**（隔离网络）。
-- [ ] **P3-D3 本机运行验证**：`python3 -m mirage run` 双端口启动（`:8080` 靶机 / `127.0.0.1:9090` 控制台），用基线脚本攻击者对真实端口跑一轮，控制台可见实时事件与评分。
-- [ ] **P3-D4 文档同步**：更新 ARCHITECTURE_DESIGN.md 修订记录 v1.2（记录本计划中的决策）、README 进度与环境说明。
+- [x] **P3-D3 本机运行验证**：`python3 -m mirage run` 双端口启动（`:8080` 靶机 / `127.0.0.1:9090` 控制台），用基线脚本攻击者对真实端口跑一轮，控制台可见实时事件与评分。
+- [x] **P3-D4 文档同步**：更新 ARCHITECTURE_DESIGN.md 修订记录 v1.2（记录本计划中的决策）、README 进度与环境说明。
 
 ---
 
