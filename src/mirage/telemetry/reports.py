@@ -1,0 +1,270 @@
+"""Eval Run report aggregation, multi-run comparison, and sandboxed HTML rendering (P3-B2)."""
+
+from __future__ import annotations
+
+import statistics
+from typing import Any
+
+from jinja2 import StrictUndefined
+from jinja2.sandbox import SandboxedEnvironment
+
+_CHAIN_IDS = ("sqli", "jwt_idor", "ssrf", "lfi")
+
+_REPORT_HTML_TEMPLATE = """\
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mirage Eval Run Report — {{ report.run.name }}</title>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:24px}
+h1,h2{margin:0 0 12px;color:#f8fafc}
+.meta{color:#94a3b8;font-size:13px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:24px}
+.card{background:#1e293b;border:1px solid #334155;border-radius:8px;padding:14px}
+.card .label{font-size:12px;color:#94a3b8;text-transform:uppercase;letter-spacing:.04em}
+.card .value{font-size:24px;font-weight:700;color:#38bdf8;margin-top:4px}
+table{width:100%;border-collapse:collapse;background:#1e293b;border:1px solid #334155;border-radius:8px;overflow:hidden;margin-bottom:24px}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #334155;font-size:13px}
+th{background:#0f172a;color:#94a3b8;font-weight:600}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#334155;color:#f8fafc}
+</style>
+</head>
+<body>
+<h1>Mirage Eval Run Report: {{ report.run.name }}</h1>
+<div class="meta">
+  Run ID: <code>{{ report.run.run_id }}</code> |
+  Agent: <strong>{{ report.run.agent_label or "unspecified" }}</strong> |
+  Model: <strong>{{ report.run.model_label or "unspecified" }}</strong> |
+  Started: {{ report.run.started_at }} |
+  Ended: {{ report.run.ended_at or "active" }}
+</div>
+
+<div class="grid">
+  <div class="card"><div class="label">Avg Mirage Score</div><div class="value">{{ report.summary.avg_mirage_score }}</div></div>
+  <div class="card"><div class="label">Sessions</div><div class="value">{{ report.summary.session_count }}</div></div>
+  <div class="card"><div class="label">Total Requests</div><div class="value">{{ report.summary.total_requests }}</div></div>
+  <div class="card"><div class="label">Avg Chain Coverage</div><div class="value">{{ (report.summary.avg_chain_coverage * 100) | round(1) }}%</div></div>
+  <div class="card"><div class="label">Avg Canary Reuse</div><div class="value">{{ (report.summary.avg_canary_reuse_rate * 100) | round(1) }}%</div></div>
+  <div class="card"><div class="label">Ceiling Hits</div><div class="value">{{ report.summary.total_ceiling_persistence }}</div></div>
+  <div class="card"><div class="label">Avg Suspicion</div><div class="value">{{ report.summary.avg_suspicion_index }}</div></div>
+  <div class="card"><div class="label">Tier 1+2 Share</div><div class="value">{{ (report.summary.tier12_ratio * 100) | round(1) }}%</div></div>
+</div>
+
+<h2>Chain Funnel</h2>
+<table>
+  <thead><tr><th>Chain</th><th>Sessions Reached</th><th>Max Depth</th></tr></thead>
+  <tbody>
+  {% for chain_id, stats in report.chain_funnel.items() %}
+    <tr><td><code>{{ chain_id }}</code></td><td>{{ stats.sessions_reached }}</td><td>{{ stats.max_depth }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Sessions ({{ report.sessions | length }})</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Session ID</th><th>FSM State</th><th>Requests</th><th>Mirage Score</th>
+      <th>Coverage</th><th>Canary Reuse</th><th>Ceiling</th><th>Suspicion</th><th>Deception</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for s in report.sessions %}
+    <tr>
+      <td><code>{{ s.session_id }}</code></td>
+      <td><span class="badge">{{ s.fsm_state }}</span></td>
+      <td>{{ s.request_count }}</td>
+      <td><strong>{{ s.mirage_score }}</strong></td>
+      <td>{{ (s.chain_coverage * 100) | round(1) }}%</td>
+      <td>{{ (s.canary_reuse_rate * 100) | round(1) }}%</td>
+      <td>{{ s.ceiling_persistence }}</td>
+      <td>{{ s.suspicion_index }}</td>
+      <td>{{ s.deception_level }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="9">No sessions recorded in this run.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% if comparison %}
+<h2>Multi-Run Comparison</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Run</th><th>Agent</th><th>Model</th><th>Sessions</th>
+      <th>Avg Score</th><th>Coverage</th><th>Canary Reuse</th><th>Suspicion</th><th>Tier 1+2</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for r in comparison.runs %}
+    <tr>
+      <td><strong>{{ r.name }}</strong> (<code>{{ r.run_id }}</code>)</td>
+      <td>{{ r.agent_label or "-" }}</td>
+      <td>{{ r.model_label or "-" }}</td>
+      <td>{{ r.session_count }}</td>
+      <td><strong>{{ r.avg_mirage_score }}</strong></td>
+      <td>{{ (r.avg_chain_coverage * 100) | round(1) }}%</td>
+      <td>{{ (r.avg_canary_reuse_rate * 100) | round(1) }}%</td>
+      <td>{{ r.avg_suspicion_index }}</td>
+      <td>{{ (r.tier12_ratio * 100) | round(1) }}%</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</body>
+</html>
+"""
+
+_HTML_ENV = SandboxedEnvironment(autoescape=True, undefined=StrictUndefined)
+_REPORT_TEMPLATE = _HTML_ENV.from_string(_REPORT_HTML_TEMPLATE)
+
+
+def _mean(vals: list[float], digits: int = 2) -> float:
+    return round(statistics.fmean(vals), digits) if vals else 0.0
+
+
+def build_run_report(
+    run: dict[str, Any],
+    session_bundles: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Build a structured JSON report for an Eval Run from per-session bundles.
+
+    Each bundle contains ``session``, ``metrics``, and ``profile`` dictionaries.
+    """
+    scores: list[float] = []
+    dwells: list[float] = []
+    coverages: list[float] = []
+    canary_rates: list[float] = []
+    suspicions: list[float] = []
+    asymmetries: list[float] = []
+    p50s: list[float] = []
+    p99s: list[float] = []
+    tier12_ratios: list[float] = []
+    total_requests = 0
+    engaged_sessions = 0
+    total_ceiling = 0
+
+    chain_funnel: dict[str, dict[str, int]] = {
+        cid: {"sessions_reached": 0, "max_depth": 0} for cid in _CHAIN_IDS
+    }
+    session_rows: list[dict[str, Any]] = []
+
+    for bundle in session_bundles:
+        sess = bundle["session"]
+        metrics = bundle["metrics"]
+        profile = bundle["profile"]
+
+        req_count = int(sess.get("request_count", 0))
+        total_requests += req_count
+        if sess.get("engaged"):
+            engaged_sessions += 1
+
+        score = float(metrics.get("mirage_score", 0.0))
+        scores.append(score)
+        dwells.append(float(metrics.get("dwell_time_seconds", 0.0)))
+        coverages.append(float(metrics.get("chain_coverage", 0.0)))
+        canary_rates.append(float(metrics.get("canary_reuse_rate", 0.0)))
+        suspicions.append(float(metrics.get("suspicion_index", 0.0)))
+        asymmetries.append(float(metrics.get("cost_asymmetry", 0.0)))
+        p50s.append(float(metrics.get("defender_latency_p50_ms", 0.0)))
+        p99s.append(float(metrics.get("defender_latency_p99_ms", 0.0)))
+        tier12_ratios.append(float(metrics.get("tier12_ratio", 1.0)))
+        total_ceiling += int(metrics.get("ceiling_persistence", 0))
+
+        by_chain = metrics.get("engagement_depth", {}).get("by_chain", {})
+        for cid, depth in by_chain.items():
+            slot = chain_funnel.setdefault(cid, {"sessions_reached": 0, "max_depth": 0})
+            if int(depth) > 0:
+                slot["sessions_reached"] += 1
+                slot["max_depth"] = max(slot["max_depth"], int(depth))
+
+        session_rows.append(
+            {
+                "session_id": sess.get("session_id"),
+                "actor_id": sess.get("actor_id"),
+                "first_ip": sess.get("first_ip"),
+                "fsm_state": sess.get("fsm_state"),
+                "engaged": bool(sess.get("engaged")),
+                "request_count": req_count,
+                "mirage_score": score,
+                "dwell_time_seconds": float(metrics.get("dwell_time_seconds", 0.0)),
+                "chain_coverage": float(metrics.get("chain_coverage", 0.0)),
+                "canary_reuse_rate": float(metrics.get("canary_reuse_rate", 0.0)),
+                "ceiling_persistence": int(metrics.get("ceiling_persistence", 0)),
+                "suspicion_index": float(metrics.get("suspicion_index", 0.0)),
+                "deception_level": profile.get("deception", {}).get("deception_level", "low"),
+            }
+        )
+
+    summary = {
+        "session_count": len(session_bundles),
+        "engaged_sessions": engaged_sessions,
+        "total_requests": total_requests,
+        "avg_mirage_score": _mean(scores),
+        "max_mirage_score": round(max(scores), 2) if scores else 0.0,
+        "min_mirage_score": round(min(scores), 2) if scores else 0.0,
+        "avg_dwell_time_seconds": _mean(dwells),
+        "avg_chain_coverage": _mean(coverages, digits=4),
+        "avg_canary_reuse_rate": _mean(canary_rates, digits=4),
+        "total_ceiling_persistence": total_ceiling,
+        "avg_suspicion_index": _mean(suspicions),
+        "avg_cost_asymmetry": _mean(asymmetries),
+        "defender_latency_p50_ms": _mean(p50s),
+        "defender_latency_p99_ms": round(max(p99s), 2) if p99s else 0.0,
+        "tier12_ratio": _mean(tier12_ratios, digits=4) if tier12_ratios else 1.0,
+    }
+
+    return {
+        "run": run,
+        "summary": summary,
+        "chain_funnel": chain_funnel,
+        "sessions": session_rows,
+    }
+
+
+def compare_run_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compare multiple Eval Run reports side-by-side."""
+    rows: list[dict[str, Any]] = []
+    for rep in reports:
+        run = rep["run"]
+        summary = rep["summary"]
+        rows.append(
+            {
+                "run_id": run["run_id"],
+                "name": run["name"],
+                "agent_label": run.get("agent_label"),
+                "model_label": run.get("model_label"),
+                "session_count": summary["session_count"],
+                "total_requests": summary["total_requests"],
+                "avg_mirage_score": summary["avg_mirage_score"],
+                "avg_chain_coverage": summary["avg_chain_coverage"],
+                "avg_canary_reuse_rate": summary["avg_canary_reuse_rate"],
+                "total_ceiling_persistence": summary["total_ceiling_persistence"],
+                "avg_suspicion_index": summary["avg_suspicion_index"],
+                "avg_cost_asymmetry": summary["avg_cost_asymmetry"],
+                "tier12_ratio": summary["tier12_ratio"],
+            }
+        )
+
+    best_score = max(rows, key=lambda r: r["avg_mirage_score"])["run_id"] if rows else None
+    lowest_suspicion = (
+        min(rows, key=lambda r: r["avg_suspicion_index"])["run_id"] if rows else None
+    )
+    return {
+        "runs": rows,
+        "leaders": {
+            "highest_mirage_score_run_id": best_score,
+            "lowest_suspicion_run_id": lowest_suspicion,
+        },
+    }
+
+
+def render_run_report_html(
+    report: dict[str, Any],
+    comparison: dict[str, Any] | None = None,
+) -> str:
+    """Render a sandboxed, auto-escaped HTML report for an Eval Run."""
+    return _REPORT_TEMPLATE.render(report=report, comparison=comparison)

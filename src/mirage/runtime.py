@@ -17,6 +17,7 @@ from mirage.storage.repos import (
     CanaryRepo,
     ChainProgressRepo,
     DeltaRepo,
+    EvalRunRepo,
     EventRepo,
     FactRepo,
     LLMCacheRepo,
@@ -46,6 +47,7 @@ class Runtime:
         self.events = EventRepo(self.db)
         self.chain_progress = ChainProgressRepo(self.db)
         self.llm_cache_repo = LLMCacheRepo(self.db)
+        self.eval_runs = EvalRunRepo(self.db)
         self.sink = EventSink(self.bus, self.events)
         self.worlds = WorldManager(
             self.scenario, self.clock, self.bus, self.facts, self.deltas, self.canaries
@@ -81,6 +83,7 @@ class Runtime:
             self.worlds,
             orchestrator=self.orchestrator,
             engine=self.engine,
+            eval_runs=self.eval_runs,
         )
 
     async def start(self) -> None:

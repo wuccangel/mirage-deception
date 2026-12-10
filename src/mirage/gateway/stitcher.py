@@ -14,7 +14,7 @@ from mirage.core.clock import Clock
 from mirage.core.events import EventBus, TelemetryEvent
 from mirage.core.types import EngagementState, EventType
 from mirage.gateway.context import RequestInfo
-from mirage.storage.repos import CanaryRepo, SessionRecord, SessionRepo
+from mirage.storage.repos import CanaryRepo, EvalRunRepo, SessionRecord, SessionRepo
 from mirage.world.view import WorldManager
 
 _UA_FAMILY_RE = re.compile(r"^\s*([A-Za-z0-9_.\-]+)")
@@ -82,6 +82,7 @@ class SessionStitcher:
         clock: Clock,
         bus: EventBus,
         cookie_name: str,
+        eval_runs: EvalRunRepo | None = None,
     ) -> None:
         self._sessions = sessions
         self._canaries = canaries
@@ -89,6 +90,7 @@ class SessionStitcher:
         self._clock = clock
         self._bus = bus
         self.cookie_name = cookie_name
+        self._eval_runs = eval_runs
 
     async def resolve(self, req: RequestInfo, canary_hits: list[str]) -> StitchResult:
         # 1. session cookie
@@ -114,10 +116,15 @@ class SessionStitcher:
     async def _create(self, req: RequestInfo, fingerprint: str) -> SessionRecord:
         session_id = uuid.uuid4().hex[:24]
         now = self._clock.iso_now()
+        run_id = (
+            await self._eval_runs.match_active_run(req.client_ip, now)
+            if self._eval_runs is not None
+            else None
+        )
         rec = SessionRecord(
             session_id=session_id,
             actor_id="act_" + session_id[:12],
-            run_id=None,
+            run_id=run_id,
             fingerprint=fingerprint,
             first_ip=req.client_ip,
             user_agent=req.headers.get("user-agent", "")[:256],

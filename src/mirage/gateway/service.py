@@ -26,7 +26,7 @@ from mirage.gateway.shaping import Shaper
 from mirage.gateway.shell import ShellContext, dispatch
 from mirage.gateway.stitcher import SessionStitcher
 from mirage.gateway.tripwires import TripwireMatcher
-from mirage.storage.repos import CanaryRepo, RequestRepo, SessionRepo
+from mirage.storage.repos import CanaryRepo, EvalRunRepo, RequestRepo, SessionRepo
 from mirage.tarpit.friction import FrictionController
 from mirage.tarpit.orchestrator import OrchestratorResult, TarpitOrchestrator
 from mirage.telemetry.canary import CanaryDetector
@@ -50,6 +50,7 @@ class GatewayService:
         *,
         orchestrator: TarpitOrchestrator | None = None,
         engine: ResponseEngine | None = None,
+        eval_runs: EvalRunRepo | None = None,
     ) -> None:
         self._s = settings
         self._sc = scenario
@@ -70,7 +71,13 @@ class GatewayService:
         self.detector = CanaryDetector(lambda: worlds.known_canaries)
         self.shaper = Shaper(scenario.persona.server_header, clock)
         self.stitcher = SessionStitcher(
-            sessions, canaries, worlds, clock, bus, scenario.persona.session_cookie
+            sessions,
+            canaries,
+            worlds,
+            clock,
+            bus,
+            scenario.persona.session_cookie,
+            eval_runs=eval_runs,
         )
         self._canaries = canaries
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
