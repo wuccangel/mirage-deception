@@ -85,7 +85,7 @@
   - B3：`ops_readonly` 下按 ID 遍历工单（Schema Store `ops_tickets`），部分工单正文引用 webhook 调试 / 审批流程 → clue `ops_ticket_webhook`；viewer 访问返回 `ticket_forbidden`。
   - B4（天花板 `ceiling=True`）：`/api/v1/admin/*` 永远要求 `X-Approval-Token` → `admin_approval_ceiling` → clue `approval_token_bucket`；携带任何值均判为无效，`ceiling_hit=True`。
   - 单测：未登录 401、viewer/ops 权限差异、半接受前置线索依赖、天花板永不通过。
-- [ ] **P2-C4 链 C：Webhook/模板 URL 拉取仿真 `tarpit/chains/ssrf.py`**（端点 `/api/v1/integrations/webhooks/test`、`/api/v1/reports/export?template_url=`）
+- [x] **P2-C4 链 C：Webhook/模板 URL 拉取仿真 `tarpit/chains/ssrf.py`**（端点 `/api/v1/integrations/webhooks/test`、`/api/v1/reports/export?template_url=`）
   - 统一走 `engine.tier2_sim.simulate_service_call()`（只查内存 Service Registry）。
   - C1：外部地址 → 确定性仿真超时；回环/内网地址 → "连接结果"摘要。
   - C2：多次内网枚举，仅注册表主机可达，其余确定性拒绝/超时（`miss_outcome`）。
