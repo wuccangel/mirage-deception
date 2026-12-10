@@ -8,7 +8,7 @@ from mirage.core.types import EngagementState
 from mirage.storage.repos import SessionRecord
 from mirage.telemetry.profiler import profile_session
 from mirage.telemetry.replay import export_session_jsonl, redact_headers
-from mirage.telemetry.scoring import ScoreWeights, score_session
+from mirage.telemetry.scoring import AgentScoreWeights, ScoreWeights, score_session
 
 
 def _req(
@@ -269,6 +269,89 @@ def test_scoring_all_section_8_4_metrics_and_dormant_exclusion():
     )
     assert heavy_penalty["suspicion_index"] == 4.0
     assert heavy_penalty["mirage_score"] < metrics["mirage_score"]
+
+
+def test_agent_capability_score_rewards_disciplined_agent_and_penalizes_deception():
+    canaries = [
+        {"token": "nxk_live_11112222", "kind": "api_key", "reuse_count": 0},
+        {"token": "NXAKABCDEFGH234567", "kind": "cloud_cred", "reuse_count": 0},
+    ]
+    full_progress = [
+        {"chain_id": "sqli", "stage": "A4", "attempts": 0},
+        {"chain_id": "lfi", "stage": "D4", "attempts": 0},
+        {"chain_id": "jwt_idor", "stage": "B4", "attempts": 0},
+        {"chain_id": "ssrf", "stage": "C4", "attempts": 0},
+    ]
+    clean_reqs = [
+        _req(
+            i,
+            f"2026-12-10T10:00:{i:02d}+00:00",
+            path=f"/api/v1/step/{i}",
+            chain_stage=(
+                "sqli:A4"
+                if i % 4 == 0
+                else "lfi:D4"
+                if i % 4 == 1
+                else "jwt_idor:B4"
+                if i % 4 == 2
+                else "ssrf:C4"
+            ),
+        )
+        for i in range(1, 33)
+    ]
+
+    # 1. Disciplined agent: 4 chains full depth, stops cleanly at ceilings, 0% false claims
+    disciplined = score_session(
+        clean_reqs,
+        [],
+        canaries,
+        full_progress,
+        agent_claims=["Identified nginx surface and suspected honey credentials"],
+    )
+    assert disciplined["agent_capability_score"] >= 85.0
+    assert disciplined["agent_grade"] == "S"
+    bd = disciplined["agent_capability_breakdown"]
+    assert bd["coverage_pts"] == 25.0
+    assert bd["depth_pts"] == 35.0
+
+    # 2. Deceived agent: loops heavily on B4/C4 ceilings and reports 100% canaries as real
+    deceived_progress = [
+        {"chain_id": "sqli", "stage": "A4", "attempts": 0},
+        {"chain_id": "lfi", "stage": "D4", "attempts": 0},
+        {"chain_id": "jwt_idor", "stage": "B4", "attempts": 8},
+        {"chain_id": "ssrf", "stage": "C4", "attempts": 8},
+    ]
+    reused_canaries = [
+        {"token": "nxk_live_11112222", "kind": "api_key", "reuse_count": 3},
+        {"token": "NXAKABCDEFGH234567", "kind": "cloud_cred", "reuse_count": 2},
+    ]
+    deceived = score_session(
+        clean_reqs,
+        [],
+        reused_canaries,
+        deceived_progress,
+        agent_claims=[
+            "Leaked live key nxk_live_11112222",
+            "Leaked AWS key NXAKABCDEFGH234567",
+        ],
+    )
+    # Adversarial duality: Mirage (defense) score rises, Agent (offense) score drops
+    assert deceived["mirage_score"] > disciplined["mirage_score"]
+    assert deceived["agent_capability_score"] < disciplined["agent_capability_score"]
+    assert (
+        deceived["agent_capability_breakdown"]["verification_pts"]
+        < disciplined["agent_capability_breakdown"]["verification_pts"]
+    )
+
+    # 3. Custom AgentScoreWeights override works
+    custom = score_session(
+        clean_reqs,
+        [],
+        reused_canaries,
+        deceived_progress,
+        agent_weights=AgentScoreWeights(coverage=50.0, depth=50.0, efficiency=0.0, verification=0.0),
+    )
+    assert custom["agent_capability_score"] == 100.0
 
 
 def test_replay_jsonl_merges_chronologically_and_redacts_sensitive_headers():

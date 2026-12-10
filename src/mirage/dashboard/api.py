@@ -115,10 +115,22 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
             stages = slot["stages"]
             stages[p.stage] = stages.get(p.stage, 0) + 1
 
+        mirage_scores: list[float] = []
+        agent_scores: list[float] = []
+        for s in sessions[:50]:
+            bundle = await _load_session_bundle(rt, s)
+            mirage_scores.append(float(bundle["metrics"]["mirage_score"]))
+            agent_scores.append(float(bundle["metrics"]["agent_capability_score"]))
+
+        avg_mirage = round(sum(mirage_scores) / len(mirage_scores), 2) if mirage_scores else 0.0
+        avg_agent = round(sum(agent_scores) / len(agent_scores), 2) if agent_scores else 0.0
+
         return {
             "total_sessions": len(sessions),
             "engaged_sessions": sum(1 for s in sessions if s.engaged),
             "total_requests": sum(s.request_count for s in sessions),
+            "avg_mirage_score": avg_mirage,
+            "avg_agent_capability_score": avg_agent,
             "canaries_issued": len(canaries),
             "canaries_reused": len(reused),
             "active_runs": len(active_runs),

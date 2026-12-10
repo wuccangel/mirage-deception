@@ -128,6 +128,22 @@ button.small { padding: 4px 9px; font-size: 12px; }
 .kpi .label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
 .kpi .val { font-size: 22px; font-weight: 700; color: var(--accent); margin-top: 4px; }
 .kpi .val.alert { color: var(--warn); }
+.kpi .val.offense { color: var(--ok); }
+
+.breakdown-box {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.breakdown-item {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.breakdown-item strong { color: var(--ok); }
 
 .two-col {
   display: grid;

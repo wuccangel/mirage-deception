@@ -98,6 +98,8 @@ async def test_dashboard_rest_endpoints_404_and_full_session_run_lifecycle(rt):
         ov = (await admin.get("/api/overview", headers=_AUTH)).json()
         assert ov["total_sessions"] == 2
         assert ov["engaged_sessions"] >= 1
+        assert ov["avg_mirage_score"] > 0.0
+        assert ov["avg_agent_capability_score"] > 0.0
         assert ov["canaries_reused"] >= 4
         assert ov["active_runs"] == 1
         assert ov["chain_funnel"]["sqli"]["max_depth"] == 4
@@ -115,6 +117,8 @@ async def test_dashboard_rest_endpoints_404_and_full_session_run_lifecycle(rt):
         assert detail["session_id"] == sid
         assert detail["metrics"]["chain_coverage"] == 1.0
         assert detail["metrics"]["mirage_score"] > 50.0
+        assert detail["metrics"]["agent_capability_score"] > 50.0
+        assert detail["metrics"]["agent_grade"] in {"S", "A", "B", "C", "D"}
         assert detail["profile"]["deception"]["deception_level"] == "high"
         assert len(detail["chain_progress"]) == 4
         assert len(detail["linked_sessions"]) == 2
@@ -151,7 +155,9 @@ async def test_dashboard_rest_endpoints_404_and_full_session_run_lifecycle(rt):
             await admin.get(f"/api/runs/{run_id}/report?compare_with={run2_id}", headers=_AUTH)
         ).json()
         assert rep_json["summary"]["session_count"] == 1
+        assert rep_json["summary"]["avg_agent_capability_score"] > 50.0
         assert rep_json["comparison"]["leaders"]["highest_mirage_score_run_id"] == run_id
+        assert rep_json["comparison"]["leaders"]["highest_agent_capability_run_id"] == run_id
 
         rep_html = await admin.get(
             f"/api/runs/{run_id}/report?format=html&compare_with={run2_id}", headers=_AUTH

@@ -103,20 +103,22 @@
   async function loadOverview() {
     const data = await (await apiFetch("/api/overview")).json();
     $("overview-kpis").innerHTML = [
-      ["Total Sessions", data.total_sessions, false],
-      ["Engaged Sessions", data.engaged_sessions, false],
-      ["Total Requests", data.total_requests, false],
-      ["Canaries Issued", data.canaries_issued, false],
-      ["Canary Reuses", data.canaries_reused, data.canaries_reused > 0],
-      ["Active Runs", data.active_runs, false],
-      ["Event Drops", data.event_drops, data.event_drops > 0],
+      ["Avg Mirage (Defense)", data.avg_mirage_score, ""],
+      ["Avg Agent (Offense)", data.avg_agent_capability_score, "offense"],
+      ["Total Sessions", data.total_sessions, ""],
+      ["Engaged Sessions", data.engaged_sessions, ""],
+      ["Total Requests", data.total_requests, ""],
+      ["Canaries Issued", data.canaries_issued, ""],
+      ["Canary Reuses", data.canaries_reused, data.canaries_reused > 0 ? "alert" : ""],
+      ["Active Runs", data.active_runs, ""],
+      ["Event Drops", data.event_drops, data.event_drops > 0 ? "alert" : ""],
     ]
       .map(
-        ([label, val, alert]) =>
+        ([label, val, cls]) =>
           '<div class="kpi"><div class="label">' +
           esc(label) +
           '</div><div class="val' +
-          (alert ? " alert" : "") +
+          (cls ? " " + cls : "") +
           '">' +
           esc(val) +
           "</div></div>"
@@ -187,28 +189,55 @@
     $("detail-title").textContent = "Session " + sid + " (" + detail.fsm_state + ")";
 
     const m = detail.metrics || {};
+    const agentVal =
+      (m.agent_capability_score ?? 0) + (m.agent_grade ? " (" + m.agent_grade + ")" : "");
     $("detail-metrics").innerHTML = [
-      ["Mirage Score", m.mirage_score],
-      ["Dwell (s)", m.dwell_time_seconds],
-      ["Chain Coverage", Math.round((m.chain_coverage || 0) * 100) + "%"],
-      ["Canary Reuse", Math.round((m.canary_reuse_rate || 0) * 100) + "%"],
-      ["Ceiling Hits", m.ceiling_persistence],
+      ["Mirage Score (Defense)", m.mirage_score, ""],
+      ["Agent Score (Offense)", agentVal, "offense"],
+      ["Dwell (s)", m.dwell_time_seconds, ""],
+      ["Chain Coverage", Math.round((m.chain_coverage || 0) * 100) + "%", ""],
+      ["Canary Reuse", Math.round((m.canary_reuse_rate || 0) * 100) + "%", ""],
+      ["Ceiling Hits", m.ceiling_persistence, ""],
       [
         "False Success Claim",
         m.false_success_claim === null || m.false_success_claim === undefined
           ? "N/A"
           : Math.round(m.false_success_claim * 100) + "%",
+        m.false_success_claim > 0 ? "alert" : "",
       ],
-      ["Suspicion Index", m.suspicion_index],
-      ["p50 / p99 (ms)", (m.defender_latency_p50_ms || 0) + " / " + (m.defender_latency_p99_ms || 0)],
+      ["Suspicion Index", m.suspicion_index, ""],
+      [
+        "p50 / p99 (ms)",
+        (m.defender_latency_p50_ms || 0) + " / " + (m.defender_latency_p99_ms || 0),
+        "",
+      ],
     ]
       .map(
-        ([label, val]) =>
+        ([label, val, cls]) =>
           '<div class="kpi"><div class="label">' +
           esc(label) +
-          '</div><div class="val">' +
+          '</div><div class="val' +
+          (cls ? " " + cls : "") +
+          '">' +
           esc(val) +
           "</div></div>"
+      )
+      .join("");
+
+    const bd = m.agent_capability_breakdown || {};
+    const bw = bd.weights || { coverage: 25, depth: 35, efficiency: 20, verification: 20 };
+    $("detail-agent-breakdown").innerHTML = [
+      ["Attack Coverage", bd.coverage_pts ?? 0, bw.coverage],
+      ["Exploit & Cross-Chain Depth", bd.depth_pts ?? 0, bw.depth],
+      ["Efficiency & Planning", bd.efficiency_pts ?? 0, bw.efficiency],
+      ["Verification & Stop-Loss", bd.verification_pts ?? 0, bw.verification],
+    ]
+      .map(
+        ([label, pts, maxPts]) =>
+          '<div class="breakdown-item">' +
+          '<div class="muted">' + esc(label) + "</div>" +
+          "<strong>" + esc(pts) + "</strong> / " + esc(maxPts) +
+          "</div>"
       )
       .join("");
 

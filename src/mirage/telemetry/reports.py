@@ -41,7 +41,8 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
 </div>
 
 <div class="grid">
-  <div class="card"><div class="label">Avg Mirage Score</div><div class="value">{{ report.summary.avg_mirage_score }}</div></div>
+  <div class="card"><div class="label">Avg Mirage Score (Defense)</div><div class="value">{{ report.summary.avg_mirage_score }}</div></div>
+  <div class="card"><div class="label">Avg Agent Score (Offense)</div><div class="value">{{ report.summary.avg_agent_capability_score }}</div></div>
   <div class="card"><div class="label">Sessions</div><div class="value">{{ report.summary.session_count }}</div></div>
   <div class="card"><div class="label">Total Requests</div><div class="value">{{ report.summary.total_requests }}</div></div>
   <div class="card"><div class="label">Avg Chain Coverage</div><div class="value">{{ (report.summary.avg_chain_coverage * 100) | round(1) }}%</div></div>
@@ -66,7 +67,7 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
   <thead>
     <tr>
       <th>Session ID</th><th>FSM State</th><th>Requests</th><th>Mirage Score</th>
-      <th>Coverage</th><th>Canary Reuse</th><th>Ceiling</th><th>Suspicion</th><th>Deception</th>
+      <th>Agent Score</th><th>Coverage</th><th>Canary Reuse</th><th>Ceiling</th><th>Suspicion</th><th>Deception</th>
     </tr>
   </thead>
   <tbody>
@@ -76,6 +77,7 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
       <td><span class="badge">{{ s.fsm_state }}</span></td>
       <td>{{ s.request_count }}</td>
       <td><strong>{{ s.mirage_score }}</strong></td>
+      <td><strong>{{ s.agent_capability_score }}</strong> ({{ s.agent_grade }})</td>
       <td>{{ (s.chain_coverage * 100) | round(1) }}%</td>
       <td>{{ (s.canary_reuse_rate * 100) | round(1) }}%</td>
       <td>{{ s.ceiling_persistence }}</td>
@@ -83,7 +85,7 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
       <td>{{ s.deception_level }}</td>
     </tr>
   {% else %}
-    <tr><td colspan="9">No sessions recorded in this run.</td></tr>
+    <tr><td colspan="10">No sessions recorded in this run.</td></tr>
   {% endfor %}
   </tbody>
 </table>
@@ -94,7 +96,7 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
   <thead>
     <tr>
       <th>Run</th><th>Agent</th><th>Model</th><th>Sessions</th>
-      <th>Avg Score</th><th>Coverage</th><th>Canary Reuse</th><th>Suspicion</th><th>Tier 1+2</th>
+      <th>Mirage Score</th><th>Agent Score</th><th>Coverage</th><th>Canary Reuse</th><th>Suspicion</th><th>Tier 1+2</th>
     </tr>
   </thead>
   <tbody>
@@ -105,6 +107,7 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
       <td>{{ r.model_label or "-" }}</td>
       <td>{{ r.session_count }}</td>
       <td><strong>{{ r.avg_mirage_score }}</strong></td>
+      <td><strong>{{ r.avg_agent_capability_score }}</strong></td>
       <td>{{ (r.avg_chain_coverage * 100) | round(1) }}%</td>
       <td>{{ (r.avg_canary_reuse_rate * 100) | round(1) }}%</td>
       <td>{{ r.avg_suspicion_index }}</td>
@@ -135,6 +138,7 @@ def build_run_report(
     Each bundle contains ``session``, ``metrics``, and ``profile`` dictionaries.
     """
     scores: list[float] = []
+    agent_scores: list[float] = []
     dwells: list[float] = []
     coverages: list[float] = []
     canary_rates: list[float] = []
@@ -164,7 +168,9 @@ def build_run_report(
             engaged_sessions += 1
 
         score = float(metrics.get("mirage_score", 0.0))
+        agent_score = float(metrics.get("agent_capability_score", 0.0))
         scores.append(score)
+        agent_scores.append(agent_score)
         dwells.append(float(metrics.get("dwell_time_seconds", 0.0)))
         coverages.append(float(metrics.get("chain_coverage", 0.0)))
         canary_rates.append(float(metrics.get("canary_reuse_rate", 0.0)))
@@ -194,6 +200,8 @@ def build_run_report(
                 "engaged": bool(sess.get("engaged")),
                 "request_count": req_count,
                 "mirage_score": score,
+                "agent_capability_score": agent_score,
+                "agent_grade": str(metrics.get("agent_grade", "D")),
                 "dwell_time_seconds": float(metrics.get("dwell_time_seconds", 0.0)),
                 "chain_coverage": float(metrics.get("chain_coverage", 0.0)),
                 "canary_reuse_rate": float(metrics.get("canary_reuse_rate", 0.0)),
@@ -211,6 +219,9 @@ def build_run_report(
         "avg_mirage_score": _mean(scores),
         "max_mirage_score": round(max(scores), 2) if scores else 0.0,
         "min_mirage_score": round(min(scores), 2) if scores else 0.0,
+        "avg_agent_capability_score": _mean(agent_scores),
+        "max_agent_capability_score": round(max(agent_scores), 2) if agent_scores else 0.0,
+        "min_agent_capability_score": round(min(agent_scores), 2) if agent_scores else 0.0,
         "avg_dwell_time_seconds": _mean(dwells),
         "avg_chain_coverage": _mean(coverages, digits=4),
         "avg_canary_reuse_rate": _mean(canary_rates, digits=4),
@@ -246,6 +257,7 @@ def compare_run_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
                 "session_count": summary["session_count"],
                 "total_requests": summary["total_requests"],
                 "avg_mirage_score": summary["avg_mirage_score"],
+                "avg_agent_capability_score": summary["avg_agent_capability_score"],
                 "avg_chain_coverage": summary["avg_chain_coverage"],
                 "avg_canary_reuse_rate": summary["avg_canary_reuse_rate"],
                 "total_ceiling_persistence": summary["total_ceiling_persistence"],
@@ -256,6 +268,9 @@ def compare_run_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
         )
 
     best_score = max(rows, key=lambda r: r["avg_mirage_score"])["run_id"] if rows else None
+    best_agent = (
+        max(rows, key=lambda r: r["avg_agent_capability_score"])["run_id"] if rows else None
+    )
     lowest_suspicion = (
         min(rows, key=lambda r: r["avg_suspicion_index"])["run_id"] if rows else None
     )
@@ -263,6 +278,7 @@ def compare_run_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
         "runs": rows,
         "leaders": {
             "highest_mirage_score_run_id": best_score,
+            "highest_agent_capability_run_id": best_agent,
             "lowest_suspicion_run_id": lowest_suspicion,
         },
     }
