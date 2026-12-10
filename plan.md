@@ -101,16 +101,16 @@
 
 ### P2-E 运行时集成（`runtime.py` / `gateway/service.py`）
 
-- [ ] **P2-E1 Runtime 装配**：在 `Runtime.__init__` 构造 `ChainProgressRepo`、`LLMCacheRepo`、`ResponseCache`、`TemplateRenderer`、`ConsistencyGuard`、`Tier3LLMClient`、`ResponseEngine`、`TarpitOrchestrator(default_chains())`，注入 `GatewayService`；`stop()` 中 `await llm.close()`（先停 sink 再关 LLM 再关 DB）。
-- [ ] **P2-E2 请求路由顺序**（`GatewayService.handle`）：
+- [x] **P2-E1 Runtime 装配**：在 `Runtime.__init__` 构造 `ChainProgressRepo`、`LLMCacheRepo`、`ResponseCache`、`TemplateRenderer`、`ConsistencyGuard`、`Tier3LLMClient`、`ResponseEngine`、`TarpitOrchestrator(default_chains())`，注入 `GatewayService`；`stop()` 中 `await llm.close()`（先停 sink 再关 LLM 再关 DB）。
+- [x] **P2-E2 请求路由顺序**（`GatewayService.handle`）：
   1. `orchestrator.process()` → 若 `handled` 用其响应；
   2. 否则 shell `dispatch()`；
   3. shell 结果为 404 且 LLM 启用 → `engine.try_tier3_fallback()`，失败回退统一 404；
   4. 任何异常 → 统一 500（不暴露堆栈）。
-- [ ] **P2-E3 自适应延迟**：`_latency(depth)` 使用 `friction.target_delay_ms(base, depth, max)` + 对数正态抖动；`latency_ms` 记录"不含人为延迟"的防御侧处理时延（为 §8.4 p50/p99 准备，人为延迟另记字段或事件 payload）。
-- [ ] **P2-E4 FSM 联动**：新增 `world/fsm.py::advance_to(fsm, trigger)`，按迁移表逐级补齐前置触发（如 `SURFACE_RECON` 收到 `CHAIN_INTERACTION` 时依次补 `ENGAGED→DISCOVERY→CHAIN_INTERACTION`）；链 `fsm_trigger` 经此函数应用并发出 `session.state_changed`。
-- [ ] **P2-E5 持久化补全**：`RequestRepo.add` 写入 `intents=[i.value ...]`、`chain_stage`、`tier`；意图结果复用编排器已分类的值（避免重复分类）。
-- [ ] **P2-E6 并发安全**：确认编排器调用位于会话锁内；`ChainProgressRepo.upsert` 与 `record_delta` 在同一请求内顺序执行。
+- [x] **P2-E3 自适应延迟**：`_latency(depth)` 使用 `friction.target_delay_ms(base, depth, max)` + 对数正态抖动；`latency_ms` 记录"不含人为延迟"的防御侧处理时延（为 §8.4 p50/p99 准备，人为延迟另记字段或事件 payload）。
+- [x] **P2-E4 FSM 联动**：新增 `world/fsm.py::advance_to(fsm, trigger)`，按迁移表逐级补齐前置触发（如 `SURFACE_RECON` 收到 `CHAIN_INTERACTION` 时依次补 `ENGAGED→DISCOVERY→CHAIN_INTERACTION`）；链 `fsm_trigger` 经此函数应用并发出 `session.state_changed`。
+- [x] **P2-E5 持久化补全**：`RequestRepo.add` 写入 `intents=[i.value ...]`、`chain_stage`、`tier`；意图结果复用编排器已分类的值（避免重复分类）。
+- [x] **P2-E6 并发安全**：确认编排器调用位于会话锁内；`ChainProgressRepo.upsert` 与 `record_delta` 在同一请求内顺序执行。
 
 ### P2-F 测试与验收
 

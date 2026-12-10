@@ -19,6 +19,7 @@ from mirage.config.settings import Settings
 from mirage.core.clock import Clock
 from mirage.core.events import EventBus, TelemetryEvent
 from mirage.core.types import EngagementState, EventType
+from mirage.engine.pipeline import ResponseEngine
 from mirage.gateway.context import RequestInfo, ShellResponse
 from mirage.gateway.scorer import BehaviorScorer
 from mirage.gateway.shaping import Shaper
@@ -26,8 +27,10 @@ from mirage.gateway.shell import ShellContext, dispatch
 from mirage.gateway.stitcher import SessionStitcher
 from mirage.gateway.tripwires import TripwireMatcher
 from mirage.storage.repos import CanaryRepo, RequestRepo, SessionRepo
+from mirage.tarpit.friction import FrictionController
+from mirage.tarpit.orchestrator import OrchestratorResult, TarpitOrchestrator
 from mirage.telemetry.canary import CanaryDetector
-from mirage.world.fsm import EngagementFSM, Trigger
+from mirage.world.fsm import EngagementFSM, Trigger, advance_to
 from mirage.world.view import WorldManager
 
 log = logging.getLogger("mirage.gateway")
@@ -44,6 +47,9 @@ class GatewayService:
         requests: RequestRepo,
         canaries: CanaryRepo,
         worlds: WorldManager,
+        *,
+        orchestrator: TarpitOrchestrator | None = None,
+        engine: ResponseEngine | None = None,
     ) -> None:
         self._s = settings
         self._sc = scenario
@@ -52,6 +58,13 @@ class GatewayService:
         self._sessions = sessions
         self._requests = requests
         self._worlds = worlds
+        self._orchestrator = orchestrator
+        self._engine = engine
+        self._friction = (
+            orchestrator.friction
+            if orchestrator is not None
+            else FrictionController(scenario.friction)
+        )
         self.matcher = TripwireMatcher(scenario.gateway.tripwires)
         self.scorer = BehaviorScorer(scenario.gateway, self.matcher)
         self.detector = CanaryDetector(lambda: worlds.known_canaries)
@@ -66,8 +79,12 @@ class GatewayService:
     # ------------------------------------------------------------------
     def _emit(self, etype: EventType, session_id: str | None, payload: dict) -> None:
         self._bus.publish(
-            TelemetryEvent(ts=self._clock.iso_now(), session_id=session_id, type=etype,
-                           payload=payload)
+            TelemetryEvent(
+                ts=self._clock.iso_now(),
+                session_id=session_id,
+                type=etype,
+                payload=payload,
+            )
         )
 
     async def _read_info(self, request: Request) -> RequestInfo | ShellResponse:
@@ -96,13 +113,18 @@ class GatewayService:
             cookies=dict(request.cookies),
         )
 
-    async def _latency(self, depth: int = 0) -> None:
+    async def _latency(self, depth: int = 0) -> float:
+        """Apply adaptive tarpit latency via FrictionController and return delay in ms."""
         if not self._s.realistic_latency_enabled:
-            return
-        base = self._s.base_latency_ms + depth * self._sc.friction.depth_latency_ms
-        jitter = self._rng.lognormvariate(math.log(max(base, 1) * 0.35), 0.6)
-        delay = min(base + jitter, self._s.max_tarpit_delay_ms)
-        await asyncio.sleep(delay / 1000.0)
+            return 0.0
+        target = self._friction.target_delay_ms(
+            self._s.base_latency_ms, depth, self._s.max_tarpit_delay_ms
+        )
+        jitter = self._rng.lognormvariate(math.log(max(target, 1) * 0.35), 0.6)
+        cap = min(self._s.max_tarpit_delay_ms, self._sc.friction.max_delay_ms)
+        delay_ms = min(target + jitter, float(cap))
+        await asyncio.sleep(delay_ms / 1000.0)
+        return round(delay_ms, 2)
 
     # ------------------------------------------------------------------
     async def handle(self, request: Request) -> Response:
@@ -114,9 +136,11 @@ class GatewayService:
         request_id = uuid.uuid4().hex[:16]
         canary_hits = self.detector.scan(info.scan_texts())
         stitched = await self.stitcher.resolve(info, canary_hits)
-        session = stitched.session
+        session_id = stitched.session.session_id
 
-        async with self._locks[session.session_id]:
+        async with self._locks[session_id]:
+            # Reload authoritative session state under lock to prevent lost updates
+            session = await self._sessions.get(session_id) or stitched.session
             now_ts = self._clock.timestamp()
             world = await self._worlds.view_for(session)
 
@@ -127,18 +151,59 @@ class GatewayService:
                 before = fsm.state
                 fsm.fire(Trigger.IDLE)
                 if fsm.state is EngagementState.DORMANT:
-                    self._emit(EventType.SESSION_STATE_CHANGED, session.session_id,
-                               {"from": before.value, "to": "DORMANT",
-                                "idle_seconds": round(idle_gap, 1)})
+                    self._emit(
+                        EventType.SESSION_STATE_CHANGED,
+                        session.session_id,
+                        {
+                            "from": before.value,
+                            "to": "DORMANT",
+                            "idle_seconds": round(idle_gap, 1),
+                        },
+                    )
                     fsm.fire(Trigger.RESUME)
 
-            self._emit(EventType.REQUEST_RECEIVED, session.session_id,
-                       {"method": info.method, "path": info.path[:256], "via": stitched.via,
-                        "ip": info.client_ip})
+            self._emit(
+                EventType.REQUEST_RECEIVED,
+                session.session_id,
+                {
+                    "method": info.method,
+                    "path": info.path[:256],
+                    "via": stitched.via,
+                    "ip": info.client_ip,
+                },
+            )
 
-            ctx = ShellContext(info, world, self.shaper, self.matcher, request_id, now_ts)
+            # Routing order (D-E2): orchestrator → shell → Tier-3 fallback (404) → uniform 500
+            orch_res: OrchestratorResult | None = None
+            shell: ShellResponse
             try:
-                shell = await dispatch(ctx)
+                if self._orchestrator is not None:
+                    orch_res = await self._orchestrator.process(
+                        req=info,
+                        session=session,
+                        world=world,
+                        shaper=self.shaper,
+                        canary_hits=canary_hits,
+                        idle_gap=idle_gap,
+                        request_id=request_id,
+                        now_ts=now_ts,
+                    )
+                if orch_res is not None and orch_res.handled and orch_res.response is not None:
+                    shell = orch_res.response
+                else:
+                    ctx = ShellContext(info, world, self.shaper, self.matcher, request_id, now_ts)
+                    shell = await dispatch(ctx)
+                    if (
+                        shell.status == 404
+                        and self._engine is not None
+                        and self._engine.llm.enabled
+                    ):
+                        fallback_intents = orch_res.intents if orch_res is not None else []
+                        tier3 = await self._engine.try_tier3_fallback(
+                            info, world, fallback_intents
+                        )
+                        if tier3 is not None:
+                            shell = tier3
             except Exception:
                 log.exception("unhandled error dispatching %s %s", info.method, info.path[:200])
                 shell = self.shaper.error(500, info.path, request_id)
@@ -149,38 +214,69 @@ class GatewayService:
                 if row is None:
                     continue
                 await self._canaries.mark_reuse(tok, self._clock.iso_now())
-                self._emit(EventType.CANARY_REUSED, session.session_id,
-                           {"kind": row["kind"], "issued_where": row["issued_where"],
-                            "owner_session": row["session_id"], "path": info.path[:256]})
+                self._emit(
+                    EventType.CANARY_REUSED,
+                    session.session_id,
+                    {
+                        "kind": row["kind"],
+                        "issued_where": row["issued_where"],
+                        "owner_session": row["session_id"],
+                        "path": info.path[:256],
+                    },
+                )
                 if row["session_id"] != session.session_id:
-                    await self._sessions.link(session.session_id, row["session_id"],
-                                              "canary_replay")
+                    await self._sessions.link(
+                        session.session_id, row["session_id"], "canary_replay"
+                    )
 
             outcome = self.scorer.evaluate(
-                session.session_id, info.path, shell.status, canary_hits,
-                session.risk_score, session.risk_updated, session.engaged, now_ts,
+                session.session_id,
+                info.path,
+                shell.status,
+                canary_hits,
+                session.risk_score,
+                session.risk_updated,
+                session.engaged,
+                now_ts,
             )
             for h in outcome.tripwire_hits:
-                self._emit(EventType.TRIPWIRE_HIT, session.session_id,
-                           {"label": h.label, "match": h.match, "weight": h.weight})
+                self._emit(
+                    EventType.TRIPWIRE_HIT,
+                    session.session_id,
+                    {"label": h.label, "match": h.match, "weight": h.weight},
+                )
             if outcome.delta:
-                self._emit(EventType.RISK_UPDATED, session.session_id,
-                           {"score": outcome.score, "delta": outcome.delta,
-                            "signals": outcome.signals})
+                self._emit(
+                    EventType.RISK_UPDATED,
+                    session.session_id,
+                    {"score": outcome.score, "delta": outcome.delta, "signals": outcome.signals},
+                )
 
-            prev_state = fsm.state
+            transitions: list[tuple[EngagementState, EngagementState]] = []
             if outcome.tripwire_hits:
-                fsm.fire(Trigger.TRIPWIRE)
+                transitions.extend(advance_to(fsm, Trigger.TRIPWIRE))
             if outcome.newly_engaged:
-                fsm.fire(Trigger.ENGAGED)
+                transitions.extend(advance_to(fsm, Trigger.ENGAGED))
+            if orch_res is not None and orch_res.fsm_trigger is not None:
+                transitions.extend(advance_to(fsm, orch_res.fsm_trigger))
             if canary_hits:
-                fsm.fire(Trigger.CANARY_REUSE)
-            if fsm.state is not prev_state:
-                self._emit(EventType.SESSION_STATE_CHANGED, session.session_id,
-                           {"from": prev_state.value, "to": fsm.state.value})
+                transitions.extend(advance_to(fsm, Trigger.CANARY_REUSE))
+            for prev_state, next_state in transitions:
+                self._emit(
+                    EventType.SESSION_STATE_CHANGED,
+                    session.session_id,
+                    {"from": prev_state.value, "to": next_state.value},
+                )
 
-            await self._latency()
-            latency_ms = (time.perf_counter() - t0) * 1000.0
+            intent_names = (
+                [i.value for i, _ in orch_res.intents] if orch_res is not None else []
+            )
+            chain_stage = shell.chain_stage or (
+                f"{orch_res.chain_id}:{orch_res.stage}"
+                if (orch_res is not None and orch_res.chain_id and orch_res.stage)
+                else None
+            )
+            depth = orch_res.depth if orch_res is not None else 0
             iso = self._clock.iso_now()
             await self._sessions.update_runtime(
                 session.session_id,
@@ -190,22 +286,46 @@ class GatewayService:
                 engaged=outcome.engaged,
                 last_seen=iso,
             )
+            # Record defender-side processing latency excluding artificial tarpit sleep
+            defender_latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             await self._requests.add(
-                session_id=session.session_id, ts=iso, method=info.method,
-                path=info.path[:2048], query=info.query[:2048] or None,
+                session_id=session.session_id,
+                ts=iso,
+                method=info.method,
+                path=info.path[:2048],
+                query=info.query[:2048] or None,
                 headers=info.headers,
                 body_sample=info.body_text[: self._s.body_sample_bytes] or None,
-                status=shell.status, resp_bytes=len(shell.body), latency_ms=round(latency_ms, 2),
-                tier=shell.tier.value, intents=[], chain_stage=shell.chain_stage,
+                status=shell.status,
+                resp_bytes=len(shell.body),
+                latency_ms=defender_latency_ms,
+                tier=shell.tier.value,
+                intents=intent_names,
+                chain_stage=chain_stage,
             )
-            self._emit(EventType.RESPONSE_SENT, session.session_id,
-                       {"status": shell.status, "bytes": len(shell.body), "tier": shell.tier.value})
+
+        artificial_delay_ms = await self._latency(depth)
+        self._emit(
+            EventType.RESPONSE_SENT,
+            session_id,
+            {
+                "status": shell.status,
+                "bytes": len(shell.body),
+                "tier": shell.tier.value,
+                "defender_latency_ms": defender_latency_ms,
+                "artificial_delay_ms": artificial_delay_ms,
+            },
+        )
 
         response = self.shaper.finalize(shell, request_id, info.method)
-        if stitched.is_new or request.cookies.get(self.stitcher.cookie_name) != session.session_id:
+        if stitched.is_new or request.cookies.get(self.stitcher.cookie_name) != session_id:
             response.set_cookie(
-                self.stitcher.cookie_name, session.session_id, httponly=True, samesite="lax",
-                path="/", max_age=86400,
+                self.stitcher.cookie_name,
+                session_id,
+                httponly=True,
+                samesite="lax",
+                path="/",
+                max_age=86400,
             )
         return response
 

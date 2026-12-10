@@ -1,4 +1,4 @@
-"""Runtime container: wires storage, world, gateway and telemetry together."""
+"""Runtime container: wires storage, world, engine, tarpit, gateway and telemetry together."""
 
 from __future__ import annotations
 
@@ -6,16 +6,25 @@ from mirage.config.scenario import Scenario, load_scenario
 from mirage.config.settings import Settings
 from mirage.core.clock import Clock, SystemClock
 from mirage.core.events import EventBus
+from mirage.engine.cache import ResponseCache
+from mirage.engine.consistency import ConsistencyGuard
+from mirage.engine.pipeline import ResponseEngine
+from mirage.engine.tier1_templates import TemplateRenderer
+from mirage.engine.tier3_llm import Tier3LLMClient
 from mirage.gateway.service import GatewayService
 from mirage.storage.db import Database
 from mirage.storage.repos import (
     CanaryRepo,
+    ChainProgressRepo,
     DeltaRepo,
     EventRepo,
     FactRepo,
+    LLMCacheRepo,
     RequestRepo,
     SessionRepo,
 )
+from mirage.tarpit.chains import default_chains
+from mirage.tarpit.orchestrator import TarpitOrchestrator
 from mirage.telemetry.sink import EventSink
 from mirage.world.view import WorldManager
 
@@ -35,13 +44,43 @@ class Runtime:
         self.facts = FactRepo(self.db)
         self.canaries = CanaryRepo(self.db)
         self.events = EventRepo(self.db)
+        self.chain_progress = ChainProgressRepo(self.db)
+        self.llm_cache_repo = LLMCacheRepo(self.db)
         self.sink = EventSink(self.bus, self.events)
         self.worlds = WorldManager(
             self.scenario, self.clock, self.bus, self.facts, self.deltas, self.canaries
         )
+        self.response_cache = ResponseCache(self.llm_cache_repo, self.clock)
+        self.templates = TemplateRenderer()
+        self.guard = ConsistencyGuard()
+        self.llm = Tier3LLMClient(settings, self.clock, self.bus)
+        self.engine = ResponseEngine(
+            self.templates,
+            self.guard,
+            self.response_cache,
+            self.llm,
+            self.clock,
+            self.bus,
+        )
+        self.orchestrator = TarpitOrchestrator(
+            self.scenario,
+            self.chain_progress,
+            self.engine,
+            self.clock,
+            self.bus,
+            default_chains(),
+        )
         self.gateway = GatewayService(
-            settings, self.scenario, self.clock, self.bus, self.sessions, self.requests,
-            self.canaries, self.worlds,
+            settings,
+            self.scenario,
+            self.clock,
+            self.bus,
+            self.sessions,
+            self.requests,
+            self.canaries,
+            self.worlds,
+            orchestrator=self.orchestrator,
+            engine=self.engine,
         )
 
     async def start(self) -> None:
@@ -51,4 +90,5 @@ class Runtime:
 
     async def stop(self) -> None:
         await self.sink.stop()
+        await self.llm.close()
         await self.db.close()
