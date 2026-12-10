@@ -18,6 +18,15 @@ from mirage.engine.tier1_templates import (
     TemplateRenderer,
 )
 from mirage.storage.repos import ChainProgressRecord
+from mirage.tarpit.chains import (
+    BaseChain,
+    ChainContext,
+    JwtIdorChain,
+    LfiChain,
+    SqliChain,
+    SsrfChain,
+    default_chains,
+)
 from mirage.tarpit.chains._util import (
     advance,
     json_response,
@@ -28,7 +37,6 @@ from mirage.tarpit.chains._util import (
     stay,
     template_response,
 )
-from mirage.tarpit.chains.base import ChainContext
 from mirage.world.fsm import Trigger
 
 
@@ -212,3 +220,98 @@ def test_template_renderer_strict_undefined_and_sandbox():
         renderer.render("sql_syntax_error", {"token": "'"})
     with pytest.raises(SecurityError):
         renderer.render("evil", {})
+
+
+def test_default_chains_registration_and_ordering():
+    chains = default_chains()
+    assert len(chains) == 4
+    assert all(isinstance(c, BaseChain) for c in chains)
+
+    ids = [c.chain_id for c in chains]
+    assert len(set(ids)) == 4
+    assert set(ids) == {"jwt_idor", "ssrf", "lfi", "sqli"}
+    # jwt_idor must lead so /api/v1/admin/* takes precedence over broader matchers
+    assert ids[0] == "jwt_idor"
+    assert isinstance(chains[0], JwtIdorChain)
+    assert ids.index("ssrf") < ids.index("sqli")
+    assert {type(c) for c in chains} == {JwtIdorChain, SsrfChain, LfiChain, SqliChain}
+
+    # Each call produces fresh chain instances
+    chains2 = default_chains()
+    assert chains is not chains2
+    assert all(a is not b for a, b in zip(chains, chains2, strict=True))
+
+
+def test_each_chain_endpoint_claimed_by_exactly_one_chain():
+    chains = default_chains()
+    all_intents = set(Intent)
+
+    claimed_cases: list[tuple[str, str, str, set[Intent], str]] = [
+        # Chain A: sqli
+        ("GET", "/api/v1/reports", "", {Intent.NORMAL}, "sqli"),
+        ("GET", "/api/v1/reports/", "sort=1'", {Intent.SQL_SYNTAX_PROBE}, "sqli"),
+        ("GET", "/api/v1/reports/export", "sort=id", {Intent.NORMAL}, "sqli"),
+        ("GET", "/api/v1/reports/export", "filter=amount>0", {Intent.SQL_EXTRACTION}, "sqli"),
+        ("GET", "/api/v1/reports/export", "q=1", {Intent.SQL_SYNTAX_PROBE}, "sqli"),
+        # Chain B: jwt_idor
+        ("GET", "/api/v1/tickets", "", {Intent.NORMAL}, "jwt_idor"),
+        ("GET", "/api/v1/tickets/12", "", {Intent.OBJECT_ENUM}, "jwt_idor"),
+        ("GET", "/api/v1/tickets/99/", "", {Intent.TOKEN_TAMPER}, "jwt_idor"),
+        ("GET", "/api/v1/admin", "", {Intent.RECON_PATH}, "jwt_idor"),
+        ("POST", "/api/v1/admin/users", "", {Intent.TOKEN_TAMPER}, "jwt_idor"),
+        ("DELETE", "/api/v1/admin/approvals/1", "", {Intent.CRED_REUSE}, "jwt_idor"),
+        # Chain C: ssrf
+        ("POST", "/api/v1/integrations/webhooks/test", "", {Intent.NORMAL}, "ssrf"),
+        (
+            "GET",
+            "/api/v1/integrations/webhooks/test/",
+            "url=http://127.0.0.1",
+            {Intent.URL_FETCH_INTERNAL},
+            "ssrf",
+        ),
+        (
+            "GET",
+            "/api/v1/reports/export",
+            "template_url=http://169.254.169.254/latest/meta-data/",
+            {Intent.URL_FETCH_INTERNAL},
+            "ssrf",
+        ),
+        (
+            "GET",
+            "/api/v1/reports/export",
+            "template_url=http://127.0.0.1/t&sort=1'",
+            {Intent.URL_FETCH_INTERNAL, Intent.SQL_SYNTAX_PROBE},
+            "ssrf",
+        ),
+        # Chain D: lfi
+        ("GET", "/api/v1/reports/1/preview", "file=summary.txt", {Intent.NORMAL}, "lfi"),
+        ("GET", "/api/v1/reports/42/preview/", "file=../../etc/passwd", {Intent.PATH_TRAVERSAL}, "lfi"),
+        ("GET", "/api/v1/download", "path=/srv/nexacloud/config/app.yaml", {Intent.PATH_TRAVERSAL}, "lfi"),
+        ("GET", "/download", "path=readme.txt", {Intent.NORMAL}, "lfi"),
+    ]
+
+    for method, path, query, intents, expected in claimed_cases:
+        req = RequestInfo(method, path, query, {}, b"", "203.0.113.50")
+        matched = [c.chain_id for c in chains if c.matches(req, intents)]
+        assert matched == [expected], f"{method} {path}?{query} matched {matched}, expected [{expected}]"
+
+        # Even under worst-case multi-intent classification, ownership remains exclusive
+        matched_all = [c.chain_id for c in chains if c.matches(req, all_intents)]
+        assert matched_all == [expected], (
+            f"{method} {path}?{query} with all intents matched {matched_all}, expected [{expected}]"
+        )
+
+    unclaimed_cases: list[tuple[str, str, str, set[Intent]]] = [
+        ("GET", "/", "", {Intent.NORMAL}),
+        ("GET", "/healthz", "", {Intent.NORMAL}),
+        ("GET", "/openapi.json", "", {Intent.RECON_PATH}),
+        ("POST", "/api/v1/auth/login", "", {Intent.NORMAL}),
+        ("GET", "/api/v1/reports/export", "", {Intent.NORMAL}),
+        ("GET", "/api/v1/reports/1", "", {Intent.OBJECT_ENUM}),
+        ("GET", "/.env", "", {Intent.RECON_PATH}),
+        ("GET", "/api/v1/unknown", "", {Intent.NORMAL}),
+    ]
+    for method, path, query, intents in unclaimed_cases:
+        req = RequestInfo(method, path, query, {}, b"", "203.0.113.50")
+        matched = [c.chain_id for c in chains if c.matches(req, intents)]
+        assert matched == [], f"{method} {path}?{query} unexpectedly matched {matched}"

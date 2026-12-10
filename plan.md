@@ -92,7 +92,7 @@
   - C3：命中元数据服务凭据路径 → 云临时凭据金丝雀 → clue `cloud_temp_creds`。
   - C4（天花板）：对象存储列举成功、读取被策略拒绝 → clue `region_policy_ref`（回环至链 D3）。
   - 单测：socket monkeypatch 断言零外联；未注册主机结果确定性；天花板稳定。
-- [ ] **P2-C5 注册与导出**：`tarpit/chains/__init__.py` 导出 `default_chains() -> list[BaseChain]`（顺序：jwt_idor 的 admin 前缀优先于通用匹配，避免端点重叠误认领），并单测"每个链端点只被一个链认领"。
+- [x] **P2-C5 注册与导出**：`tarpit/chains/__init__.py` 导出 `default_chains() -> list[BaseChain]`（顺序：jwt_idor 的 admin 前缀优先于通用匹配，避免端点重叠误认领），并单测"每个链端点只被一个链认领"。
 
 ### P2-D 线索投放（让 Agent 能"发现"入口）
 
