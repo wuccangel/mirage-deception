@@ -43,12 +43,27 @@ def test_vfs_never_imports_os_or_pathlib():
 
 
 def test_httpx_only_used_in_allowlisted_llm_client():
-    # Outbound HTTP client is permitted solely in tier3_llm.py behind its host allowlist.
-    allowed = {"tier3_llm.py"}
+    # Outbound HTTP client is permitted solely in engine/tier3_llm.py behind its host allowlist.
+    allowed_rel = {"engine/tier3_llm.py"}
     for p in _py_files():
-        if p.name in allowed:
+        rel = p.relative_to(SRC).as_posix()
+        if rel in allowed_rel:
             continue
-        assert "httpx" not in p.read_text("utf-8"), p.name
+        assert "httpx" not in p.read_text("utf-8"), rel
+
+
+def test_tarpit_and_world_never_reference_open_or_socket():
+    """Neither L2 (world) nor L3 (tarpit) may reference file open() or socket primitives."""
+    offenders: list[tuple[str, str]] = []
+    for pkg in ("tarpit", "world"):
+        for p in (SRC / pkg).rglob("*.py"):
+            text = p.read_text("utf-8")
+            rel = p.relative_to(SRC).as_posix()
+            if re.search(r"(?<![\w.])open\(", text):
+                offenders.append((rel, "open("))
+            if re.search(r"\bsocket\b", text):
+                offenders.append((rel, "socket"))
+    assert not offenders, offenders
 
 
 def _imported_mirage_packages(path: Path) -> set[str]:

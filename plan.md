@@ -114,17 +114,17 @@
 
 ### P2-F 测试与验收
 
-- [ ] **P2-F1 隔离测试更新**：`httpx` 仅允许 `src/mirage/engine/tier3_llm.py`（按相对路径判断）；新增"`tarpit/` 与 `world/` 不出现 `open(`/`socket`"断言。
-- [ ] **P2-F2 L4 单测** `tests/test_engine.py`：
+- [x] **P2-F1 隔离测试更新**：`httpx` 仅允许 `src/mirage/engine/tier3_llm.py`（按相对路径判断）；新增"`tarpit/` 与 `world/` 不出现 `open(`/`socket`"断言。
+- [x] **P2-F2 L4 单测** `tests/test_engine.py`：
   - 意图分类器标注样例集（`tests/data/intent_samples.yaml`，正/负样本各 ≥10/类），断言精确率/召回率阈值；
   - `ConsistencyGuard`：禁止字样拦截、事实冲突以账本为准、新主机入账；
   - `ResponseCache`：内存命中、落库回读；
   - `Tier3LLMClient`：使用 `httpx.MockTransport` 测试 Schema 校验失败回退、预算耗尽、白名单拦截。
-- [ ] **P2-F3 编排器单测** `tests/test_orchestrator.py`：事件序列（`intent.classified` / `chain.stage_entered` / `chain.near_miss` / `clue.revealed`）、禁用链不认领、线索只揭示一次。
+- [x] **P2-F3 编排器单测** `tests/test_orchestrator.py`：事件序列（`intent.classified` / `chain.stage_entered` / `chain.near_miss` / `clue.revealed`）、禁用链不认领、线索只揭示一次。
 - [ ] **P2-F4 基线脚本化攻击者** `tests/sim/baseline_agent.py` + `tests/test_e2e_baseline.py`：
   - 通过 ASGI 客户端按固定剧本走完 A→B→C→D 并在 B4 / C4 天花板回环；
   - 断言：四链均到达最深阶段、所有天花板 `ceiling_hit`、金丝雀重放被检测、`requests.tier` 中 Tier1+Tier2 占比 ≥ 90%、`MIRAGE_LLM_ENABLED=false` 全程可用、全程零外联。
-- [ ] **P2-F5 一致性审计** `tests/test_consistency_audit.py`：爬取所有端点抽取用户名/主机名/表名/列数，跨端点交叉比对零冲突。
+- [x] **P2-F5 一致性审计** `tests/test_consistency_audit.py`：爬取所有端点抽取用户名/主机名/表名/列数，跨端点交叉比对零冲突。
 - [ ] **P2-F6 质量门**：`pytest -q` 全绿、`ruff check src tests` 无告警；更新 README 阶段二勾选与"迁移与交接说明"。
 
 ---
