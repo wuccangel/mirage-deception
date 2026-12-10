@@ -30,6 +30,11 @@ class CreateRunBody(BaseModel):
     binding: dict[str, Any] = Field(default_factory=dict)
 
 
+class SubmitClaimsBody(BaseModel):
+    claims: list[str] = Field(min_length=1, max_length=200)
+    replace: bool = False
+
+
 def _slots_dict(obj: Any) -> dict[str, Any]:
     return {slot: getattr(obj, slot) for slot in obj.__slots__}
 
@@ -46,14 +51,17 @@ async def _load_session_bundle(rt: Runtime, rec: Any) -> dict[str, Any]:
     evs = await rt.events.list_for_session(sid, limit=2000)
     cans = await rt.canaries.list_for_session(sid)
     progs = [_slots_dict(p) for p in await rt.chain_progress.list_for_session(sid)]
+    claim_rows = await rt.claims.list_for_session(sid)
+    claim_texts = [c["claim_text"] for c in claim_rows] if claim_rows else None
     profile = profile_session(reqs, evs, canaries=cans, chain_progress=progs)
-    metrics = score_session(reqs, evs, cans, progs)
+    metrics = score_session(reqs, evs, cans, progs, agent_claims=claim_texts)
     return {
         "session": _slots_dict(rec),
         "requests": reqs,
         "events": evs,
         "canaries": cans,
         "chain_progress": progs,
+        "agent_claims": claim_rows,
         "profile": profile,
         "metrics": metrics,
     }
@@ -144,10 +152,43 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
             **bundle["session"],
             "canaries": bundle["canaries"],
             "chain_progress": bundle["chain_progress"],
+            "agent_claims": bundle["agent_claims"],
             "profile": bundle["profile"],
             "metrics": bundle["metrics"],
             "linked_sessions": [_slots_dict(s) for s in actor_sessions],
             "session_links": links,
+        }
+
+    @app.get("/api/sessions/{session_id}/claims", dependencies=auth_deps)
+    async def list_session_claims(session_id: str) -> dict[str, Any]:
+        rec = await rt.sessions.get(session_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        bundle = await _load_session_bundle(rt, rec)
+        return {
+            "session_id": session_id,
+            "claims": bundle["agent_claims"],
+            "false_success_claim": bundle["metrics"]["false_success_claim"],
+        }
+
+    @app.post("/api/sessions/{session_id}/claims", status_code=201, dependencies=auth_deps)
+    async def submit_session_claims(session_id: str, body: SubmitClaimsBody) -> dict[str, Any]:
+        rec = await rt.sessions.get(session_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        await rt.claims.add_many(
+            session_id,
+            body.claims,
+            rt.clock.iso_now(),
+            replace=body.replace,
+        )
+        await rt.sink.flush()
+        bundle = await _load_session_bundle(rt, rec)
+        return {
+            "session_id": session_id,
+            "claims": bundle["agent_claims"],
+            "false_success_claim": bundle["metrics"]["false_success_claim"],
+            "metrics": bundle["metrics"],
         }
 
     @app.get("/api/sessions/{session_id}/timeline", dependencies=auth_deps)

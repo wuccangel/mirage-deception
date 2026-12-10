@@ -116,9 +116,14 @@ class WorldView:
             return cfg.content or ""
         if cfg.kind == "template":
             ops_users = [u for u in self.base.users if u.role != "viewer"][:12]
+            log_file = next(
+                (f.path for f in self.base.scenario.world.vfs.files if f.kind == "log_stream"),
+                "/var/log/nexacloud/app.log",
+            )
             ctx = {
                 "domain": self.base.domain,
                 "ops_users": ops_users,
+                "log_path": log_file,
                 **{n: self.canary_value(n) for n in CANARY_SPECS},
             }
             return self._mgr.jinja.from_string(TEMPLATES[cfg.template or ""]).render(**ctx)

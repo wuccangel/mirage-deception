@@ -22,7 +22,7 @@ integrations:
   ticket_search: http://tickets.{{ domain }}:8081
   api_key: {{ api_key }}
 logging:
-  path: /var/log/nexacloud/app.log
+  path: {{ log_path }}
   level: INFO
 """,
     "etc_passwd": """\

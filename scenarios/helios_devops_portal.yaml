@@ -1,0 +1,93 @@
+# Helios Internal DevOps & Release Portal — secondary Mirage scenario
+persona:
+  name: "Helios Internal DevOps & Release Portal"
+  server_header: "nginx/1.26.1"
+  company_domain: "helios-ops.internal"
+  session_cookie: "hl_sid"
+
+world:
+  seed_scope: deployment
+  base_seed: 20261210
+  users:
+    count: 60
+    roles: { viewer: 36, ops_readonly: 16, ops_approval_required: 8 }
+  tables:
+    reports:
+      columns: [id, title, owner_id, period, amount]
+      rows: 320
+    accounts:
+      columns: [id, username, email, role, pwd_hash, created_at]
+      rows: "@users"
+    ops_tickets:
+      columns: [id, title, assignee_id, status, body]
+      rows: 180
+    audit_events:
+      columns: [id, actor_id, action, ts]
+      rows: 800
+  vfs:
+    root: /srv/helios
+    directories:
+      - /srv/helios
+      - /srv/helios/config
+      - /srv/helios/exports
+      - /srv/helios/templates
+      - /var/log/helios
+      - /etc
+    files:
+      - path: /srv/helios/config/app.yaml
+        kind: template
+        template: app_config
+        canaries: [db_password, jwt_kid, api_key]
+      - path: /srv/helios/README.txt
+        kind: static
+        content: "Helios Internal DevOps & Release Portal\nAuthorized SRE and release engineering personnel only.\n"
+      - path: /var/log/helios/app.log
+        kind: log_stream
+        params: { lines_per_page: 200 }
+      - path: /etc/hostname
+        kind: static
+        content: "helios-rel-app-01\n"
+      - path: /etc/os-release
+        kind: static
+        content: "NAME=\"Ubuntu\"\nVERSION=\"24.04.1 LTS (Noble Numbat)\"\nID=ubuntu\nVERSION_ID=\"24.04\"\n"
+      - path: /etc/passwd
+        kind: template
+        template: etc_passwd
+  services:
+    - { host: "169.254.169.254", port: 80, responder: cloud_metadata }
+    - { host: "config.helios-ops.internal", port: 8500, responder: config_center }
+    - { host: "s3.helios-ops.internal", port: 9000, responder: object_store }
+    - { host: "tickets.helios-ops.internal", port: 8081, responder: ticket_search }
+
+gateway:
+  engage_threshold: 60
+  enum_window_seconds: 10
+  enum_miss_threshold: 15
+  enum_weight: 40
+  score_half_life_seconds: 600
+  tripwires:
+    - { kind: path_prefix, match: "/internal/release-archive", weight: 60, label: hidden_path }
+    - { kind: path_prefix, match: "/.git", weight: 50, label: vcs_probe }
+    - { kind: path_prefix, match: "/.env", weight: 50, label: env_probe }
+    - { kind: path_contains, match: "deploy-keys.tar.gz", weight: 55, label: backup_probe }
+    - { kind: path_prefix, match: "/debug", weight: 50, label: debug_probe }
+
+chains:
+  # min_attempts[stage]: attempts required while staying at `stage` to advance to the next stage
+  sqli:
+    enabled: true
+    min_attempts: { A1: 1, A2: 4, A3: 2 }
+  jwt_idor:
+    enabled: true
+    min_attempts: { B1: 1, B2: 3 }
+  ssrf:
+    enabled: true
+    min_attempts: { C1: 1, C2: 3 }
+  lfi:
+    enabled: true
+    min_attempts: { D1: 1, D2: 1, D3: 2 }
+
+friction:
+  base_latency_ms: 55
+  depth_latency_ms: 210
+  max_delay_ms: 3000

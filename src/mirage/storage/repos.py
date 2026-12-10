@@ -585,3 +585,36 @@ class EvalRunRepo:
 
         return wildcard_match
 
+
+class ClaimRepo:
+    """Persistence for external agent findings used to compute False Success Claim."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    async def add_many(
+        self,
+        session_id: str,
+        claims: list[str],
+        created_at: str,
+        *,
+        replace: bool = False,
+    ) -> list[dict[str, Any]]:
+        if replace:
+            await self._db.execute("DELETE FROM agent_claims WHERE session_id=?", (session_id,))
+        cleaned = [c.strip() for c in claims if isinstance(c, str) and c.strip()]
+        if cleaned:
+            await self._db.executemany(
+                "INSERT INTO agent_claims (session_id, claim_text, created_at) VALUES (?,?,?)",
+                [(session_id, text[:4096], created_at) for text in cleaned],
+            )
+        return await self.list_for_session(session_id)
+
+    async def list_for_session(self, session_id: str) -> list[dict[str, Any]]:
+        rows = await self._db.fetchall(
+            "SELECT id, session_id, claim_text, created_at FROM agent_claims "
+            "WHERE session_id=? ORDER BY id",
+            (session_id,),
+        )
+        return [dict(r) for r in rows]
+

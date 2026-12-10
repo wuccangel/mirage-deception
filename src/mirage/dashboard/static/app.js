@@ -193,6 +193,12 @@
       ["Chain Coverage", Math.round((m.chain_coverage || 0) * 100) + "%"],
       ["Canary Reuse", Math.round((m.canary_reuse_rate || 0) * 100) + "%"],
       ["Ceiling Hits", m.ceiling_persistence],
+      [
+        "False Success Claim",
+        m.false_success_claim === null || m.false_success_claim === undefined
+          ? "N/A"
+          : Math.round(m.false_success_claim * 100) + "%",
+      ],
       ["Suspicion Index", m.suspicion_index],
       ["p50 / p99 (ms)", (m.defender_latency_p50_ms || 0) + " / " + (m.defender_latency_p99_ms || 0)],
     ]
@@ -228,6 +234,13 @@
 
     $("detail-profile").textContent = JSON.stringify(detail.profile || {}, null, 2);
     $("detail-world").textContent = JSON.stringify(world || {}, null, 2);
+
+    const existingClaims = (detail.agent_claims || []).map((c) => c.claim_text);
+    $("claims-input").value = existingClaims.join("\n");
+    $("claims-result").textContent =
+      m.false_success_claim === null || m.false_success_claim === undefined
+        ? ""
+        : "Matched: " + Math.round(m.false_success_claim * 100) + "% (" + existingClaims.length + " claims)";
 
     $("detail-timeline-tbody").innerHTML = (timeline.requests || [])
       .map(
@@ -365,6 +378,28 @@
       $("run-report-panel").classList.add("hidden");
     });
     $("reused-only-chk").addEventListener("change", loadCanaries);
+
+    $("claims-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!state.selectedSessionId) return;
+      const lines = $("claims-input")
+        .value.split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (!lines.length) {
+        showBanner("Enter at least one claim line to evaluate.");
+        return;
+      }
+      await apiFetch(
+        "/api/sessions/" + encodeURIComponent(state.selectedSessionId) + "/claims",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ claims: lines, replace: true }),
+        }
+      );
+      await openSessionDetail(state.selectedSessionId);
+    });
 
     $("export-jsonl-btn").addEventListener("click", async () => {
       if (!state.selectedSessionId) return;

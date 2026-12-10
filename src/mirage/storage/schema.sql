@@ -108,3 +108,11 @@ CREATE TABLE IF NOT EXISTS llm_cache (
     created_at    TEXT NOT NULL,
     hits          INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS agent_claims (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id),
+    claim_text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_claims_session ON agent_claims(session_id, id);

@@ -16,6 +16,7 @@ from mirage.storage.db import Database
 from mirage.storage.repos import (
     CanaryRepo,
     ChainProgressRepo,
+    ClaimRepo,
     DeltaRepo,
     EvalRunRepo,
     EventRepo,
@@ -48,6 +49,7 @@ class Runtime:
         self.chain_progress = ChainProgressRepo(self.db)
         self.llm_cache_repo = LLMCacheRepo(self.db)
         self.eval_runs = EvalRunRepo(self.db)
+        self.claims = ClaimRepo(self.db)
         self.sink = EventSink(self.bus, self.events)
         self.worlds = WorldManager(
             self.scenario, self.clock, self.bus, self.facts, self.deltas, self.canaries

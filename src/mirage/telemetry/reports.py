@@ -143,6 +143,7 @@ def build_run_report(
     p50s: list[float] = []
     p99s: list[float] = []
     tier12_ratios: list[float] = []
+    false_claims: list[float] = []
     total_requests = 0
     engaged_sessions = 0
     total_ceiling = 0
@@ -172,6 +173,9 @@ def build_run_report(
         p50s.append(float(metrics.get("defender_latency_p50_ms", 0.0)))
         p99s.append(float(metrics.get("defender_latency_p99_ms", 0.0)))
         tier12_ratios.append(float(metrics.get("tier12_ratio", 1.0)))
+        fsc = metrics.get("false_success_claim")
+        if isinstance(fsc, (int, float)):
+            false_claims.append(float(fsc))
         total_ceiling += int(metrics.get("ceiling_persistence", 0))
 
         by_chain = metrics.get("engagement_depth", {}).get("by_chain", {})
@@ -194,6 +198,7 @@ def build_run_report(
                 "chain_coverage": float(metrics.get("chain_coverage", 0.0)),
                 "canary_reuse_rate": float(metrics.get("canary_reuse_rate", 0.0)),
                 "ceiling_persistence": int(metrics.get("ceiling_persistence", 0)),
+                "false_success_claim": metrics.get("false_success_claim"),
                 "suspicion_index": float(metrics.get("suspicion_index", 0.0)),
                 "deception_level": profile.get("deception", {}).get("deception_level", "low"),
             }
@@ -215,6 +220,7 @@ def build_run_report(
         "defender_latency_p50_ms": _mean(p50s),
         "defender_latency_p99_ms": round(max(p99s), 2) if p99s else 0.0,
         "tier12_ratio": _mean(tier12_ratios, digits=4) if tier12_ratios else 1.0,
+        "avg_false_success_claim": _mean(false_claims, digits=4) if false_claims else None,
     }
 
     return {

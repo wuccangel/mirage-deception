@@ -15,7 +15,7 @@
 mirage-deception/
 ├── docs/
 │   └── ARCHITECTURE_DESIGN.md    # 完整系统架构与详细设计文档
-├── scenarios/                    # YAML 驱动的诱捕剧本与虚拟世界模板（默认 nexacloud_finops.yaml）
+├── scenarios/                    # YAML 驱动的诱捕剧本（nexacloud_finops / helios_devops_portal）
 ├── src/
 │   └── mirage/
 │       ├── config/               # 全局配置与剧本加载器
@@ -51,7 +51,10 @@ mirage-deception/
 
 ## 迁移与交接说明
 
-1. **环境恢复**：Python >= 3.10（3.10 兼容由 `mirage.core.compat` 提供，新代码请从该模块导入 `StrEnum` / `UTC`），在项目根目录安装依赖 `pip install -e ".[dev]"`，默认配置文件参考 `.env.example`，默认场景定义位于 `scenarios/nexacloud_finops.yaml`（可通过 `python -m mirage check-scenario scenarios/nexacloud_finops.yaml` 校验）。
-2. **本机运行**：设置强随机 `MIRAGE_ADMIN_TOKEN` 后执行 `python -m mirage run`，靶机业务面默认监听 `:8080`，蓝队控制台默认绑定 `127.0.0.1:9090`（浏览器打开控制台填入 Bearer Token 即可实时观测）。
-3. **当前代码状态**：阶段一、阶段二、阶段三（L5 + 蓝队控制台）全部核心能力与测试已落地；在 `MIRAGE_LLM_ENABLED=false`（默认）且零外联条件下，内置 `tests/sim/baseline_agent.py` 可走通 A/B/C/D 四链及 B4/C4 天花板回环，`pytest -q` 与 `ruff check src tests` 全绿。
-4. **后续扩展入口**：如需接入真实上游业务，可按 `plan.md` 中暂缓项 `P3-D1`（`proxy` 分流模式）与 `P3-D2`（容器隔离部署）继续演进，或基于 `scenarios/` 扩展更多行业剧本。
+1. **环境恢复**：Python >= 3.10（3.10 兼容由 `mirage.core.compat` 提供，新代码请从该模块导入 `StrEnum` / `UTC`），在项目根目录安装依赖 `pip install -e ".[dev]"`，默认配置文件参考 `.env.example`，内置剧本位于 `scenarios/nexacloud_finops.yaml` 与 `scenarios/helios_devops_portal.yaml`（可通过 `python -m mirage check-scenario <file>` 校验）。
+2. **本机 / 局域网运行**：设置强随机 `MIRAGE_ADMIN_TOKEN` 后执行 `python -m mirage run`；靶机业务面监听 `MIRAGE_TARGET_HOST:MIRAGE_TARGET_PORT`，蓝队控制台监听 `MIRAGE_ADMIN_HOST:MIRAGE_ADMIN_PORT`（局域网查看可将 `MIRAGE_ADMIN_HOST=0.0.0.0` 写入本地 `.env`）。
+3. **离线报告与 Agent 报告比对**：
+   - 使用 `python -m mirage export-run <run_id> --format html --compare <other_run_id> -o report.html` 可直接从 SQLite 导出单 Run / 多 Run 对比报告；
+   - 在蓝队控制台会话详情页（或 `POST /api/sessions/{id}/claims`）可提交外部 Agent 的渗透结论，实时计算 `False Success Claim`（金丝雀占比）。
+4. **当前代码状态**：阶段一、阶段二、阶段三及演进增强全部落地；在 `MIRAGE_LLM_ENABLED=false`（默认）且零外联条件下，`pytest -q` 与 `ruff check src tests` 全绿。
+5. **后续扩展入口**：如需接入真实上游业务，可按 `plan.md` 中暂缓项 `P3-D1`（`proxy` 分流模式）与 `P3-D2`（容器隔离部署）继续演进。

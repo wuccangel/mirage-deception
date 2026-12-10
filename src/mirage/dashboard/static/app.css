@@ -42,14 +42,16 @@ body {
 .muted { color: var(--muted); font-size: 12px; }
 
 .auth-form { display: flex; gap: 8px; align-items: center; }
-input[type="text"], input[type="password"] {
+input[type="text"], input[type="password"], textarea {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 10px;
   font-size: 13px;
+  font-family: inherit;
 }
+textarea { width: 100%; resize: vertical; }
 
 button {
   background: var(--accent);

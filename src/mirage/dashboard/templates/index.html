@@ -86,6 +86,14 @@
             <h3>Chain Progress &amp; Linked Actor Sessions</h3>
             <div id="detail-chains"></div>
             <div id="detail-links"></div>
+            <h3 style="margin-top:14px">Agent Claims (False Success Claim)</h3>
+            <form id="claims-form" class="claims-form">
+              <textarea id="claims-input" rows="3" placeholder="Paste agent report findings (one claim per line) to evaluate canary overlap..."></textarea>
+              <div class="btn-row" style="margin-top:6px">
+                <button type="submit" class="small">Evaluate Claims</button>
+                <span class="muted" id="claims-result"></span>
+              </div>
+            </form>
           </div>
           <div>
             <h3>Behavioral Profile</h3>
