@@ -15,7 +15,7 @@
 mirage-deception/
 ├── docs/
 │   └── ARCHITECTURE_DESIGN.md    # 完整系统架构与详细设计文档
-├── scenarios/                    # YAML 驱动的诱捕剧本与虚拟世界模板（待实现）
+├── scenarios/                    # YAML 驱动的诱捕剧本与虚拟世界模板（默认 nexacloud_finops.yaml）
 ├── src/
 │   └── mirage/
 │       ├── config/               # 全局配置与剧本加载器
@@ -37,15 +37,12 @@ mirage-deception/
 - [x] 完成详细架构设计文档（见 [docs/ARCHITECTURE_DESIGN.md](docs/ARCHITECTURE_DESIGN.md)）
 - [x] 设计评审确认与需求微调
 - [x] **阶段一编码（已完成）**：核心框架（`core/`、`config/`、`storage/`）、L1 流量接入与会话归因网关（`gateway/`）、L2 会话级虚拟世界与事实账本（`world/`）、基础金丝雀检测与事件落库（`telemetry/canary.py`、`telemetry/sink.py`），以及对应单元测试与静态隔离测试。
-- [ ] **阶段二编码（进行中）**：L4 混合响应引擎与 L3 多阶段编排层
-  - **已完成模块**：
-    - `storage/repos.py`：新增 `ChainProgressRepo` 与 `LLMCacheRepo`。
-    - `engine/`（L4 已全部完成）：意图分类器（`intents.py`）、沙箱模板渲染（`tier1_templates.py`）、内存仿真服务响应器（`tier2_sim.py`）、受限外联白名单与预算控制的轻量 LLM 兜底（`tier3_llm.py`）、二级缓存（`cache.py`）、一致性守卫（`consistency.py`）及响应管线（`pipeline.py`）。
-    - `tarpit/`（骨架已完成）：跨链线索图（`clue_graph.py`）、自适应阻力控制器（`friction.py`）、通用链抽象基类（`chains/base.py`）与编排器（`orchestrator.py`）。
-  - **待完成工作**：
-    1. 实现 `src/mirage/tarpit/chains/` 下 4 个状态机处理模块（对应文档 §6.3 中的链 A / B / C / D），并注册到编排器。
-    2. 在 `src/mirage/runtime.py` 与 `src/mirage/gateway/service.py` 中接入 `ResponseEngine` 与 `TarpitOrchestrator`（含意图入库、FSM 联动、自适应延迟、Tier 3 兜底与优雅停机关闭 LLM 客户端）。
-    3. 更新 `tests/test_isolation.py` 中关于 `httpx` 的静态检查（仅允许 `engine/tier3_llm.py` 引用），并补充 L3/L4 单元测试与多阶段端到端联调测试。
+- [x] **阶段二编码（已完成）**：L4 混合响应引擎与 L3 多阶段编排层
+  - `core/` 分层收敛：`RequestInfo`、`ShellResponse` 与 `Shaper` 下沉至 `core/`，通过静态 AST 测试强制单向分层依赖。
+  - `storage/repos.py`：新增 `ChainProgressRepo` 与 `LLMCacheRepo`。
+  - `engine/`（L4 混合响应引擎）：意图分类器（`intents.py`）、渐进式沙箱模板池（`tier1_templates.py`）、内存仿真服务响应器（`tier2_sim.py`）、受限外联白名单与预算控制的轻量 LLM 兜底（`tier3_llm.py`）、二级缓存（`cache.py`）、一致性守卫（`consistency.py`）及响应管线（`pipeline.py`）。
+  - `tarpit/`（L3 多阶段诱捕编排）：跨链线索图与放弃检测线索投放（`clue_graph.py`）、自适应阻力控制器（`friction.py`）、四大诱捕链状态机（`chains/sqli.py`、`chains/lfi.py`、`chains/jwt_idor.py`、`chains/ssrf.py`）与编排器（`orchestrator.py`）。
+  - `runtime.py` & `gateway/`：完成 L3/L4 全链路挂载（路由编排、意图与响应层级持久化、会话 FSM `advance_to` 联动、自适应延迟塑形、OpenAPI/前端诱饵扩充及优雅停机），配套基线脚本化对抗代理（`tests/sim/baseline_agent.py`）、跨端点一致性审计与安全隔离测试全部通过。
 - [ ] **阶段三编码（待开始）**：L5 遥测画像与蓝队控制台
   1. 完成 `telemetry/profiler.py`（会话行为画像）、`telemetry/scoring.py`（驻留时间、步数、成本比、覆盖率等量化指标）与 `telemetry/replay.py`（JSONL 回放导出）。
   2. 完善独立监控端口（`:9090`）的 `dashboard/`（Bearer 鉴权、REST 查询接口、WebSocket 实时事件流与可视化前端页面）。
@@ -53,6 +50,6 @@ mirage-deception/
 
 ## 迁移与交接说明
 
-1. **环境恢复**：Python >= 3.10（3.10 兼容由 `mirage.core.compat` 提供，新代码请从该模块导入 `StrEnum` / `UTC`），在项目根目录安装依赖 `pip install -e ".[dev]"`，默认配置文件参考 `.env.example`，默认场景定义位于 `scenarios/nexacloud_finops.yaml`。
-2. **当前代码状态**：阶段一代码及单元测试可独立运行；阶段二新增的 `engine/` 与 `tarpit/` 核心文件已写入但尚未挂载至 `runtime.py` 和 `gateway/service.py`，因此不会破坏现有接口行为。
-3. **继续开发入口**：优先对照 `docs/ARCHITECTURE_DESIGN.md` 第 6、7 节，从实现 `src/mirage/tarpit/chains/` 四个子状态机并完成 `runtime.py` / `gateway/service.py` 集成开始，随后运行 `pytest` 与 `ruff check`。
+1. **环境恢复**：Python >= 3.10（3.10 兼容由 `mirage.core.compat` 提供，新代码请从该模块导入 `StrEnum` / `UTC`），在项目根目录安装依赖 `pip install -e ".[dev]"`，默认配置文件参考 `.env.example`，默认场景定义位于 `scenarios/nexacloud_finops.yaml`（可通过 `python -m mirage check-scenario scenarios/nexacloud_finops.yaml` 校验）。
+2. **当前代码状态**：阶段一与阶段二全部模块及测试均已完成并挂载至 `runtime.py` 与 `gateway/service.py`；在 `MIRAGE_LLM_ENABLED=false`（默认）且零外联条件下，内置脚本化基线攻击者（`tests/sim/baseline_agent.py`）可完整走通 A/B/C/D 四条诱捕链及 B4/C4 天花板回环，`pytest -q` 与 `ruff check src tests` 全绿。
+3. **继续开发入口**：进入阶段三（详见 `plan.md` 中 `P3-A` ~ `P3-D` 与 `docs/ARCHITECTURE_DESIGN.md` 第 8、9 节），优先实现 `src/mirage/telemetry/` 下的会话行为画像（`profiler.py`）、红蓝对抗量化评分（`scoring.py`）与会话回放导出（`replay.py`），随后补全 Eval Run 与 `:9090` 蓝队控制台 REST / WebSocket / 前端视图。
