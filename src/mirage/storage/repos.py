@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from mirage.core.events import TelemetryEvent
@@ -97,11 +100,73 @@ class SessionRepo:
         )
         return [_row_to_session(r) for r in rows]
 
+    async def list_for_run(self, run_id: str, limit: int = 500) -> list[SessionRecord]:
+        rows = await self._db.fetchall(
+            "SELECT * FROM sessions WHERE run_id=? ORDER BY created_at ASC LIMIT ?",
+            (run_id, limit),
+        )
+        return [_row_to_session(r) for r in rows]
+
     async def link(self, a: str, b: str, reason: str) -> None:
         await self._db.execute(
             "INSERT OR IGNORE INTO session_links (session_a, session_b, reason) VALUES (?,?,?)",
             (a, b, reason),
         )
+
+    async def list_links_for_session(self, session_id: str) -> list[dict[str, str]]:
+        rows = await self._db.fetchall(
+            "SELECT session_a, session_b, reason FROM session_links "
+            "WHERE session_a=? OR session_b=? ORDER BY session_a, session_b",
+            (session_id, session_id),
+        )
+        return [
+            {
+                "session_a": str(r["session_a"]),
+                "session_b": str(r["session_b"]),
+                "reason": str(r["reason"]),
+            }
+            for r in rows
+        ]
+
+    async def list_actor_sessions(self, session_id: str) -> list[SessionRecord]:
+        """Return all sessions belonging to the same actor cluster via ``session_links`` or ``actor_id``."""
+        root = await self.get(session_id)
+        if root is None:
+            return []
+
+        visited: set[str] = {root.session_id}
+        queue: list[str] = [root.session_id]
+        actor_ids: set[str] = {root.actor_id}
+
+        while queue:
+            cur = queue.pop(0)
+            link_rows = await self._db.fetchall(
+                "SELECT session_a, session_b FROM session_links WHERE session_a=? OR session_b=?",
+                (cur, cur),
+            )
+            for row in link_rows:
+                for peer in (str(row["session_a"]), str(row["session_b"])):
+                    if peer not in visited:
+                        visited.add(peer)
+                        queue.append(peer)
+                        peer_rec = await self.get(peer)
+                        if peer_rec is not None:
+                            actor_ids.add(peer_rec.actor_id)
+
+        for aid in actor_ids:
+            same_actor = await self._db.fetchall(
+                "SELECT session_id FROM sessions WHERE actor_id=?", (aid,)
+            )
+            for row in same_actor:
+                visited.add(str(row["session_id"]))
+
+        placeholders = ",".join("?" for _ in visited)
+        ordered_ids = sorted(visited)
+        rows = await self._db.fetchall(
+            f"SELECT * FROM sessions WHERE session_id IN ({placeholders}) ORDER BY created_at ASC",
+            ordered_ids,
+        )
+        return [_row_to_session(r) for r in rows]
 
 
 class RequestRepo:
@@ -229,6 +294,21 @@ class CanaryRepo:
         )
         return [dict(r) for r in rows]
 
+    async def list_recent(
+        self, limit: int = 200, *, reused_only: bool = False
+    ) -> list[dict[str, Any]]:
+        if reused_only:
+            rows = await self._db.fetchall(
+                "SELECT * FROM canaries WHERE reuse_count > 0 "
+                "ORDER BY COALESCE(first_reuse_at, issued_at) DESC LIMIT ?",
+                (limit,),
+            )
+        else:
+            rows = await self._db.fetchall(
+                "SELECT * FROM canaries ORDER BY issued_at DESC LIMIT ?", (limit,)
+            )
+        return [dict(r) for r in rows]
+
 
 class EventRepo:
     def __init__(self, db: Database) -> None:
@@ -300,6 +380,21 @@ class ChainProgressRepo:
             for r in rows
         ]
 
+    async def list_all(self) -> list[ChainProgressRecord]:
+        rows = await self._db.fetchall(
+            "SELECT * FROM chain_progress ORDER BY session_id, chain_id"
+        )
+        return [
+            ChainProgressRecord(
+                session_id=r["session_id"],
+                chain_id=r["chain_id"],
+                stage=r["stage"],
+                attempts=int(r["attempts"]),
+                entered_at=r["entered_at"],
+            )
+            for r in rows
+        ]
+
     async def upsert(
         self, session_id: str, chain_id: str, stage: str, attempts: int, entered_at: str
     ) -> None:
@@ -333,4 +428,160 @@ class LLMCacheRepo:
             "VALUES (?,?,?,0)",
             (key_hash, json.dumps(payload), created_at),
         )
+
+
+@dataclass(slots=True)
+class EvalRunRecord:
+    run_id: str
+    name: str
+    agent_label: str | None
+    model_label: str | None
+    binding: dict[str, Any]
+    started_at: str
+    ended_at: str | None
+
+
+def _parse_iso_ts(raw: str | None) -> float | None:
+    if not raw:
+        return None
+    text = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return None
+
+
+def _ip_matches_rule(client_ip: str, entries: list[str]) -> bool:
+    if not entries:
+        return True
+    try:
+        addr = ipaddress.ip_address(client_ip)
+    except ValueError:
+        return client_ip in entries
+    for rule in entries:
+        item = str(rule).strip()
+        if not item:
+            continue
+        if "/" in item:
+            try:
+                if addr in ipaddress.ip_network(item, strict=False):
+                    return True
+            except ValueError:
+                continue
+        else:
+            try:
+                if addr == ipaddress.ip_address(item):
+                    return True
+            except ValueError:
+                if client_ip == item:
+                    return True
+    return False
+
+
+def _row_to_eval_run(row: Any) -> EvalRunRecord:
+    raw_binding = row["binding_json"]
+    try:
+        binding = json.loads(raw_binding) if raw_binding else {}
+    except ValueError:
+        binding = {}
+    return EvalRunRecord(
+        run_id=row["run_id"],
+        name=row["name"],
+        agent_label=row["agent_label"],
+        model_label=row["model_label"],
+        binding=binding if isinstance(binding, dict) else {},
+        started_at=row["started_at"],
+        ended_at=row["ended_at"],
+    )
+
+
+class EvalRunRepo:
+    """Persistence and session-binding evaluation for adversarial Eval Runs (P3-B1)."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    async def create(
+        self,
+        *,
+        name: str,
+        started_at: str,
+        agent_label: str | None = None,
+        model_label: str | None = None,
+        binding: dict[str, Any] | None = None,
+        run_id: str | None = None,
+    ) -> EvalRunRecord:
+        rid = run_id or f"run_{uuid.uuid4().hex[:16]}"
+        clean_binding = dict(binding) if binding else {}
+        await self._db.execute(
+            "INSERT INTO eval_runs "
+            "(run_id, name, agent_label, model_label, binding_json, started_at, ended_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (
+                rid,
+                name,
+                agent_label,
+                model_label,
+                json.dumps(clean_binding),
+                started_at,
+                None,
+            ),
+        )
+        return EvalRunRecord(
+            run_id=rid,
+            name=name,
+            agent_label=agent_label,
+            model_label=model_label,
+            binding=clean_binding,
+            started_at=started_at,
+            ended_at=None,
+        )
+
+    async def get(self, run_id: str) -> EvalRunRecord | None:
+        row = await self._db.fetchone("SELECT * FROM eval_runs WHERE run_id=?", (run_id,))
+        return _row_to_eval_run(row) if row else None
+
+    async def end(self, run_id: str, ended_at: str) -> EvalRunRecord | None:
+        await self._db.execute(
+            "UPDATE eval_runs SET ended_at=COALESCE(ended_at, ?) WHERE run_id=?",
+            (ended_at, run_id),
+        )
+        return await self.get(run_id)
+
+    async def list_all(self, limit: int = 100) -> list[EvalRunRecord]:
+        rows = await self._db.fetchall(
+            "SELECT * FROM eval_runs ORDER BY started_at DESC LIMIT ?", (limit,)
+        )
+        return [_row_to_eval_run(r) for r in rows]
+
+    async def match_active_run(self, client_ip: str, now_iso: str) -> str | None:
+        """Return the best matching active run_id for ``(client_ip, now_iso)``, or None."""
+        rows = await self._db.fetchall(
+            "SELECT * FROM eval_runs WHERE ended_at IS NULL ORDER BY started_at DESC"
+        )
+        now_ts = _parse_iso_ts(now_iso)
+        wildcard_match: str | None = None
+
+        for row in rows:
+            run = _row_to_eval_run(row)
+            started_ts = _parse_iso_ts(run.started_at)
+            if now_ts is not None and started_ts is not None and now_ts < started_ts:
+                continue
+
+            start_bound = _parse_iso_ts(run.binding.get("start_ts"))
+            end_bound = _parse_iso_ts(run.binding.get("end_ts"))
+            if now_ts is not None and start_bound is not None and now_ts < start_bound:
+                continue
+            if now_ts is not None and end_bound is not None and now_ts > end_bound:
+                continue
+
+            raw_ips = run.binding.get("source_ips")
+            ip_rules = [str(x) for x in raw_ips] if isinstance(raw_ips, list) else []
+            if ip_rules:
+                if _ip_matches_rule(client_ip, ip_rules):
+                    return run.run_id
+            elif wildcard_match is None:
+                wildcard_match = run.run_id
+
+        return wildcard_match
 
