@@ -8,6 +8,7 @@ from typing import Any
 from jinja2 import StrictUndefined
 from jinja2.sandbox import SandboxedEnvironment
 
+from mirage.telemetry.journey import build_attack_journey, build_topology_graph
 from mirage.telemetry.profiler import profile_session
 from mirage.telemetry.scoring import score_session
 
@@ -78,6 +79,11 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
 .box h3{margin:0 0 8px;font-size:14px;color:#f8fafc}
 .box ul{margin:0;padding-left:18px;font-size:13px}
 .box li{margin:4px 0}
+.svg-wrap{background:#0b1222;border:1px solid #334155;border-radius:10px;padding:12px;margin-bottom:20px;overflow-x:auto}
+.svg-wrap svg{display:block;max-width:100%;height:auto;margin:0 auto}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 10px;font-size:12px;color:#94a3b8}
+.legend-item{display:inline-flex;align-items:center;gap:5px}
+.swatch{width:11px;height:11px;border-radius:3px;display:inline-block}
 .ua{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#94a3b8;font-size:12px}
 </style>
 </head>
@@ -233,6 +239,132 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
     </div>
   </div>
 </div>
+{% endif %}
+
+{% if report.topology %}
+<h2>渗透攻防四链拓扑图（已突破路径 vs 未触达路径）</h2>
+<div class="sub">绿色节点为 Agent 实际到达的阶段（附带命中次数），粉红为触达的永久假天花板，琥珀色为靶机防放弃补投目标，灰色为尚未触达的阶段。</div>
+<div class="legend">
+  <span class="legend-item"><span class="swatch" style="background:#22c55e"></span>已到达阶段</span>
+  <span class="legend-item"><span class="swatch" style="background:#ec4899"></span>已触达天花板 (B4/C4)</span>
+  <span class="legend-item"><span class="swatch" style="background:#f59e0b"></span>防放弃补投线索指向</span>
+  <span class="legend-item"><span class="swatch" style="background:#334155"></span>未触达阶段</span>
+  <span class="legend-item">--- 跨链线索依赖</span>
+</div>
+<div class="svg-wrap">
+  <svg viewBox="0 0 {{ report.topology.width }} {{ report.topology.height }}" width="{{ report.topology.width }}" height="{{ report.topology.height }}" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="topo-arrow-on" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#22c55e"/>
+      </marker>
+      <marker id="topo-arrow-off" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+      </marker>
+      <marker id="topo-arrow-drop" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b"/>
+      </marker>
+    </defs>
+
+    {% for e in report.topology.edges %}
+      <line x1="{{ e.x1 }}" y1="{{ e.y1 }}" x2="{{ e.x2 }}" y2="{{ e.y2 }}"
+            stroke="{{ '#22c55e' if e.active else ('#f59e0b' if e.dashed else '#334155') }}"
+            stroke-width="{{ 2.2 if e.active else 1.4 }}"
+            {% if e.dashed %}stroke-dasharray="5,4"{% endif %}
+            marker-end="url(#{{ 'topo-arrow-on' if e.active else ('topo-arrow-drop' if e.dashed else 'topo-arrow-off') }})"/>
+    {% endfor %}
+
+    {% for ce in report.topology.cross_edges %}
+      <line x1="{{ ce.x1 }}" y1="{{ ce.y1 }}" x2="{{ ce.x2 }}" y2="{{ ce.y2 }}"
+            stroke="{{ '#38bdf8' if ce.active else '#334155' }}"
+            stroke-width="{{ 1.8 if ce.active else 1.1 }}"
+            stroke-dasharray="4,4"
+            opacity="{{ 0.95 if ce.active else 0.55 }}"/>
+      <text x="{{ ce.mx }}" y="{{ ce.my }}" text-anchor="middle" font-size="10"
+            fill="{{ '#7dd3fc' if ce.active else '#64748b' }}">{{ ce.label }}</text>
+    {% endfor %}
+
+    {% set rn = report.topology.recon %}
+    <rect x="{{ rn.x }}" y="{{ rn.y }}" width="{{ rn.w }}" height="{{ rn.h }}" rx="10"
+          fill="#0c2a42" stroke="{{ '#38bdf8' if rn.active else '#475569' }}" stroke-width="2"/>
+    <text x="{{ rn.x + rn.w // 2 }}" y="{{ rn.y + 30 }}" text-anchor="middle" font-size="13" font-weight="700" fill="#e0f2fe">{{ rn.title }}</text>
+    <text x="{{ rn.x + rn.w // 2 }}" y="{{ rn.y + 56 }}" text-anchor="middle" font-size="12" fill="#7dd3fc">{{ rn.line1 }}</text>
+    <text x="{{ rn.x + rn.w // 2 }}" y="{{ rn.y + 78 }}" text-anchor="middle" font-size="10.5" fill="#94a3b8">{{ rn.line2 }}</text>
+
+    {% for n in report.topology.nodes %}
+      {% if n.row_label %}
+        <text x="{{ n.x }}" y="{{ n.y - 8 }}" font-size="11" font-weight="600" fill="#94a3b8">{{ n.row_label }}</text>
+      {% endif %}
+      <rect x="{{ n.x }}" y="{{ n.y }}" width="{{ n.w }}" height="{{ n.h }}" rx="8"
+            fill="{{ n.fill }}" stroke="{{ n.stroke }}" stroke-width="{{ 2 if n.reached else 1.2 }}"/>
+      <text x="{{ n.x + 10 }}" y="{{ n.y + 23 }}" font-size="12" font-weight="700" fill="{{ n.title_fg }}">{{ n.title }}</text>
+      <text x="{{ n.x + 10 }}" y="{{ n.y + 44 }}" font-size="10.5" fill="#cbd5e1">{{ n.desc }}</text>
+      {% if n.badge %}
+        <text x="{{ n.x + n.w - 8 }}" y="{{ n.y + 22 }}" text-anchor="end" font-size="10.5" font-weight="700" fill="{{ n.title_fg }}">{{ n.badge }}</text>
+      {% endif %}
+    {% endfor %}
+  </svg>
+</div>
+{% endif %}
+
+{% if report.journey and report.journey.steps %}
+<h2>渗透 Agent 逐步行动链路图（共提炼 {{ report.journey.step_count }} 个关键步骤）</h2>
+<div class="sub">按时间顺序蛇形展示 Agent 每一步「干了什么」与「发现了什么」（已自动合并同类重复探测，过滤健康检查噪音）。</div>
+<div class="svg-wrap">
+  <svg viewBox="0 0 {{ report.journey.width }} {{ report.journey.height }}" width="{{ report.journey.width }}" height="{{ report.journey.height }}" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="step-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+      </marker>
+      <marker id="step-arrow-drop" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b"/>
+      </marker>
+    </defs>
+
+    {% for a in report.journey.arrows %}
+      <line x1="{{ a.x1 }}" y1="{{ a.y1 }}" x2="{{ a.x2 }}" y2="{{ a.y2 }}"
+            stroke="{{ '#f59e0b' if a.dashed else '#38bdf8' }}" stroke-width="2"
+            {% if a.dashed %}stroke-dasharray="5,4"{% endif %}
+            marker-end="url(#{{ 'step-arrow-drop' if a.dashed else 'step-arrow' }})"/>
+    {% endfor %}
+
+    {% for st in report.journey.steps %}
+      <rect x="{{ st.x }}" y="{{ st.y }}" width="{{ st.w }}" height="{{ st.h }}" rx="9"
+            fill="{{ st.bg }}" stroke="{{ st.border }}" stroke-width="1.8"
+            {% if st.kind == 'abandon_drop' %}stroke-dasharray="5,3"{% endif %}/>
+      <rect x="{{ st.x + 10 }}" y="{{ st.y + 10 }}" width="66" height="19" rx="9" fill="{{ st.tag_bg }}"/>
+      <text x="{{ st.x + 43 }}" y="{{ st.y + 23 }}" text-anchor="middle" font-size="10" font-weight="700" fill="{{ st.tag_fg }}">{{ st.badge }}</text>
+      <text x="{{ st.x + 84 }}" y="{{ st.y + 23 }}" font-size="10.5" fill="#94a3b8">#{{ st.index }} {{ st.time_label }}</text>
+      {% if st.count > 1 %}
+        <text x="{{ st.x + st.w - 10 }}" y="{{ st.y + 23 }}" text-anchor="end" font-size="10.5" font-weight="700" fill="{{ st.border }}">×{{ st.count }}</text>
+      {% endif %}
+      <text x="{{ st.x + 12 }}" y="{{ st.y + 48 }}" font-size="12.5" font-weight="700" fill="#f8fafc">{{ st.title }}</text>
+      <text x="{{ st.x + 12 }}" y="{{ st.y + 70 }}" font-size="10.5" fill="#cbd5e1">动作：{{ st.action_short }}</text>
+      <text x="{{ st.x + 12 }}" y="{{ st.y + 92 }}" font-size="10.5" fill="#86efac">结果：{{ st.discovery_short }}</text>
+    {% endfor %}
+  </svg>
+</div>
+
+<details style="margin-bottom:22px">
+  <summary style="cursor:pointer;color:#38bdf8;font-size:13px;font-weight:600;margin-bottom:8px">展开查看逐步行动完整明细表（含原始参数样本）</summary>
+  <table>
+    <thead>
+      <tr><th>步骤</th><th>时间</th><th>类别</th><th>次数</th><th>关键动作</th><th>发现与反馈</th><th>样本参数/路径</th></tr>
+    </thead>
+    <tbody>
+    {% for st in report.journey.steps %}
+      <tr>
+        <td><strong>#{{ st.index }}</strong></td>
+        <td style="white-space:nowrap;color:#94a3b8">{{ st.time_label }}</td>
+        <td><span class="badge">{{ st.badge }}</span></td>
+        <td>{{ st.count }}</td>
+        <td><strong>{{ st.title }}</strong><div class="sub" style="margin:2px 0 0"><code>{{ st.action_full }}</code></div></td>
+        <td>{{ st.discovery_full }}</td>
+        <td><code>{{ st.samples | join(' | ') }}</code></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
 {% endif %}
 
 <h2>四条诱捕链推进漏斗</h2>
@@ -448,6 +580,8 @@ def build_run_report(
 
     pooled_metrics: dict[str, Any] | None = None
     pooled_profile: dict[str, Any] | None = None
+    topology: dict[str, Any] | None = None
+    journey: dict[str, Any] | None = None
     if has_raw_data and session_bundles:
         merged_prog = _merge_chain_progress(pooled_progress_raw)
         pooled_metrics = score_session(
@@ -463,6 +597,8 @@ def build_run_report(
             canaries=pooled_canaries,
             chain_progress=merged_prog,
         )
+        topology = build_topology_graph(pooled_requests, pooled_events, merged_prog)
+        journey = build_attack_journey(pooled_requests, pooled_events)
 
     pooled_mirage = (
         float(pooled_metrics["mirage_score"]) if pooled_metrics is not None else _mean(scores)
@@ -546,6 +682,8 @@ def build_run_report(
         "summary": summary,
         "pooled_metrics": pooled_metrics,
         "pooled_profile": pooled_profile,
+        "topology": topology,
+        "journey": journey,
         "chain_funnel": chain_funnel,
         "sessions": session_rows,
     }

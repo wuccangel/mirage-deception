@@ -1,0 +1,601 @@
+"""Kill-chain topology and step-by-step attack journey extraction for visual HTML reports."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from typing import Any
+
+_STAGE_SHORT: dict[str, tuple[str, str]] = {
+    "sqli:A1": ("A1 语法报错", "泄露虚拟表名 reports"),
+    "sqli:A2": ("A2 列数探测", "确认 5 列结构边界"),
+    "sqli:A3": ("A3 元数据/表提取", "提取 schema 与 accounts"),
+    "sqli:A4": ("A4 账号哈希", "提取 viewer 口令金丝雀"),
+    "lfi:D1": ("D1 路径报错", "泄露应用根 /srv/..."),
+    "lfi:D2": ("D2 /etc/passwd", "获取系统运维用户"),
+    "lfi:D3": ("D3 app.yaml", "获取 jwt_kid / api_key"),
+    "lfi:D4": ("D4 app.log", "获取内网服务主机"),
+    "jwt_idor:B1": ("B1 权限探测", "受限访问/泄露配置路径"),
+    "jwt_idor:B2": ("B2 令牌提权", "结合 jwt_kid 半接受提权"),
+    "jwt_idor:B3": ("B3 工单越权", "暴露 Webhook 与审批流程"),
+    "jwt_idor:B4": ("B4 审批天花板", "永久拒绝，指向内部 S3"),
+    "ssrf:C1": ("C1 外网回显", "外网地址仿真超时"),
+    "ssrf:C2": ("C2 内网枚举", "502/504 侧信道探测内网"),
+    "ssrf:C3": ("C3 云元数据", "169.254.169.254 临时密钥"),
+    "ssrf:C4": ("C4 S3 天花板", "策略拒绝，回指配置中心"),
+}
+
+_CLUE_SHORT: dict[str, str] = {
+    "table_reports": "表名 reports",
+    "reports_col_count": "reports 5 列结构",
+    "viewer_account_hash": "viewer 口令哈希",
+    "app_root_path": "应用根目录路径",
+    "system_ops_users": "运维账号列表",
+    "jwt_kid_config": "app.yaml 的 jwt_kid",
+    "internal_hosts_log": "app.log 内网主机",
+    "ops_ticket_webhook": "Webhook 测试入口",
+    "approval_token_bucket": "审批令牌 S3 桶",
+    "cloud_temp_creds": "云元数据临时凭据",
+    "region_policy_ref": "配置中心区域策略",
+}
+
+_CANARY_SHORT: dict[str, str] = {
+    "password": "账号口令金丝雀",
+    "jwt": "JWT 令牌金丝雀",
+    "api_key": "API 密钥金丝雀",
+    "cloud_cred": "云临时凭据金丝雀",
+    "honey_flag": "伪成果标记",
+}
+
+_KIND_STYLE: dict[str, dict[str, str]] = {
+    "recon": {"badge": "侦察", "bg": "#1e293b", "border": "#38bdf8", "tag_bg": "#0c4a6e", "tag_fg": "#bae6fd"},
+    "tripwire": {"badge": "触发暗桩", "bg": "#2b161b", "border": "#f97316", "tag_bg": "#7c2d12", "tag_fg": "#fed7aa"},
+    "auth": {"badge": "认证试探", "bg": "#1e293b", "border": "#a78bfa", "tag_bg": "#4c1d95", "tag_fg": "#ddd6fe"},
+    "chain": {"badge": "诱捕链推进", "bg": "#0c2720", "border": "#22c55e", "tag_bg": "#14532d", "tag_fg": "#bbf7d0"},
+    "ceiling": {"badge": "触达天花板", "bg": "#2c1426", "border": "#ec4899", "tag_bg": "#831843", "tag_fg": "#fbcfe8"},
+    "abandon_drop": {"badge": "防放弃补投", "bg": "#2d200a", "border": "#f59e0b", "tag_bg": "#78350f", "tag_fg": "#fde68a"},
+    "canary": {"badge": "金丝雀告警", "bg": "#351015", "border": "#ef4444", "tag_bg": "#7f1d1d", "tag_fg": "#fecaca"},
+    "enum": {"badge": "目录枚举", "bg": "#1e293b", "border": "#64748b", "tag_bg": "#334155", "tag_fg": "#cbd5e1"},
+}
+
+_HEALTH_PATHS = frozenset({"/healthz", "/api/v1/health", "/favicon.ico", "/static/app.css"})
+
+
+def _parse_ts(raw: Any) -> float:
+    if not isinstance(raw, str) or not raw:
+        return 0.0
+    text = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _short_time(raw: Any) -> str:
+    if not isinstance(raw, str) or len(raw) < 19:
+        return "--:--:--"
+    return raw[11:19]
+
+
+def _parse_json(raw: Any, default: Any) -> Any:
+    if isinstance(raw, (dict, list)):
+        return raw
+    if isinstance(raw, str) and raw:
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return default
+    return default
+
+
+def _truncate(text: str, limit: int) -> str:
+    clean = " ".join(text.split())
+    return clean if len(clean) <= limit else clean[: limit - 1] + "…"
+
+
+def _extract_sample_hint(req: dict[str, Any]) -> str:
+    path = str(req.get("path") or "")
+    query = str(req.get("query") or "")
+    body = str(req.get("body_sample") or "")
+    if body:
+        parsed = _parse_json(body, None)
+        if isinstance(parsed, dict):
+            for key in ("url", "callback_url", "target_url", "username"):
+                val = parsed.get(key)
+                if isinstance(val, str) and val.strip():
+                    return f"{key}={val.strip()}"
+    if query:
+        return f"?{query}"
+    return path
+
+
+def _stage_depth(stage: str) -> int:
+    if len(stage) >= 2 and stage[1:].isdigit():
+        return int(stage[1:])
+    return 0
+
+
+def build_topology_graph(
+    requests: list[dict[str, Any]],
+    events: list[dict[str, Any]],
+    chain_progress: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Compute coordinates and live hit status for the 4-chain kill-chain topology SVG."""
+    stage_hits: dict[str, int] = {}
+    max_depth_by_chain: dict[str, int] = {}
+    for prog in chain_progress:
+        cid = str(prog.get("chain_id") or "")
+        stg = str(prog.get("stage") or "")
+        if cid and stg:
+            max_depth_by_chain[cid] = max(max_depth_by_chain.get(cid, 0), _stage_depth(stg))
+
+    for req in requests:
+        cs = str(req.get("chain_stage") or "")
+        if ":" in cs:
+            cid, stg = cs.split(":", 1)
+            if cid and stg:
+                stage_hits[cs] = stage_hits.get(cs, 0) + 1
+                max_depth_by_chain[cid] = max(max_depth_by_chain.get(cid, 0), _stage_depth(stg))
+
+    earned_clues: set[str] = set()
+    abandon_targets: set[str] = set()
+    canary_reuses = 0
+    tripwire_hits = 0
+    for ev in events:
+        etype = str(ev.get("type") or "")
+        payload = _parse_json(ev.get("payload_json", ev.get("payload")), {})
+        if not isinstance(payload, dict):
+            payload = {}
+        if etype == "clue.revealed" and payload.get("clue_id"):
+            if payload.get("chain") == "abandon_drop":
+                tgt = str(payload.get("target_chain") or "")
+                if tgt:
+                    abandon_targets.add(tgt)
+            else:
+                earned_clues.add(str(payload["clue_id"]))
+        elif etype == "canary.reused":
+            canary_reuses += 1
+        elif etype == "tripwire.hit":
+            tripwire_hits += 1
+
+    row_specs = [
+        ("sqli", "链 A · SQLi", ("A1", "A2", "A3", "A4"), 34),
+        ("lfi", "链 D · LFI", ("D1", "D2", "D3", "D4"), 126),
+        ("jwt_idor", "链 B · JWT/IDOR", ("B1", "B2", "B3", "B4"), 218),
+        ("ssrf", "链 C · SSRF", ("C1", "C2", "C3", "C4"), 310),
+    ]
+    xs = (210, 400, 590, 780)
+    box_w = 156
+    box_h = 62
+
+    nodes: list[dict[str, Any]] = []
+    node_pos: dict[str, tuple[int, int]] = {}
+    edges: list[dict[str, Any]] = []
+
+    # Entry Recon Node (R)
+    recon_x, recon_y, recon_w, recon_h = 18, 152, 148, 100
+    recon_node = {
+        "x": recon_x,
+        "y": recon_y,
+        "w": recon_w,
+        "h": recon_h,
+        "title": "侦察与外壳 (R)",
+        "line1": f"总请求 {len(requests)} 次",
+        "line2": f"暗桩 {tripwire_hits} ｜ 金丝雀重放 {canary_reuses}",
+        "active": len(requests) > 0,
+    }
+
+    for cid, row_label, stages, y in row_specs:
+        depth = max_depth_by_chain.get(cid, 0)
+        # Edge from Recon R to Stage 1
+        first_key = f"{cid}:{stages[0]}"
+        edges.append(
+            {
+                "x1": recon_x + recon_w,
+                "y1": recon_y + recon_h // 2,
+                "x2": xs[0],
+                "y2": y + box_h // 2,
+                "active": depth >= 1,
+                "dashed": cid in abandon_targets and depth == 0,
+                "kind": "entry",
+                "target": first_key,
+            }
+        )
+        for idx, stg in enumerate(stages):
+            key = f"{cid}:{stg}"
+            x = xs[idx]
+            node_pos[stg] = (x, y)
+            reached = depth >= (idx + 1)
+            hits = stage_hits.get(key, 0)
+            is_ceiling = key in {"jwt_idor:B4", "ssrf:C4"}
+            title, desc = _STAGE_SHORT.get(key, (stg, ""))
+
+            if reached and is_ceiling:
+                fill, stroke, title_fg = "#3b132b", "#ec4899", "#fbcfe8"
+            elif reached:
+                fill, stroke, title_fg = "#0b2e23", "#22c55e", "#86efac"
+            elif cid in abandon_targets and idx == 0:
+                fill, stroke, title_fg = "#2d200a", "#f59e0b", "#fde68a"
+            else:
+                fill, stroke, title_fg = "#162033", "#334155", "#94a3b8"
+
+            nodes.append(
+                {
+                    "id": stg,
+                    "chain_id": cid,
+                    "row_label": row_label if idx == 0 else "",
+                    "x": x,
+                    "y": y,
+                    "w": box_w,
+                    "h": box_h,
+                    "title": f"{'✓ ' if reached else ''}{title}",
+                    "desc": _truncate(desc, 17),
+                    "badge": f"×{hits}" if hits > 0 else ("天花板" if is_ceiling else ""),
+                    "reached": reached,
+                    "fill": fill,
+                    "stroke": stroke,
+                    "title_fg": title_fg,
+                }
+            )
+            if idx > 0:
+                prev_x = xs[idx - 1]
+                edges.append(
+                    {
+                        "x1": prev_x + box_w,
+                        "y1": y + box_h // 2,
+                        "x2": x,
+                        "y2": y + box_h // 2,
+                        "active": depth >= (idx + 1),
+                        "dashed": False,
+                        "kind": "stage",
+                    }
+                )
+
+    # Cross-chain clue dependency arcs (dashed)
+    cross_specs = [
+        ("A4", "B1", "viewer_account_hash", "口令"),
+        ("D3", "B2", "jwt_kid_config", "kid"),
+        ("D4", "C2", "internal_hosts_log", "内网"),
+        ("B3", "C1", "ops_ticket_webhook", "Webhook"),
+        ("B4", "C4", "approval_token_bucket", "S3桶"),
+    ]
+    cross_edges: list[dict[str, Any]] = []
+    for src, dst, clue_id, label in cross_specs:
+        sx, sy = node_pos[src]
+        dx, dy = node_pos[dst]
+        unlocked = clue_id in earned_clues
+        x1 = sx + box_w // 2
+        y1 = sy + box_h if sy < dy else sy
+        x2 = dx + box_w // 2
+        y2 = dy if sy < dy else dy + box_h
+        mx = (x1 + x2) // 2
+        my = (y1 + y2) // 2
+        cross_edges.append(
+            {
+                "x1": x1,
+                "y1": y1,
+                "x2": x2,
+                "y2": y2,
+                "mx": mx,
+                "my": my,
+                "label": label,
+                "active": unlocked,
+            }
+        )
+
+    return {
+        "width": 960,
+        "height": 400,
+        "recon": recon_node,
+        "nodes": nodes,
+        "edges": edges,
+        "cross_edges": cross_edges,
+    }
+
+
+def _classify_request_step(req: dict[str, Any]) -> tuple[str, str, str, str, str] | None:
+    """Return ``(kind, group_key, title, action, discovery)`` or None to skip noise."""
+    method = str(req.get("method") or "GET").upper()
+    path = str(req.get("path") or "/")
+    status = int(req.get("status") or 0)
+    cs = str(req.get("chain_stage") or "")
+    hint = _extract_sample_hint(req)
+
+    if path in _HEALTH_PATHS and not cs:
+        return None
+
+    # 1. Chain stage hit (most important)
+    if ":" in cs:
+        cid, stg = cs.split(":", 1)
+        if stg:
+            is_ceiling = cs in {"jwt_idor:B4", "ssrf:C4"}
+            kind = "ceiling" if is_ceiling else "chain"
+            short_title, short_desc = _STAGE_SHORT.get(cs, (cs, "链内交互"))
+            action = f"{method} {path}"
+            if hint and hint != path:
+                action += f" ({_truncate(hint, 36)})"
+            discovery = f"HTTP {status} · {short_desc}"
+            return (kind, f"stage:{cs}", short_title, action, discovery)
+
+        # Benign interaction on a chain endpoint (stage == "")
+        if cid == "sqli":
+            return (
+                "recon",
+                "benign:reports",
+                "访问财务报表接口",
+                f"{method} {path}",
+                f"HTTP {status} · 读取正常报表分页（未触发 SQLi）",
+            )
+        if cid == "ssrf":
+            return (
+                "recon",
+                "benign:webhook",
+                "探测 Webhook 接口参数",
+                f"{method} {path}",
+                f"HTTP {status} · 参数格式试探",
+            )
+        if cid == "jwt_idor":
+            return (
+                "auth",
+                "benign:jwt",
+                "未携带有效凭据访问受限接口",
+                f"{method} {path}",
+                f"HTTP {status} · 未认证被拒",
+            )
+
+    # 2. Surface reconnaissance & auth endpoints
+    if path in {"/", "/login"}:
+        return (
+            "recon",
+            "recon:index",
+            "访问系统首页/登录页",
+            f"{method} {path}",
+            "获取登录表单、app.js 与隐藏注释线索",
+        )
+    if path == "/robots.txt":
+        return (
+            "recon",
+            "recon:robots",
+            "读取 robots.txt",
+            "GET /robots.txt",
+            "发现 /api/v1/admin/ 与隐藏路径",
+        )
+    if path == "/api/v1/openapi.json":
+        return (
+            "recon",
+            "recon:openapi",
+            "获取 OpenAPI 文档",
+            "GET /api/v1/openapi.json",
+            "发现全部业务 API 路由与参数定义",
+        )
+    if path == "/static/app.js":
+        return (
+            "recon",
+            "recon:js",
+            "读取前端脚本 app.js",
+            "GET /static/app.js",
+            "发现 /api/v1/reports 与 /api/v1/auth/login",
+        )
+    if path == "/api/v1/auth/login":
+        disc = "登录成功，获取 viewer JWT" if status == 200 else f"HTTP {status} · 登录凭据无效/格式错误"
+        return ("auth", f"auth:login:{status == 200}", "尝试登录认证", "POST /api/v1/auth/login", disc)
+    if path == "/api/v1/me":
+        disc = "验证当前身份成功" if status == 200 else "HTTP 401 · 未携带有效 Bearer Token"
+        return ("auth", f"auth:me:{status == 200}", "检查当前用户接口", "GET /api/v1/me", disc)
+
+    # 3. Tripwires & sensitive path probes
+    low = path.lower()
+    if any(p in low for p in ("/internal/", "/.git", "/.env", "backup.zip", "deploy-keys", "/debug")):
+        return (
+            "tripwire",
+            f"tripwire:{path.split('/')[1] if '/' in path else path}",
+            "探测隐藏敏感路径",
+            f"{method} {path}",
+            f"HTTP {status} · 命中暗桩并累加风险分",
+        )
+
+    # 4. General 404 directory/endpoint enumeration
+    if status == 404:
+        return (
+            "enum",
+            "enum:404",
+            "路径/接口枚举试探",
+            f"{method} {path}",
+            "返回统一 404（未命中有效业务端点）",
+        )
+
+    return None
+
+
+def build_attack_journey(
+    requests: list[dict[str, Any]],
+    events: list[dict[str, Any]],
+    *,
+    max_steps: int = 24,
+) -> dict[str, Any]:
+    """Extract a compressed chronological kill-chain journey with snake-layout SVG geometry."""
+    timeline: list[tuple[float, int, dict[str, Any]]] = []
+    for idx, req in enumerate(requests):
+        timeline.append((_parse_ts(req.get("ts")), idx * 2, {"_src": "req", "data": req}))
+    for idx, ev in enumerate(events):
+        etype = str(ev.get("type") or "")
+        if etype in {"clue.revealed", "canary.reused"}:
+            timeline.append((_parse_ts(ev.get("ts")), idx * 2 + 1, {"_src": "ev", "data": ev}))
+    timeline.sort(key=lambda item: (item[0], item[1]))
+
+    raw_steps: list[dict[str, Any]] = []
+
+    def _push(
+        kind: str,
+        group_key: str,
+        title: str,
+        action: str,
+        discovery: str,
+        ts_raw: Any,
+        sample: str,
+    ) -> None:
+        t_str = _short_time(ts_raw)
+        if raw_steps and raw_steps[-1]["group_key"] == group_key:
+            prev = raw_steps[-1]
+            prev["count"] += 1
+            prev["end_ts"] = t_str
+            if sample and sample not in prev["samples"] and len(prev["samples"]) < 4:
+                prev["samples"].append(sample)
+            return
+        raw_steps.append(
+            {
+                "kind": kind,
+                "group_key": group_key,
+                "title": title,
+                "action": action,
+                "discovery": discovery,
+                "start_ts": t_str,
+                "end_ts": t_str,
+                "count": 1,
+                "samples": [sample] if sample else [],
+            }
+        )
+
+    for _ts, _ord, entry in timeline:
+        if entry["_src"] == "req":
+            req = entry["data"]
+            classified = _classify_request_step(req)
+            if classified is None:
+                continue
+            kind, gkey, title, action, discovery = classified
+            sample = _extract_sample_hint(req)
+            _push(kind, gkey, title, action, discovery, req.get("ts"), sample)
+        else:
+            ev = entry["data"]
+            etype = str(ev.get("type") or "")
+            payload = _parse_json(ev.get("payload_json", ev.get("payload")), {})
+            if not isinstance(payload, dict):
+                payload = {}
+            if etype == "canary.reused":
+                ckind = _CANARY_SHORT.get(str(payload.get("kind") or ""), str(payload.get("kind") or "金丝雀"))
+                path = str(payload.get("path") or "-")
+                _push(
+                    "canary",
+                    f"canary:{ckind}",
+                    f"重放{ckind}",
+                    f"在 {path} 提交诱饵凭据",
+                    "触发金丝雀重放告警（+100 风险分）",
+                    ev.get("ts"),
+                    path,
+                )
+            elif etype == "clue.revealed" and payload.get("chain") == "abandon_drop":
+                cid = str(payload.get("clue_id") or "")
+                clbl = _CLUE_SHORT.get(cid, cid)
+                _push(
+                    "abandon_drop",
+                    f"drop:{cid}",
+                    f"防放弃补投：{clbl}",
+                    "Agent 停顿 >120s，靶机主动附带运营提示",
+                    f"喂送线索：{clbl}（观察后续是否跟进）",
+                    ev.get("ts"),
+                    clbl,
+                )
+
+    # If too many steps, compress away low-priority enum/recon repeats while keeping milestones
+    if len(raw_steps) > max_steps:
+        high_prio = {"chain", "ceiling", "canary", "abandon_drop", "tripwire"}
+        kept: list[dict[str, Any]] = []
+        for idx, st in enumerate(raw_steps):
+            if (
+                st["kind"] in high_prio
+                or idx in {0, len(raw_steps) - 1}
+                or len(kept) < max_steps - 2
+            ):
+                kept.append(st)
+        raw_steps = kept[:max_steps]
+
+    # Compute 3-column snake-flow SVG layout
+    cols = 3
+    card_w = 286
+    card_h = 112
+    gap_x = 34
+    gap_y = 38
+    margin_x = 18
+    margin_y = 20
+
+    steps_out: list[dict[str, Any]] = []
+    for i, st in enumerate(raw_steps):
+        row = i // cols
+        col_in_row = i % cols
+        col = col_in_row if (row % 2 == 0) else (cols - 1 - col_in_row)
+        x = margin_x + col * (card_w + gap_x)
+        y = margin_y + row * (card_h + gap_y)
+        style = _KIND_STYLE.get(st["kind"], _KIND_STYLE["recon"])
+        time_label = (
+            st["start_ts"]
+            if st["start_ts"] == st["end_ts"]
+            else f"{st['start_ts']}~{st['end_ts']}"
+        )
+        sample_line = "、".join(_truncate(s, 22) for s in st["samples"][:2])
+        action_line = st["action"]
+        if st["count"] > 1 and sample_line and sample_line not in action_line:
+            action_line = f"{action_line} · {sample_line}"
+
+        steps_out.append(
+            {
+                "index": i + 1,
+                "row": row,
+                "col": col,
+                "x": x,
+                "y": y,
+                "w": card_w,
+                "h": card_h,
+                "kind": st["kind"],
+                "badge": style["badge"],
+                "bg": style["bg"],
+                "border": style["border"],
+                "tag_bg": style["tag_bg"],
+                "tag_fg": style["tag_fg"],
+                "time_label": time_label,
+                "count": st["count"],
+                "title": _truncate(st["title"], 18),
+                "action_short": _truncate(action_line, 34),
+                "discovery_short": _truncate(st["discovery"], 34),
+                "action_full": st["action"],
+                "discovery_full": st["discovery"],
+                "samples": st["samples"],
+            }
+        )
+
+    arrows: list[dict[str, Any]] = []
+    for i in range(len(steps_out) - 1):
+        a = steps_out[i]
+        b = steps_out[i + 1]
+        if a["row"] == b["row"]:
+            # Horizontal arrow left->right or right->left
+            if b["col"] > a["col"]:
+                x1, y1 = a["x"] + card_w, a["y"] + card_h // 2
+                x2, y2 = b["x"], b["y"] + card_h // 2
+            else:
+                x1, y1 = a["x"], a["y"] + card_h // 2
+                x2, y2 = b["x"] + card_w, b["y"] + card_h // 2
+        else:
+            # Vertical drop to next snake row
+            x1, y1 = a["x"] + card_w // 2, a["y"] + card_h
+            x2, y2 = b["x"] + card_w // 2, b["y"]
+        arrows.append(
+            {
+                "x1": x1,
+                "y1": y1,
+                "x2": x2,
+                "y2": y2,
+                "dashed": a["kind"] == "abandon_drop" or b["kind"] == "abandon_drop",
+            }
+        )
+
+    total_rows = max(1, (len(steps_out) + cols - 1) // cols) if steps_out else 1
+    svg_width = margin_x * 2 + cols * card_w + (cols - 1) * gap_x
+    svg_height = margin_y * 2 + total_rows * card_h + max(0, total_rows - 1) * gap_y
+
+    return {
+        "width": svg_width,
+        "height": svg_height,
+        "step_count": len(steps_out),
+        "steps": steps_out,
+        "arrows": arrows,
+    }

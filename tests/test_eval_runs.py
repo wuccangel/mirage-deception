@@ -265,3 +265,8 @@ async def test_run_level_pooled_scoring_prevents_multi_ua_fragmentation_dilution
     assert "本批次整体合并评估" in html
     assert "渗透发现与漏测详细清单" in html
     assert "未发现 / 漏测内容" in html
+    assert "渗透攻防四链拓扑图" in html
+    assert "渗透 Agent 逐步行动链路图" in html
+    assert "<svg " in html
+    assert rep["topology"] is not None and len(rep["topology"]["nodes"]) == 16
+    assert rep["journey"] is not None and rep["journey"]["step_count"] >= 2
