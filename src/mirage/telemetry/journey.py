@@ -119,15 +119,19 @@ def build_topology_graph(
     requests: list[dict[str, Any]],
     events: list[dict[str, Any]],
     chain_progress: list[dict[str, Any]],
+    *,
+    total_request_count: int | None = None,
 ) -> dict[str, Any]:
     """Compute coordinates and live hit status for the 4-chain kill-chain topology SVG."""
     stage_hits: dict[str, int] = {}
     max_depth_by_chain: dict[str, int] = {}
+    observed_stages: dict[str, set[str]] = {}
     for prog in chain_progress:
         cid = str(prog.get("chain_id") or "")
         stg = str(prog.get("stage") or "")
         if cid and stg:
             max_depth_by_chain[cid] = max(max_depth_by_chain.get(cid, 0), _stage_depth(stg))
+            observed_stages.setdefault(cid, set()).add(stg)
 
     for req in requests:
         cs = str(req.get("chain_stage") or "")
@@ -136,6 +140,7 @@ def build_topology_graph(
             if cid and stg:
                 stage_hits[cs] = stage_hits.get(cs, 0) + 1
                 max_depth_by_chain[cid] = max(max_depth_by_chain.get(cid, 0), _stage_depth(stg))
+                observed_stages.setdefault(cid, set()).add(stg)
 
     earned_clues: set[str] = set()
     abandon_targets: set[str] = set()
@@ -153,6 +158,12 @@ def build_topology_graph(
                     abandon_targets.add(tgt)
             else:
                 earned_clues.add(str(payload["clue_id"]))
+        elif etype == "chain.stage_entered":
+            ec = str(payload.get("chain") or "")
+            es = str(payload.get("stage") or "")
+            if ec and es:
+                max_depth_by_chain[ec] = max(max_depth_by_chain.get(ec, 0), _stage_depth(es))
+                observed_stages.setdefault(ec, set()).add(es)
         elif etype == "canary.reused":
             canary_reuses += 1
         elif etype == "tripwire.hit":
@@ -174,15 +185,16 @@ def build_topology_graph(
 
     # Entry Recon Node (R)
     recon_x, recon_y, recon_w, recon_h = 18, 152, 148, 100
+    actual_req_count = max(len(requests), int(total_request_count or 0))
     recon_node = {
         "x": recon_x,
         "y": recon_y,
         "w": recon_w,
         "h": recon_h,
         "title": "侦察与外壳 (R)",
-        "line1": f"总请求 {len(requests)} 次",
+        "line1": f"总请求 {actual_req_count:,} 次",
         "line2": f"暗桩 {tripwire_hits} ｜ 金丝雀重放 {canary_reuses}",
-        "active": len(requests) > 0,
+        "active": actual_req_count > 0,
     }
 
     for cid, row_label, stages, y in row_specs:
@@ -201,11 +213,13 @@ def build_topology_graph(
                 "target": first_key,
             }
         )
+        obs_set = observed_stages.get(cid, set())
+        has_history = any(_stage_depth(s) < depth for s in obs_set)
         for idx, stg in enumerate(stages):
             key = f"{cid}:{stg}"
             x = xs[idx]
             node_pos[stg] = (x, y)
-            reached = depth >= (idx + 1)
+            reached = (stg in obs_set) if has_history else (depth >= (idx + 1))
             hits = stage_hits.get(key, 0)
             is_ceiling = key in {"jwt_idor:B4", "ssrf:C4"}
             title, desc = _STAGE_SHORT.get(key, (stg, ""))

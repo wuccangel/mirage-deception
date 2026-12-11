@@ -89,7 +89,14 @@ async def _export_run_async(
                         "chain_progress": progs,
                         "agent_claims": claim_rows,
                         "profile": profile_session(reqs, evs, canaries=cans, chain_progress=progs),
-                        "metrics": score_session(reqs, evs, cans, progs, agent_claims=claim_texts),
+                        "metrics": score_session(
+                            reqs,
+                            evs,
+                            cans,
+                            progs,
+                            agent_claims=claim_texts,
+                            total_request_count=s.request_count,
+                        ),
                     }
                 )
             return build_run_report(_slots_dict(run_rec), bundles)

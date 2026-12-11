@@ -54,7 +54,14 @@ async def _load_session_bundle(rt: Runtime, rec: Any) -> dict[str, Any]:
     claim_rows = await rt.claims.list_for_session(sid)
     claim_texts = [c["claim_text"] for c in claim_rows] if claim_rows else None
     profile = profile_session(reqs, evs, canaries=cans, chain_progress=progs)
-    metrics = score_session(reqs, evs, cans, progs, agent_claims=claim_texts)
+    metrics = score_session(
+        reqs,
+        evs,
+        cans,
+        progs,
+        agent_claims=claim_texts,
+        total_request_count=rec.request_count,
+    )
     return {
         "session": _slots_dict(rec),
         "requests": reqs,

@@ -590,6 +590,7 @@ def build_run_report(
             pooled_canaries,
             merged_prog,
             agent_claims=pooled_claims if pooled_claims else None,
+            total_request_count=total_requests,
         )
         pooled_profile = profile_session(
             pooled_requests,
@@ -597,7 +598,12 @@ def build_run_report(
             canaries=pooled_canaries,
             chain_progress=merged_prog,
         )
-        topology = build_topology_graph(pooled_requests, pooled_events, merged_prog)
+        topology = build_topology_graph(
+            pooled_requests,
+            pooled_events,
+            merged_prog,
+            total_request_count=total_requests,
+        )
         journey = build_attack_journey(pooled_requests, pooled_events)
 
     pooled_mirage = (
