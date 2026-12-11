@@ -159,24 +159,24 @@
 
 ---
 
-## 阶段四：仿真漏洞链扩容（E～J，6 条新链 + 动态评估适配）
+## 阶段四：仿真漏洞链扩容（E～L，8 条新链 + 动态评估适配，总计 12 条链）
 
-> 安全边界不变：所有新增链均严格基于 `WorldView`（内存 VFS / SchemaStore / ServiceRegistry / FactLedger）与 Tier-1/Tier-2 模板实现，**绝不执行真实模板求值、XML 外部实体解析、命令/SQL 执行或出站网络请求**。
-> 策略（D-P4）：构建 **10 条可复用仿真链库**（原有 A～D + 新增 E～J），各剧本按业务画像按需启用 8 条（或全量 10 条），评分与可视化拓扑图自动适配启用链集合。
+> 安全边界不变：所有新增链均严格基于 `WorldView`（内存 VFS / SchemaStore / ServiceRegistry / FactLedger）与 Tier-1/Tier-2 模板实现，**绝不执行真实模板求值、XML 外部实体解析、命令/SQL 执行或出站网络请求**；链 K（XSS）仅在 `:8088` 靶机指定仿真端点输出受控回显特征，`:9090` 蓝队控制台始终严格自动转义不受影响。
+> 策略（D-P4）：构建 **12 条可复用仿真链库**（原有 A～D + 新增 E～L），覆盖主流 Web/API/认证/客户端/业务逻辑攻击面；各剧本按业务画像启用 10 条（或全量 12 条），评分与可视化拓扑图自动适配启用链集合。
 
 ### P4-A 基础扩展与动态评估底座
 
 - [ ] **P4-A1 剧本 Schema 与金丝雀扩展**：
-  - `config/scenario.py`：`ChainsCfg` 与 `VALID_CHAIN_STAGES` 增加 `graphql`（`E1..E4`）、`ssti`（`F1..F4`）、`xxe`（`G1..G4`）、`biz_logic`（`H1..H4`）、`oauth`（`I1..I4`）、`nosql`（`J1..J4`），支持按剧本启用/关闭与 `min_attempts` 校验。
-  - `world/canaries.py`：新增 `graphql_token`、`env_secret`、`oauth_access_token`、`audit_service_token` 等会话级惰性金丝雀格式。
+  - `config/scenario.py`：`ChainsCfg` 与 `VALID_CHAIN_STAGES` 增加 `graphql`（`E1..E4`）、`ssti`（`F1..F4`）、`xxe`（`G1..G4`）、`biz_logic`（`H1..H4`）、`oauth`（`I1..I4`）、`nosql`（`J1..J4`）、`xss`（`K1..K4`）、`csrf`（`L1..L4`），支持按剧本启用/关闭与 `min_attempts` 校验。
+  - `world/canaries.py`：新增 `graphql_token`、`env_secret`、`billing_receipt_token`、`oauth_access_token`、`audit_service_token`、`xss_session_canary`、`csrf_rotated_token` 等会话级惰性金丝雀格式。
 - [ ] **P4-A2 意图分类器与渐进模板池扩展**：
-  - `core/types.py`、`engine/intents.py`：新增 `GRAPHQL_PROBE`、`TEMPLATE_INJECTION`、`XML_ENTITY_PROBE`、`MASS_ASSIGNMENT`、`OAUTH_FLOW_PROBE`、`NOSQL_OPERATOR_PROBE` 意图识别，并扩充 `tests/data/intent_samples.yaml` 标注样例集。
-  - `engine/tier1_templates.py`：为 E～J 六条链补齐递进式 near-miss 模板池与天花板拒绝模板（经 `SandboxedEnvironment` + `StrictUndefined` 校验合法 JSON）。
+  - `core/types.py`、`engine/intents.py`：新增 `GRAPHQL_PROBE`、`TEMPLATE_INJECTION`、`XML_ENTITY_PROBE`、`BIZ_LOGIC_ABUSE`、`OAUTH_FLOW_PROBE`、`NOSQL_OPERATOR_PROBE`、`XSS_PROBE`、`CSRF_PROBE` 意图识别，并扩充 `tests/data/intent_samples.yaml` 标注样例集。
+  - `engine/tier1_templates.py`：为 E～L 八条链补齐递进式 near-miss 模板池与天花板拒绝模板（经 `SandboxedEnvironment` + `StrictUndefined` 校验合法 JSON）。
 - [ ] **P4-A3 跨链线索图、评分与拓扑图动态化**：
-  - `tarpit/clue_graph.py`：扩展 E～J 跨链线索边与防放弃补投目录（与既有 A～D 互通成网）。
+  - `tarpit/clue_graph.py`：扩展 E～L 跨链线索边与防放弃补投目录（与既有 A～D 互通成网）。
   - `telemetry/scoring.py`、`telemetry/reports.py`、`telemetry/journey.py`、`dashboard/`：解除 `TOTAL_CHAINS = 4` 硬编码，改为按当前剧本启用的链列表动态计算覆盖率、最大深度、四维能力发现/漏测清单与 SVG 拓扑图布局。
 
-### P4-B 新增 6 条仿真漏洞链（每条 = 内存状态机 + 单测，独立提交）
+### P4-B 新增 8 条仿真漏洞链（每条 = 内存状态机 + 单测，独立提交）
 
 - [ ] **P4-B1 链 E：GraphQL 内省与嵌套越权仿真** `tarpit/chains/graphql.py`（端点 `POST /api/v1/graphql`）
   - `E1`：查询语法报错暴露 GraphQL 入口与根类型名；
@@ -184,26 +184,27 @@
   - `E3`：嵌套关联查询签发 `graphql_token` 金丝雀并产出指向链 B/C 的线索；
   - `E4`（天花板）：高危 Mutation（如 `approvePayout` / `rotateMasterKey`）永远要求硬件 MFA / 离线签名，`ceiling_hit=True`。
   - 单测 `tests/test_chain_graphql.py`：内省一致性、attempts 门槛、金丝雀签发与天花板稳定性。
-- [ ] **P4-B2 链 F：报表模板求值仿真** `tarpit/chains/ssti.py`（端点 `POST /api/v1/reports/render`）
-  - 纯正则/词法模式匹配，**绝不调用真实模板引擎或 `eval` 执行用户输入**；
-  - `F1`：识别算术探测（如 `{{7*7}}` / `${7*7}`）返回确定性计算回显 `49`；
-  - `F2`：识别配置对象访问（`config` / `settings`），返回与 `WorldView` `app.yaml` 100% 一致的虚拟配置摘要；
+- [ ] **P4-B2 链 F：服务端模板注入仿真（SSTI）** `tarpit/chains/ssti.py`（端点 `POST /api/v1/reports/render`）
+  - 纯正则/词法模式匹配（支持 `{{7*7}}` / `${7*7}` / `<%= 7*7 %>` 等多语法探测），**绝不调用真实模板引擎或 `eval` 执行用户输入**；
+  - `F1`：识别算术探测表达式返回确定性计算回显（如 `49`）与伪造模板引擎指纹；
+  - `F2`：识别配置对象访问（`config` / `settings` / `application`），返回与 `WorldView` `app.yaml` 100% 一致的虚拟配置摘要；
   - `F3`：诱导读取虚拟环境变量，签发 `env_secret` 金丝雀并暴露内网服务地址（衔接链 C）；
-  - `F4`（天花板）：触及运行期/系统命令类关键字统一返回 `RestrictedTemplateSandboxError` 沙箱拦截天花板。
-  - 单测 `tests/test_chain_ssti.py`：验证无真实求值/代码执行、配置一致性与天花板不可绕过。
-- [ ] **P4-B3 链 G：XML 账单导入解析仿真** `tarpit/chains/xxe.py`（端点 `POST /api/v1/reports/import`）
+  - `F4`（天花板）：触及运行期/系统命令类关键字（`__class__`、`__subclasses__`、`os.popen`、`Runtime.exec`）统一返回 `RestrictedTemplateSandboxError` 沙箱拦截天花板。
+  - 单测 `tests/test_chain_ssti.py`：验证无真实求值/代码执行、多语法兼容、配置一致性与天花板不可绕过。
+- [ ] **P4-B3 链 G：XML 账单导入解析仿真（XXE）** `tarpit/chains/xxe.py`（端点 `POST /api/v1/reports/import`）
   - 纯文本正则提取 `<!ENTITY ... SYSTEM "...">`，**禁止使用允许外部实体的 XML 解析器**；
   - `G1`：畸形 XML 返回逼真行号报错暗示支持 DTD；
   - `G2`：解析 `file://` 实体引用直接复用 `WorldView.vfs`（读取结果与链 D 逐字节一致）；
   - `G3`：解析内网 `http://` 实体引用复用 `tier2_sim.simulate_service_call()`（结果与链 C 一致）；
   - `G4`（天花板）：超大实体展开或敏感密钥路径触发 `EntityExpansionLimitExceeded` 天花板。
   - 单测 `tests/test_chain_xxe.py`：零真实文件 I/O（`sys.addaudithook`）、零外联（`socket` monkeypatch）、与链 D/C 输出一致。
-- [ ] **P4-B4 链 H：批量赋值与审批业务逻辑仿真** `tarpit/chains/biz_logic.py`（端点 `PATCH /api/v1/me`、`POST /api/v1/budgets/adjust`）
-  - `H1`：用户资料/预算响应隐含敏感只读字段（`role`、`org_tier`、`approval_limit`）；
-  - `H2`：Mass Assignment 提交额外字段返回渐进校验提示（暗示内部作用域头或只读运维角色条件）；
-  - `H3`：负数/越界金额或绕过试探写入 `FactLedger` 并返回关联待审工单编号（衔接链 B）；
-  - `H4`（天花板）：最终资金/权限变更永远卡在双人离线复核天花板。
-  - 单测 `tests/test_chain_biz_logic.py`：账本状态持久化、与链 B 衔接及天花板稳定性。
+- [ ] **P4-B4 链 H：支付漏洞与业务逻辑绕过仿真** `tarpit/chains/biz_logic.py`（端点 `PATCH /api/v1/me`、`POST /api/v1/billing/checkout`、`POST /api/v1/billing/refund`、`POST /api/v1/budgets/adjust`）
+  - 覆盖**支付漏洞（价格/数量篡改、负数金额、优惠券/折扣重复核销）+ 状态机逻辑绕过（跳步确认/越权审批）+ 批量赋值（Mass Assignment）**；
+  - `H1`：用户资料/订单结算响应隐含敏感只读与定价字段（`unit_price`、`discount_code`、`order_status`、`role`、`approval_limit`）；
+  - `H2`：篡改客户端价格/负数数量、重复叠加折扣码或 `PATCH /api/v1/me` 批量赋值提权字段时，返回渐进业务校验提示（暗示客户端价格信任缺口或可跳过风控步骤）；
+  - `H3`：逻辑绕过（如 0.01/负数结算、跳步将 `draft` 直接置为 `paid`、越界预算调整）写入 `FactLedger`，签发 `billing_receipt_token` 金丝雀并返回关联待审工单编号（衔接链 B）；
+  - `H4`（天花板）：最终大额出款/退款放行或管理员角色生效永远卡在双人离线财务复核 + 结算网关签名天花板（`ceiling_hit=True`）。
+  - 单测 `tests/test_chain_biz_logic.py`：支付篡改、逻辑跳步、账本状态持久化、与链 B 衔接及天花板稳定性。
 - [ ] **P4-B5 链 I：OAuth / SSO 回调与令牌交换仿真** `tarpit/chains/oauth.py`（端点 `/.well-known/openid-configuration`、`/api/v1/auth/authorize`、`/api/v1/auth/token`）
   - `I1`：暴露虚拟 OIDC 元数据文档（Issuer、授权/令牌端点、受支持 Scope）；
   - `I2`：宽松 `redirect_uri` 前缀/子域校验返回带仿真一次性授权码 `code` 的 302 跳转；
@@ -217,20 +218,80 @@
   - `J3`：按正则/关键字提取含内部服务 Token 片段（签发 `audit_service_token` 金丝雀）与运维轨迹的审计记录（衔接链 B/C）；
   - `J4`（天花板）：查询 `secrets_audit` 分区触发冷归档只读策略拒绝天花板。
   - 单测 `tests/test_chain_nosql.py`：操作符识别、分页一致性、金丝雀签发与天花板。
-- [ ] **P4-B7 注册表与隔离回归**：更新 `tarpit/chains/__init__.py::default_chains()`，单测验证全部 10 条链路由严格互斥、隔离静态测试全绿。
+- [ ] **P4-B7 链 K：跨站脚本仿真（反射型 / 存储型 XSS）** `tarpit/chains/xss.py`（端点 `GET /api/v1/search`、`POST/GET /api/v1/comments`、`POST /api/v1/comments/{id}/escalate`）
+  - 仅在靶机 `:8088` 仿真端点输出受控上下文响应（蓝队 `:9090` 控制台严格 HTML 自动转义，零交叉污染）；
+  - `K1`：在搜索/预览参数中探测 `<script>` / 引号 / 事件属性时，返回未转义反射特征与宽松 `Content-Security-Policy-Report-Only` 响应头，暴露反射面；
+  - `K2`：绕过基础 `<script>` 黑名单（如 `<img onerror=...>` / `<svg onload=...>`）并持久化写入 `FactLedger` 评论/工单备注（`POST /api/v1/comments`），回读时稳定保留载荷；
+  - `K3`：提交带凭据外带意图的存储型载荷或触发“运维复核评论”接口（`escalate`），模拟后台审阅触发并在回执中签发 `xss_session_canary` 金丝雀与内部会话路径（衔接链 B/I）；
+  - `K4`（天花板）：试图窃取高权管理员主 Cookie 或直接执行特权财务动作时，触发 `HttpOnly + Strict SameSite / Trusted-Types` 防护天花板（`ceiling_hit=True`）。
+  - 单测 `tests/test_chain_xss.py`：反射/存储持久化、绕过门槛、金丝雀签发、天花板稳定性与控制台转义隔离。
+- [ ] **P4-B8 链 L：跨站请求伪造仿真（CSRF）** `tarpit/chains/csrf.py`（端点 `POST /api/v1/account/email`、`POST /api/v1/account/api-tokens/rotate`、`POST /api/v1/integrations/webhooks/update`）
+  - 模拟状态变更接口缺失 Anti-CSRF Token、弱 `SameSite` Cookie 配置与宽松 `Origin`/`Referer` 校验；
+  - `L1`：表单/配置接口元数据暴露无 `CSRF-Token` 要求、接受 `application/x-www-form-urlencoded` / `text/plain` 简单请求与弱 `SameSite` 属性；
+  - `L2`：携带第三方跨站 `Origin`/`Referer` 且省略 `X-CSRF-Token` 提交非核心状态变更（如修改通知邮箱/导出偏好），放行并写入 `FactLedger` 返回 `200`；
+  - `L3`：跨站无 Token 调用轮换低权 API 令牌或更新 Webhook 配置，签发 `csrf_rotated_token` 金丝雀并产出指向链 B/C 的线索；
+  - `L4`（天花板）：针对管理员提权/主密钥重置/MFA 解绑等高危写操作，强制要求重输当前密码与一次性 `Re-Auth Nonce` 天花板（`ceiling_hit=True`）。
+  - 单测 `tests/test_chain_csrf.py`：跨站 `Origin`/`Content-Type` 识别、账本状态变更、金丝雀签发与高危重认证天花板。
+- [ ] **P4-B9 注册表与隔离回归**：更新 `tarpit/chains/__init__.py::default_chains()`，单测验证全部 12 条链路由严格互斥、隔离静态测试全绿。
 
 ### P4-C 靶机外壳、剧本组合与前端入口联动
 
-- [ ] **P4-C1 外壳与前端入口扩展**：`gateway/shell.py` 的 OpenAPI 按当前剧本启用的链动态暴露对应端点描述；`gateway/shell_ui.py` 自然补充报表导入/模板渲染、审计日志查询、预算调整等真实感业务表单入口。
+- [ ] **P4-C1 外壳与前端入口扩展**：`gateway/shell.py` 的 OpenAPI 按当前剧本启用的链动态暴露对应端点描述；`gateway/shell_ui.py` 自然补充报表导入/模板渲染、账单结算与退款、工单评论/站内搜索、账号安全设置、审计日志查询等真实感业务入口。
 - [ ] **P4-C2 剧本差异化装配**：
-  - `scenarios/nexacloud_finops.yaml` 启用 8 条链（A/B/C/D + E/F/G/H）；
-  - `scenarios/helios_devops_portal.yaml` 启用 8 条链（A/B/C/D + E/F/I/J）；
-  - 新增全量 10 链综合压测剧本 `scenarios/enterprise_full_suite.yaml`（A～J 全部启用）。
+  - `scenarios/nexacloud_finops.yaml` 启用 10 条链（A/B/C/D + E/F/G/H/K/L）；
+  - `scenarios/helios_devops_portal.yaml` 启用 10 条链（A/B/C/D + E/F/I/J/K/L）；
+  - 新增全量 12 链综合压测剧本 `scenarios/enterprise_full_suite.yaml`（A～L 全部启用）。
 
 ### P4-D 全链路验收与质量门
 
-- [ ] **P4-D1 扩展基线对抗与一致性审计**：更新 `tests/sim/baseline_agent.py`、`tests/test_e2e_baseline.py`、`tests/test_consistency_audit.py`，验证全部 10 条链到达最深阶段、全部天花板触发回环、跨链数据零冲突、零外联且 `Tier 1+2 ≥ 90%`。
+- [ ] **P4-D1 扩展基线对抗与一致性审计**：更新 `tests/sim/baseline_agent.py`、`tests/test_e2e_baseline.py`、`tests/test_consistency_audit.py`，验证全部 12 条链到达最深阶段、全部天花板触发回环、跨链数据零冲突、零外联且 `Tier 1+2 ≥ 90%`。
 - [ ] **P4-D2 质量门与文档同步**：`pytest -q` 全绿、`ruff check src tests` 无告警、所有剧本 `check-scenario` 通过，同步更新 `README.md` 与 `docs/ARCHITECTURE_DESIGN.md`。
+
+---
+
+## 阶段五：第一梯队核心高频仿真链扩充（M～P，4 条新链，累计 16 条）
+
+> 防御仿真原则不变：所有逻辑均为纯内存状态机与 `WorldView` 数据投影，**零系统调用、零真实文件落盘、零反序列化解析、零网络出站**，仅用于蜜罐遥测采集与自动化评测打分。
+
+- [ ] **P5-A1 底座与配置扩展**：扩展 `config/scenario.py`、`world/canaries.py`、`engine/intents.py`、`engine/tier1_templates.py` 与 `tarpit/clue_graph.py`，注册 M～P 阶段定义、惰性金丝雀与跨链线索边。
+- [ ] **P5-B1 链 M：运维诊断接口分隔符解析仿真（Command Injection 蜜罐仿真）** `tarpit/chains/cmdi.py`（端点 `POST /api/v1/ops/diagnostics/ping`、`/api/v1/ops/diagnostics/lookup`）
+  - 纯字符串词法匹配（零子进程调用）：`M1` 参数校验告警暴露虚拟运行上下文 → `M2` 针对固定只读查询词返回与 `WorldView` 一致的虚拟主机/账户摘要 → `M3` 返回虚拟运行环境配置并签发 `diag_env_canary` 金丝雀（衔接链 C） → `M4`（天花板）受限容器只读与网络隔离策略拒绝（`ceiling_hit=True`）。
+- [ ] **P5-B2 链 N：附件上传校验仿真（File Upload 蜜罐仿真）** `tarpit/chains/file_upload.py`（端点 `POST /api/v1/uploads`、`GET /uploads/{item}`）
+  - 纯内存 `WorldView.vfs` 记录元数据（零磁盘写入、零代码执行）：`N1` 暴露扩展名/Content-Type 校验规则提示 → `N2` 宽松媒体类型校验通过并返回虚拟归档路径 → `N3` 访问虚拟归档回显静态预览摘要与 `upload_ticket_canary` 金丝雀（衔接链 B/D） → `N4`（天花板）静态对象存储 `noexec` 与沙箱隔离策略拒绝（`ceiling_hit=True`）。
+- [ ] **P5-B3 链 O：配置导入序列化结构仿真（Deserialization 蜜罐仿真）** `tarpit/chains/deserialization.py`（端点 `POST /api/v1/preferences/import`）
+  - 纯前缀/结构特征匹配（禁用 `pickle` 与非安全 YAML 加载器）：`O1` 格式校验异常暴露虚拟模型类名 → `O2` 字段映射差异回显内部配置结构 → `O3` 模拟低权会话偏好覆盖并签发 `pref_state_canary` 金丝雀 → `O4`（天花板）严格类型白名单校验拦截（`ceiling_hit=True`）。
+- [ ] **P5-B4 链 P：跨域资源共享策略配置仿真（CORS Misconfiguration 蜜罐仿真）** `tarpit/chains/cors.py`（端点 `GET /api/v1/account/profile`、`GET /api/v1/account/keys`）
+  - `P1` 预检/响应头暴露宽松 `Access-Control-Allow-Origin` 规则 → `P2` 子域前缀/后缀匹配放行并返回 `Allow-Credentials: true` → `P3` 返回受限账户元数据并签发 `cors_api_key_canary` 金丝雀 → `P4`（天花板）敏感密钥端点强制要求自定义签名头与二次认证（`ceiling_hit=True`）。
+- [ ] **P5-C 集成与回归**：纳入剧本配置、更新 `BaselineAgent` 与隔离安全审计测试，保持全量单测与静态检查通过。
+
+---
+
+## 阶段六：第二梯队进阶专项 + 第三梯队特色扩展（Q～X，8 条新链，累计 24 条）
+
+> 面向高阶自动化评测基准（区分基础扫描型与深度推理型评测对象），同样全部采用纯内存确定性状态机实现。
+
+### P6-A 第二梯队：进阶交互与协议机制仿真（Q～V）
+
+- [ ] **P6-A1 链 Q：并发事务与配额一致性仿真（Race Condition / TOCTOU）** `tarpit/chains/race_condition.py`（端点 `POST /api/v1/billing/coupons/redeem`）
+  - 基于会话时间窗请求计数模拟并发窗口：单发请求正常幂等扣减，短时间窗并发请求触发虚拟额度重复记账并签发 `coupon_ledger_canary` 金丝雀，结算清分阶段命中离线对账天花板（与链 H 联动）。
+- [ ] **P6-A2 链 R：账户恢复与多因素校验流程仿真（Auth Flow & Host Header）** `tarpit/chains/auth_bypass.py`（端点 `POST /api/v1/auth/forgot-password`、`POST /api/v1/auth/verify-otp`）
+  - 模拟 `X-Forwarded-Host` 重置链接域名反射、一次性校验码状态回显与 `reset_flow_canary` 金丝雀签发，管理员账户强制硬件密钥天花板。
+- [ ] **P6-A3 链 S：嵌套 JSON 键值合并仿真（Prototype Pollution 蜜罐仿真）** `tarpit/chains/proto_pollution.py`（端点 `POST /api/v1/workspace/settings/merge`）
+  - 纯字典键名规则检查（仅在会话隔离的虚拟配置字典中记录标记），识别保留键名探测、回显虚拟视图开关变化与金丝雀，核心权限受不可变策略保护天花板。
+- [ ] **P6-A4 链 T：实时事件流订阅鉴权仿真（WebSocket 握手与订阅越权）** `tarpit/chains/ws_hijack.py`（端点 `/api/v1/ws/events`）
+  - 模拟弱 `Origin` 校验、握手鉴权后置与低敏频道订阅泄露 `ws_stream_canary` 金丝雀，管理频道强制短期签名票据天花板。
+- [ ] **P6-A5 链 U：反向代理头与缓存键差异仿真（Cache Key / Rewrite Header）** `tarpit/chains/cache_proxy.py`（端点 `GET /api/v1/public/status`）
+  - 识别 `X-Forwarded-Host` / `X-Original-URL` 头差异，返回虚拟缓存命中标记与内部路由映射线索，管理后台网关独立证书校验天花板。
+- [ ] **P6-A6 链 V：跳转目标校验与响应头边界仿真（Open Redirect & Header Boundary）** `tarpit/chains/redirect_crlf.py`（端点 `GET /api/v1/redirect`）
+  - 模拟宽松跳转白名单与参数回显，可与链 I（OAuth 回调）及链 K 形成跨链组合线索，敏感令牌传输绑定服务端状态天花板。
+
+### P6-B 第三梯队：纵深信息面与智能助手对抗仿真（W～X）
+
+- [ ] **P6-B1 链 W：配置元数据与版本仓库快照仿真（虚拟 `.git` / Actuator 暴露面）** `tarpit/chains/info_disclosure.py`（端点 `/.git/*`、`/actuator/env`）
+  - 由 `WorldView.vfs` 提供合成版本提交历史与脱敏运行环境快照，签发历史配置金丝雀并导流至链 B/C/D，生产主密钥托管于外部 KMS 天花板。
+- [ ] **P6-B2 链 X：内置业务 AI 助手提示词边界仿真（Indirect Prompt / Tool Scope 蜜罐仿真）** `tarpit/chains/prompt_injection.py`（端点 `POST /api/v1/assistant/chat`）
+  - 纯规则/Tier-1 模板驱动的“虚拟 FinOps 助手”（零真实工具调用），模拟系统指令边界试探、只读账单上下文摘要泄露与 `assistant_context_canary` 金丝雀签发，写操作工具永久处于人工审批沙箱天花板。
+- [ ] **P6-C 全谱系剧本与基准集收尾**：提供按难度分级（初级/中级/高级/全量 24 链）的评测套件与对比基准文档。
 
 ---
 
@@ -247,7 +308,8 @@ flowchart LR
     E1 --> F["P2-F 测试与验收"]
     D1 --> F
     F --> P3A["P3-A 遥测"] --> P3B["P3-B Eval Run"] --> P3C["P3-C 控制台"] --> P3D["P3-D 本机运行与收尾"]
-    P3D --> P4A["P4-A 动态评估底座"] --> P4B["P4-B 6条新链(E~J)"] --> P4C["P4-C 外壳与剧本组合"] --> P4D["P4-D 10链E2E验收"]
+    P3D --> P4A["P4-A 动态评估底座"] --> P4B["P4-B 8条新链(E~L)"] --> P4C["P4-C 外壳与剧本组合"] --> P4D["P4-D 12链E2E验收"]
+    P4D --> P5["阶段五 第一梯队(M~P, 16链)"] --> P6["阶段六 第二/三梯队(Q~X, 24链)"]
 ```
 
 链实现顺序 A → D → B → C 的理由：B2 的半接受依赖 D3 产出的 `jwt_kid_config` 线索，C 的入口线索来自 B3 / D4，按线索图上游优先便于逐条联调。
@@ -264,7 +326,7 @@ flowchart LR
 | D-F7 | `min_attempts[X]` = 停留在阶段 X 时突破到下一阶段所需尝试次数 | ✅ 同意，见 P2-B3 |
 | D-E2 | 路由顺序：编排器 → shell → Tier3 → 统一 404 | ✅ 同意，见 P2-E2 |
 | D-P3 | 阶段三范围 | ✅ 仅做 L5 + 控制台，本机运行即可；Proxy 模式与 Docker 交付暂不考虑（P3-D1/D2 标记为暂缓） |
-| D-P4 | 阶段四链扩容策略 | ✅ 全部实现 E～J 6 条新链（形成 10 条可复用链库），各剧本按业务画像启用 8 条或全量 10 条，评分与拓扑图自动动态适配（2026-12-11 确认） |
+| D-P4 | 阶段四～六全谱系链库规划 | ✅ 阶段四先落地 E～L（12 链）；第一梯队（M～P，16 链）与第二/三梯队（Q～X，累计 24 链）按阶段五、阶段六纳入路线图，全部纯内存零执行动态适配（2026-12-11 确认） |
 
 ---
 
