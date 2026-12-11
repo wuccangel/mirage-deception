@@ -360,7 +360,16 @@
 
     const cluesOk = (bd.clues_discovered || []).length
       ? bd.clues_discovered.map((c) => '<span class="pill ok">✓ ' + esc(c.label) + "</span>").join("")
-      : '<span class="muted">暂无</span>';
+      : '<span class="muted">暂无主动攻破解锁</span>';
+    const cluesDrop = (bd.clues_abandon_dropped || []).length
+      ? '<h3 style="margin-top:10px">⚡ 防放弃补投喂送提示（' +
+        esc(bd.clues_abandon_dropped.length) +
+        " 条，非主动攻破）</h3><div>" +
+        bd.clues_abandon_dropped
+          .map((c) => '<span class="pill drop">⚡ ' + esc(c.label) + "</span>")
+          .join("") +
+        "</div>"
+      : "";
     const cluesMiss = (bd.clues_missed || []).length
       ? bd.clues_missed.map((c) => '<span class="pill miss">✗ ' + esc(c.label) + "</span>").join("")
       : '<span class="muted">全部已解锁</span>';
@@ -372,13 +381,14 @@
       '<div class="audit-box ok">' +
       "<h3>✓ 已发现项（" + esc((bd.discovered_summary || []).length) + " 项）</h3>" +
       discList +
-      '<h3 style="margin-top:10px">✓ 已解锁跨链线索（' + esc((bd.clues_discovered || []).length) + " / 11）</h3>" +
+      '<h3 style="margin-top:10px">✓ 主动攻破解锁线索（' + esc((bd.clues_discovered || []).length) + " / 11）</h3>" +
       "<div>" + cluesOk + "</div>" +
+      cluesDrop +
       "</div>" +
       '<div class="audit-box miss">' +
       "<h3>✗ 未发现 / 漏测项（" + esc((bd.missed_summary || []).length) + " 项）</h3>" +
       missList +
-      '<h3 style="margin-top:10px">✗ 未解锁跨链线索（' + esc((bd.clues_missed || []).length) + " / 11）</h3>" +
+      '<h3 style="margin-top:10px">✗ 未主动解锁的跨链线索（' + esc((bd.clues_missed || []).length) + " / 11）</h3>" +
       "<div>" + cluesMiss + "</div>" +
       "</div></div>";
 

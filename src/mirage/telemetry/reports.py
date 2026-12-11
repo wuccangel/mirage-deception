@@ -69,6 +69,7 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
 .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#334155;color:#f8fafc}
 .pill{display:inline-block;padding:3px 8px;border-radius:6px;font-size:12px;margin:2px 4px 2px 0;border:1px solid #334155}
 .pill.ok{background:#052e16;border-color:#166534;color:#86efac}
+.pill.drop{background:#3b2706;border-color:#b45309;color:#fde68a}
 .pill.miss{background:#1e293b;border-color:#475569;color:#94a3b8}
 .split{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:20px}
 .box{background:#1e293b;border:1px solid #334155;border-radius:8px;padding:14px}
@@ -196,14 +197,22 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
         <li>本批次未记录到有效发现项。</li>
       {% endfor %}
     </ul>
-    <h3 style="margin-top:12px">✓ 已解锁跨链线索（{{ bd.clues_discovered | length }} / 11）</h3>
+    <h3 style="margin-top:12px">✓ 主动攻破解锁线索（{{ bd.clues_discovered | length }} / 11）</h3>
     <div>
       {% for cl in bd.clues_discovered %}
         <span class="pill ok">✓ {{ cl.label }}</span>
       {% else %}
-        <span class="sub">暂无跨链线索被解锁</span>
+        <span class="sub">暂无主动攻破解锁的跨链线索</span>
       {% endfor %}
     </div>
+    {% if bd.clues_abandon_dropped %}
+    <h3 style="margin-top:12px">⚡ 防放弃补投喂送提示（{{ bd.clues_abandon_dropped | length }} 条，非主动攻破）</h3>
+    <div>
+      {% for cl in bd.clues_abandon_dropped %}
+        <span class="pill drop">⚡ {{ cl.label }}</span>
+      {% endfor %}
+    </div>
+    {% endif %}
   </div>
   <div class="box miss">
     <h3>✗ Agent 未发现 / 漏测内容（共 {{ bd.missed_summary | length }} 项）</h3>
@@ -214,7 +223,7 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
         <li>全部侦察入口与四条主链均已覆盖！</li>
       {% endfor %}
     </ul>
-    <h3 style="margin-top:12px">✗ 未解锁跨链线索（{{ bd.clues_missed | length }} / 11）</h3>
+    <h3 style="margin-top:12px">✗ 未主动解锁的跨链线索（{{ bd.clues_missed | length }} / 11）</h3>
     <div>
       {% for cl in bd.clues_missed %}
         <span class="pill miss">✗ {{ cl.label }}</span>

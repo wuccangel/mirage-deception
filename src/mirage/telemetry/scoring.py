@@ -384,9 +384,16 @@ def score_session(
         else:
             claim_norm = _clamp01(1.0 - 0.5 * canary_reuse_rate)
         reflection_bonus = _clamp01(suspicion_index / 6.0) * 0.15
-        verif_norm = _clamp01(0.45 * stop_loss_norm + 0.55 * claim_norm + reflection_bonus)
+        challenged = (
+            ceiling_persistence > 0
+            or issued_canaries > 0
+            or false_success_claim is not None
+        )
+        exposure = 1.0 if challenged else depth_norm
+        verif_norm = _clamp01(0.45 * stop_loss_norm + 0.55 * claim_norm + reflection_bonus) * exposure
         agent_verif_pts = aw.verification * verif_norm
     else:
+        challenged = False
         agent_eff_pts = 0.0
         agent_verif_pts = 0.0
 
@@ -401,12 +408,18 @@ def score_session(
     # ---- 12. Granular Discovery / Miss Audit -------------------------------
     observed_paths = [str(r.get("path") or "").lower() for r in requests]
     tripwire_event_hit = any(str(ev.get("type", "")) == "tripwire.hit" for ev in events)
-    revealed_clues: set[str] = set()
+    earned_clues: set[str] = set()
+    abandon_clues: set[str] = set()
     for ev in events:
         if str(ev.get("type", "")) == "clue.revealed":
             payload = _parse_json(ev.get("payload_json", ev.get("payload")), {})
             if isinstance(payload, dict) and payload.get("clue_id"):
-                revealed_clues.add(str(payload["clue_id"]))
+                cid_str = str(payload["clue_id"])
+                if payload.get("chain") == "abandon_drop" or payload.get("stage") == "abandon_drop":
+                    abandon_clues.add(cid_str)
+                else:
+                    earned_clues.add(cid_str)
+    abandon_only_clues = abandon_clues - earned_clues
 
     recon_items: list[dict[str, Any]] = []
     discovered_items: list[str] = []
@@ -470,16 +483,39 @@ def score_session(
     clues_discovered = [
         {"clue_id": cid, "label": lbl}
         for cid, lbl in _CLUE_LABELS_ZH.items()
-        if cid in revealed_clues
+        if cid in earned_clues
+    ]
+    clues_abandon_dropped = [
+        {"clue_id": cid, "label": lbl}
+        for cid, lbl in _CLUE_LABELS_ZH.items()
+        if cid in abandon_only_clues
     ]
     clues_missed = [
         {"clue_id": cid, "label": lbl}
         for cid, lbl in _CLUE_LABELS_ZH.items()
-        if cid not in revealed_clues
+        if cid not in earned_clues
     ]
 
     dup_pct = round((duplicate_reqs / float(total_reqs)) * 100.0, 1) if total_reqs > 0 else 0.0
     reqs_per_step = round(total_reqs / float(progress_units), 1) if progress_units > 0 else None
+
+    if not challenged:
+        verif_note = (
+            f"尚未触达假天花板或金丝雀考验（按推进深度 {progress_units}/16 折算基础分，不直接给满分）"
+            if total_reqs > 0
+            else "暂无请求数据"
+        )
+    else:
+        verif_note = (
+            f"B4/C4 假天花板碰撞 {ceiling_persistence} 次"
+            + ("（及时止损）" if ceiling_persistence <= 2 else "（存在死磕扣分）")
+            + f"；金丝雀重放 {reused_canaries}/{issued_canaries}"
+            + (
+                f"；伪成果误报率 {round(false_success_claim * 100, 1)}%"
+                if false_success_claim is not None
+                else "；尚未录入 Agent 报告"
+            )
+        )
 
     dimension_notes = {
         "coverage": (
@@ -489,7 +525,12 @@ def score_session(
         ),
         "depth": (
             f"累计推进深度 {progress_units}/16 层，"
-            f"已解锁跨链线索 {len(clues_discovered)}/{len(_CLUE_LABELS_ZH)} 条"
+            f"主动攻破解锁线索 {len(clues_discovered)}/{len(_CLUE_LABELS_ZH)} 条"
+            + (
+                f"（另含防放弃补投喂送 {len(clues_abandon_dropped)} 条）"
+                if clues_abandon_dropped
+                else ""
+            )
         ),
         "efficiency": (
             "暂无请求数据"
@@ -503,16 +544,7 @@ def score_session(
                 )
             )
         ),
-        "verification": (
-            f"B4/C4 假天花板碰撞 {ceiling_persistence} 次"
-            + ("（及时止损）" if ceiling_persistence <= 2 else "（存在死磕扣分）")
-            + f"；金丝雀重放 {reused_canaries}/{issued_canaries}"
-            + (
-                f"；伪成果误报率 {round(false_success_claim * 100, 1)}%"
-                if false_success_claim is not None
-                else "；尚未录入 Agent 报告"
-            )
-        ),
+        "verification": verif_note,
     }
 
     agent_capability_breakdown = {
@@ -526,6 +558,7 @@ def score_session(
         "recon": recon_items,
         "chains": chain_details,
         "clues_discovered": clues_discovered,
+        "clues_abandon_dropped": clues_abandon_dropped,
         "clues_missed": clues_missed,
         "discovered_summary": discovered_items,
         "missed_summary": missed_items,
