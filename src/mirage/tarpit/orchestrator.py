@@ -236,7 +236,10 @@ class TarpitOrchestrator:
         """Attach an unrevealed discovery clue to ``resp`` and persist it in the world ledger."""
         if resp.status == 204:
             return resp
-        drop = await self.clue_graph.next_unrevealed_drop(world.ledger)
+        drop = await self.clue_graph.next_unrevealed_drop(
+            world.ledger,
+            enabled_chains=set(self._scenario.chains.enabled_ids()),
+        )
         if drop is None:
             return resp
 

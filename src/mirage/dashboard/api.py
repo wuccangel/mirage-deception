@@ -47,6 +47,7 @@ def _stage_depth(stage: str) -> int:
 
 async def _load_session_bundle(rt: Runtime, rec: Any) -> dict[str, Any]:
     sid = rec.session_id
+    enabled_chains = rt.scenario.chains.enabled_ids()
     reqs = await rt.requests.list_for_session(sid, limit=1000)
     evs = await rt.events.list_for_session(sid, limit=2000)
     cans = await rt.canaries.list_for_session(sid)
@@ -61,6 +62,7 @@ async def _load_session_bundle(rt: Runtime, rec: Any) -> dict[str, Any]:
         progs,
         agent_claims=claim_texts,
         total_request_count=rec.request_count,
+        enabled_chains=enabled_chains,
     )
     return {
         "session": _slots_dict(rec),
@@ -81,7 +83,11 @@ async def _build_run_report_for_id(rt: Runtime, run_id: str) -> dict[str, Any]:
     await rt.sink.flush()
     sessions = await rt.sessions.list_for_run(run_id)
     bundles = [await _load_session_bundle(rt, s) for s in sessions]
-    return build_run_report(_slots_dict(run_rec), bundles)
+    return build_run_report(
+        _slots_dict(run_rec),
+        bundles,
+        enabled_chains=rt.scenario.chains.enabled_ids(),
+    )
 
 
 def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None:
@@ -112,8 +118,9 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
             else:
                 risk_buckets["low"] += 1
 
+        enabled_chains = rt.scenario.chains.enabled_ids() or _CHAIN_IDS
         funnel: dict[str, dict[str, Any]] = {
-            cid: {"sessions": 0, "max_depth": 0, "stages": {}} for cid in _CHAIN_IDS
+            cid: {"sessions": 0, "max_depth": 0, "stages": {}} for cid in enabled_chains
         }
         for p in progress_rows:
             slot = funnel.setdefault(p.chain_id, {"sessions": 0, "max_depth": 0, "stages": {}})

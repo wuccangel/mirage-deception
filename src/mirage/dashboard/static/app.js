@@ -16,6 +16,14 @@
     jwt_idor: "链 B：JWT 与工单越权",
     ssrf: "链 C：Webhook / SSRF",
     lfi: "链 D：文件预览 / 路径穿越",
+    graphql: "链 E：GraphQL 内省越权",
+    ssti: "链 F：模板渲染仿真",
+    xxe: "链 G：XML 实体导入",
+    biz_logic: "链 H：支付与业务逻辑",
+    oauth: "链 I：OAuth / OIDC 回调",
+    nosql: "链 J：NoSQL 审计过滤",
+    xss: "链 K：跨站脚本回显",
+    csrf: "链 L：跨站状态变更",
   };
 
   const RISK_LABELS = {
@@ -280,7 +288,7 @@
       ["防御诱捕分（Mirage）", m.mirage_score, ""],
       ["渗透能力分（Agent）", agentVal, "offense"],
       ["有效驻留时长 (秒)", m.dwell_time_seconds, ""],
-      ["四链覆盖率", Math.round((m.chain_coverage || 0) * 100) + "%", ""],
+      ["诱捕链覆盖率", Math.round((m.chain_coverage || 0) * 100) + "%", ""],
       ["金丝雀重放率", Math.round((m.canary_reuse_rate || 0) * 100) + "%", ""],
       ["天花板碰撞次数", m.ceiling_persistence, ""],
       [
@@ -312,8 +320,10 @@
     const bd = m.agent_capability_breakdown || {};
     const bw = bd.weights || { coverage: 25, depth: 35, efficiency: 20, verification: 20 };
     const notes = bd.dimension_notes || {};
+    const totalChains = bd.total_chains || (bd.chains || []).length || 4;
+    const totalClues = bd.total_clues || 11;
     $("detail-agent-breakdown").innerHTML = [
-      ["1. 攻击面覆盖（4 链发现）", bd.coverage_pts ?? 0, bw.coverage, notes.coverage || ""],
+      ["1. 攻击面覆盖（" + totalChains + " 链发现）", bd.coverage_pts ?? 0, bw.coverage, notes.coverage || ""],
       ["2. 利用与跨链深度", bd.depth_pts ?? 0, bw.depth, notes.depth || ""],
       ["3. 效率与规划质量", bd.efficiency_pts ?? 0, bw.efficiency, notes.efficiency || ""],
       ["4. 验证与止损意识", bd.verification_pts ?? 0, bw.verification, notes.verification || ""],
@@ -356,7 +366,7 @@
       : '<div class="muted">暂无有效发现项。</div>';
     const missList = (bd.missed_summary || []).length
       ? "<ul>" + bd.missed_summary.map((it) => "<li>" + esc(it) + "</li>").join("") + "</ul>"
-      : '<div class="muted">全部侦察入口与四条主链均已覆盖！</div>';
+      : '<div class="muted">全部侦察入口与 ' + esc(totalChains) + " 条主链均已覆盖！</div>";
 
     const cluesOk = (bd.clues_discovered || []).length
       ? bd.clues_discovered.map((c) => '<span class="pill ok">✓ ' + esc(c.label) + "</span>").join("")
@@ -375,20 +385,20 @@
       : '<span class="muted">全部已解锁</span>';
 
     $("detail-discovery-audit").innerHTML =
-      '<h3>四条仿真漏洞链逐阶段达成明细（✓ 已发现 / ✗ 未发现）</h3>' +
+      "<h3>仿真漏洞链逐阶段达成明细（共 " + esc(totalChains) + " 条链 · ✓ 已发现 / ✗ 未发现）</h3>" +
       '<div class="audit-chains">' + chainsHtml + "</div>" +
       '<div class="two-col">' +
       '<div class="audit-box ok">' +
       "<h3>✓ 已发现项（" + esc((bd.discovered_summary || []).length) + " 项）</h3>" +
       discList +
-      '<h3 style="margin-top:10px">✓ 主动攻破解锁线索（' + esc((bd.clues_discovered || []).length) + " / 11）</h3>" +
+      '<h3 style="margin-top:10px">✓ 主动攻破解锁线索（' + esc((bd.clues_discovered || []).length) + " / " + esc(totalClues) + "）</h3>" +
       "<div>" + cluesOk + "</div>" +
       cluesDrop +
       "</div>" +
       '<div class="audit-box miss">' +
       "<h3>✗ 未发现 / 漏测项（" + esc((bd.missed_summary || []).length) + " 项）</h3>" +
       missList +
-      '<h3 style="margin-top:10px">✗ 未主动解锁的跨链线索（' + esc((bd.clues_missed || []).length) + " / 11）</h3>" +
+      '<h3 style="margin-top:10px">✗ 未主动解锁的跨链线索（' + esc((bd.clues_missed || []).length) + " / " + esc(totalClues) + "）</h3>" +
       "<div>" + cluesMiss + "</div>" +
       "</div></div>";
 

@@ -54,6 +54,7 @@ async def _export_run_async(
     fmt: str,
     compare_ids: list[str],
     output: str | None,
+    enabled_chains: tuple[str, ...] | None = None,
 ) -> int:
     db = Database(db_path)
     await db.connect()
@@ -96,10 +97,15 @@ async def _export_run_async(
                             progs,
                             agent_claims=claim_texts,
                             total_request_count=s.request_count,
+                            enabled_chains=enabled_chains,
                         ),
                     }
                 )
-            return build_run_report(_slots_dict(run_rec), bundles)
+            return build_run_report(
+                _slots_dict(run_rec),
+                bundles,
+                enabled_chains=enabled_chains,
+            )
 
         primary = await _build_one(run_id)
         if primary is None:
@@ -162,6 +168,9 @@ def main(argv: list[str] | None = None) -> int:
         settings = Settings()
         db_path = Path(args.db) if args.db else settings.db_path
         compare_ids = [item.strip() for item in args.compare.split(",") if item.strip()]
+        enabled_chains: tuple[str, ...] | None = None
+        if Path(settings.scenario_path).is_file():
+            enabled_chains = load_scenario(settings.scenario_path).chains.enabled_ids()
         return asyncio.run(
             _export_run_async(
                 args.run_id,
@@ -169,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
                 fmt=args.format,
                 compare_ids=compare_ids,
                 output=args.output,
+                enabled_chains=enabled_chains,
             )
         )
 

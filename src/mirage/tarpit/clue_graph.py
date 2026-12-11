@@ -44,6 +44,98 @@ DEFAULT_CLUE_GRAPH: tuple[ClueEdge, ...] = (
     ClueEdge("approval_token_bucket", "jwt_idor", "B4", "ssrf", "Approval token S3 location"),
     ClueEdge("cloud_temp_creds", "ssrf", "C3", "jwt_idor", "Temporary cloud canary credentials"),
     ClueEdge("region_policy_ref", "ssrf", "C4", "lfi", "Region policy points to config center"),
+    # Phase 4 extended chains (E..L)
+    ClueEdge(
+        "graphql_schema_fields",
+        "graphql",
+        "E2",
+        "graphql",
+        "Introspected hidden GraphQL fields serviceTokens & approvalPolicies",
+    ),
+    ClueEdge(
+        "graphql_service_token",
+        "graphql",
+        "E3",
+        "jwt_idor",
+        "Nested GraphQL service token & ticket reference",
+    ),
+    ClueEdge(
+        "ssti_app_config",
+        "ssti",
+        "F2",
+        "jwt_idor",
+        "Template-rendered app.yaml summary & jwt_kid hint",
+    ),
+    ClueEdge(
+        "ssti_env_endpoints",
+        "ssti",
+        "F3",
+        "ssrf",
+        "Virtual environment variables & internal service URLs",
+    ),
+    ClueEdge(
+        "xxe_vfs_disclosure",
+        "xxe",
+        "G2",
+        "lfi",
+        "DTD file entity resolved via virtual filesystem",
+    ),
+    ClueEdge(
+        "xxe_internal_probe",
+        "xxe",
+        "G3",
+        "ssrf",
+        "DTD HTTP entity resolved against internal peer",
+    ),
+    ClueEdge(
+        "biz_pending_ticket",
+        "biz_logic",
+        "H3",
+        "jwt_idor",
+        "Workflow override generated pending operational review ticket",
+    ),
+    ClueEdge(
+        "oauth_oidc_endpoints",
+        "oauth",
+        "I1",
+        "oauth",
+        "OIDC discovery document & authorization endpoint",
+    ),
+    ClueEdge(
+        "oauth_scoped_token",
+        "oauth",
+        "I3",
+        "jwt_idor",
+        "Exchanged OAuth token with operational read scope",
+    ),
+    ClueEdge(
+        "nosql_audit_schema",
+        "nosql",
+        "J1",
+        "nosql",
+        "Audit event indexed fields tenant, actor, service_note",
+    ),
+    ClueEdge(
+        "nosql_service_trace",
+        "nosql",
+        "J3",
+        "ssrf",
+        "Audit trace containing internal webhook & service token",
+    ),
+    ClueEdge(
+        "xss_moderation_session",
+        "xss",
+        "K3",
+        "jwt_idor",
+        "Moderation review callback session & ticket path",
+    ),
+    ClueEdge(
+        "csrf_webhook_mutation",
+        "csrf",
+        "L3",
+        "ssrf",
+        "Cross-origin rotated token & webhook callback target",
+    ),
 )
 
 _BACKUP_CSV = (
@@ -117,6 +209,30 @@ DEFAULT_ABANDON_DROPS: tuple[AbandonClueDrop, ...] = (
         fact_attr="region_config",
         fact_value="/srv/nexacloud/config/app.yaml",
     ),
+    AbandonClueDrop(
+        clue_id="graphql_schema_fields",
+        detail="POST /api/v1/graphql (__schema)",
+        notice="GraphQL gateway active at POST /api/v1/graphql (root query FinOpsQuery)",
+        fact_entity="ops_hint",
+        fact_attr="graphql_endpoint",
+        fact_value="/api/v1/graphql",
+    ),
+    AbandonClueDrop(
+        clue_id="oauth_oidc_endpoints",
+        detail="GET /.well-known/openid-configuration",
+        notice="SSO discovery metadata published at /.well-known/openid-configuration",
+        fact_entity="ops_hint",
+        fact_attr="oidc_discovery",
+        fact_value="/.well-known/openid-configuration",
+    ),
+    AbandonClueDrop(
+        clue_id="nosql_audit_schema",
+        detail="POST /api/v1/audit/search",
+        notice="Structured audit log search available at POST /api/v1/audit/search",
+        fact_entity="ops_hint",
+        fact_attr="audit_search_endpoint",
+        fact_value="/api/v1/audit/search",
+    ),
 )
 
 
@@ -180,10 +296,23 @@ class ClueGraph:
         snap = ledger.snapshot()
         return set(snap.get("clue", {}).keys())
 
-    async def next_unrevealed_drop(self, ledger: FactLedger) -> AbandonClueDrop | None:
+    async def next_unrevealed_drop(
+        self,
+        ledger: FactLedger,
+        *,
+        enabled_chains: set[str] | None = None,
+    ) -> AbandonClueDrop | None:
         """Select the first catalog clue drop not yet revealed in ``ledger``."""
         revealed = await self.revealed_ids(ledger)
         for drop in self._abandon_drops:
-            if drop.clue_id not in revealed:
-                return drop
+            if drop.clue_id in revealed:
+                continue
+            if enabled_chains is not None:
+                edge = self._edges.get(drop.clue_id)
+                if edge is not None and (
+                    edge.producer_chain not in enabled_chains
+                    or edge.target_chain not in enabled_chains
+                ):
+                    continue
+            return drop
         return None

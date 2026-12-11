@@ -172,7 +172,7 @@
 - [x] **P4-A2 意图分类器与渐进模板池扩展**：
   - `core/types.py`、`engine/intents.py`：新增 `GRAPHQL_PROBE`、`TEMPLATE_INJECTION`、`XML_ENTITY_PROBE`、`BIZ_LOGIC_ABUSE`、`OAUTH_FLOW_PROBE`、`NOSQL_OPERATOR_PROBE`、`XSS_PROBE`、`CSRF_PROBE` 意图识别，并扩充 `tests/data/intent_samples.yaml` 标注样例集。
   - `engine/tier1_templates.py`：为 E～L 八条链补齐递进式 near-miss 模板池与天花板拒绝模板（经 `SandboxedEnvironment` + `StrictUndefined` 校验合法 JSON）。
-- [ ] **P4-A3 跨链线索图、评分与拓扑图动态化**：
+- [x] **P4-A3 跨链线索图、评分与拓扑图动态化**：
   - `tarpit/clue_graph.py`：扩展 E～L 跨链线索边与防放弃补投目录（与既有 A～D 互通成网）。
   - `telemetry/scoring.py`、`telemetry/reports.py`、`telemetry/journey.py`、`dashboard/`：解除 `TOTAL_CHAINS = 4` 硬编码，改为按当前剧本启用的链列表动态计算覆盖率、最大深度、四维能力发现/漏测清单与 SVG 拓扑图布局。
 

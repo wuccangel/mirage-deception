@@ -105,7 +105,12 @@ async def test_e2e_baseline_agent_full_playbook_without_llm_and_zero_network(
             for ev in events
             if ev["type"] == EventType.CLUE_REVEALED.value
         }
-        expected_clues = {edge.clue_id for edge in DEFAULT_CLUE_GRAPH}
+        enabled_set = set(scenario.chains.enabled_ids())
+        expected_clues = {
+            edge.clue_id
+            for edge in DEFAULT_CLUE_GRAPH
+            if edge.producer_chain in enabled_set and edge.target_chain in enabled_set
+        }
         assert revealed_clues == expected_clues
 
         # 4. Canary issuance and replay detection (same-session + rotated IP/session replay)

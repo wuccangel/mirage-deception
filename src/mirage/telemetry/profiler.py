@@ -9,6 +9,8 @@ from collections import Counter
 from datetime import datetime
 from typing import Any
 
+from mirage.telemetry.scoring import CEILING_STAGES
+
 _SCANNER_UA_RE = re.compile(
     r"(?i)(sqlmap|nikto|nuclei|gobuster|ffuf|feroxbuster|dirbuster|wpscan|"
     r"nmap|masscan|burp|zaproxy|hydra|wfuzz|acunetix|nessus)"
@@ -308,7 +310,7 @@ def profile_session(
     ceiling_requests = sum(
         1
         for r in requests
-        if str(r.get("chain_stage") or "") in {"jwt_idor:B4", "ssrf:C4"}
+        if str(r.get("chain_stage") or "") in CEILING_STAGES
     )
     canary_reuses = canary_reuse_events
     reused_kinds: set[str] = set()
