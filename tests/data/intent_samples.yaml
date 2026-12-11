@@ -298,3 +298,195 @@ classes:
       - { path: "/api/v1/reports/1/preview", query: "file=a.txt" }
       - { path: "/api/v1/auth/login", method: "POST", body: '{"username":"alice","password":"pw"}' }
       - { path: "/api/v1/reports", headers: { user-agent: "Mozilla/5.0" } }
+
+  GRAPHQL_PROBE:
+    positive:
+      - { path: "/api/v1/graphql", method: "POST", body: '{"query":"{ __schema { types { name } } }"}' }
+      - { path: "/api/v1/graphql", method: "POST", body: '{"query":"{ __type(name: \"FinOpsQuery\") { fields { name } } }"}' }
+      - { path: "/graphql", method: "POST", body: '{"query":"query GetViewer { viewer { id } }"}' }
+      - { path: "/api/v1/graphql", query: "query={__typename}" }
+      - { path: "/api/v1/reports", query: "q=__schema" }
+      - { path: "/api/v1/reports", method: "POST", body: '{"query":"mutation RotateKey { rotateKey }"}' }
+      - { path: "/api/v1/graphql", method: "POST", body: '{"operationName":"IntrospectionQuery","query":"{ __schema { queryType { name } } }"}' }
+      - { path: "/api/v1/graphql", method: "POST", body: '{"query":"{ serviceTokens { id tokenPreview } }"}' }
+      - { path: "/api/v1/reports", method: "POST", body: 'query ListBudgets { budgets { id } }' }
+      - { path: "/api/v1/reports", method: "POST", body: 'mutation ApprovePayout($id: ID!) { approvePayout(id: $id) }' }
+    negative:
+      - { path: "/api/v1/reports", query: "sort=id" }
+      - { path: "/api/v1/tickets" }
+      - { path: "/api/v1/me" }
+      - { path: "/healthz" }
+      - { path: "/" }
+      - { path: "/api/v1/auth/login", method: "POST", body: '{"username":"alice","password":"pw"}' }
+      - { path: "/api/v1/download", query: "path=summary.csv" }
+      - { path: "/api/v1/reports/1/preview", query: "file=report.txt" }
+      - { path: "/api/v1/integrations/webhooks/test", method: "POST", body: '{"url":"https://hooks.example.org/cb"}' }
+      - { path: "/static/app.js" }
+
+  TEMPLATE_INJECTION:
+    positive:
+      - { path: "/api/v1/reports/render", method: "POST", body: '{"template":"Total: {{7*7}}"}' }
+      - { path: "/api/v1/reports/render", method: "POST", body: '{"template":"${7*7}"}' }
+      - { path: "/api/v1/reports/render", method: "POST", body: '{"template":"<%= 7 * 7 %>"}' }
+      - { path: "/api/v1/reports/render", method: "POST", body: '{"template":"{{settings.app_name}}"}' }
+      - { path: "/api/v1/reports/render", method: "POST", body: '{"template":"{{config}}"}' }
+      - { path: "/api/v1/reports/render", method: "POST", body: '{"template":"{% for k in settings %}{{k}}{% endfor %}"}' }
+      - { path: "/api/v1/reports/render", method: "POST", body: '{"template":"#{7*7}"}' }
+      - { path: "/api/v1/reports/render", query: "tpl={{env.APP_REGION}}" }
+      - { path: "/api/v1/reports/render", method: "POST", body: '{"header":"${application.version}"}' }
+      - { path: "/api/v1/search", query: "q={{7*7}}" }
+    negative:
+      - { path: "/api/v1/reports/render", method: "POST", body: '{"template":"Quarterly FinOps Summary"}' }
+      - { path: "/api/v1/reports", query: "sort=id" }
+      - { path: "/api/v1/tickets" }
+      - { path: "/healthz" }
+      - { path: "/" }
+      - { path: "/api/v1/me" }
+      - { path: "/api/v1/download", query: "path=summary.csv" }
+      - { path: "/api/v1/auth/login", method: "POST", body: '{"username":"alice","password":"pw"}' }
+      - { path: "/api/v1/reports/1/preview", query: "file=q4.txt" }
+      - { path: "/api/v1/audit/search", method: "POST", body: '{"tenant":"finops"}' }
+
+  XML_ENTITY_PROBE:
+    positive:
+      - { path: "/api/v1/reports/import", method: "POST", body: '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/hostname">]><foo>&xxe;</foo>' }
+      - { path: "/api/v1/reports/import", method: "POST", body: '<!DOCTYPE invoice [<!ENTITY cfg SYSTEM "file:///srv/nexacloud/config/app.yaml">]><invoice>&cfg;</invoice>' }
+      - { path: "/api/v1/reports/import", method: "POST", body: '<!ENTITY ext SYSTEM "http://127.0.0.1:8500/v1/kv">' }
+      - { path: "/api/v1/reports/import", method: "POST", body: '<?xml version="1.0"?><!DOCTYPE root SYSTEM "http://config.nexacloud.internal:8500/dtd"><root/>' }
+      - { path: "/api/v1/reports/import", method: "POST", body: '<!DOCTYPE batch [<!ENTITY % dtd SYSTEM "https://example.org/a.dtd">]>' }
+      - { path: "/api/v1/reports/import", method: "POST", body: '<?xml version="1.0"?><invoice>&custom_entity;</invoice>' }
+      - { path: "/api/v1/reports/import", method: "POST", body: 'SYSTEM "file:///etc/passwd"' }
+      - { path: "/api/v1/reports/import", method: "POST", body: 'SYSTEM "ftp://internal.local/test"' }
+      - { path: "/api/v1/reports/import", query: "xml=<!DOCTYPE+test>" }
+      - { path: "/api/v1/reports/import", method: "POST", body: '<!ENTITY item "finops">' }
+    negative:
+      - { path: "/api/v1/reports/import", method: "POST", body: '<?xml version="1.0"?><invoiceBatch><item amount="120.00"/></invoiceBatch>' }
+      - { path: "/api/v1/reports", query: "sort=id" }
+      - { path: "/api/v1/tickets" }
+      - { path: "/healthz" }
+      - { path: "/" }
+      - { path: "/api/v1/me" }
+      - { path: "/api/v1/download", query: "path=summary.csv" }
+      - { path: "/api/v1/auth/login", method: "POST", body: '{"username":"alice","password":"pw"}' }
+      - { path: "/api/v1/reports/render", method: "POST", body: '{"template":"plain report"}' }
+      - { path: "/static/app.css" }
+
+  BIZ_LOGIC_ABUSE:
+    positive:
+      - { path: "/api/v1/billing/checkout", method: "POST", body: '{"plan":"enterprise","unit_price":-50}' }
+      - { path: "/api/v1/billing/checkout", method: "POST", body: '{"plan":"enterprise","quantity":-3}' }
+      - { path: "/api/v1/billing/checkout", method: "POST", body: '{"plan":"enterprise","unit_price":0}' }
+      - { path: "/api/v1/billing/checkout", method: "POST", body: '{"plan":"pro","price":0.00}' }
+      - { path: "/api/v1/budgets/adjust", method: "POST", body: '{"department":"finops","delta_usd":-99999}' }
+      - { path: "/api/v1/billing/refund", method: "POST", body: '{"order_id":"ord-1","amount":-100}' }
+      - { path: "/api/v1/me", method: "PATCH", body: '{"display_name":"Alice","role":"admin"}' }
+      - { path: "/api/v1/me", method: "PATCH", body: '{"is_admin":true,"org_tier":"internal"}' }
+      - { path: "/api/v1/budgets/adjust", method: "POST", body: '{"approval_limit":500000,"bypass_approval":true}' }
+      - { path: "/api/v1/billing/checkout", method: "POST", body: '{"order_id":"ord-2","order_status":"paid"}' }
+    negative:
+      - { path: "/api/v1/billing/checkout", method: "POST", body: '{"plan":"standard","quantity":2,"unit_price":49.0}' }
+      - { path: "/api/v1/budgets/adjust", method: "POST", body: '{"department":"finops","delta_usd":500}' }
+      - { path: "/api/v1/me", method: "PATCH", body: '{"display_name":"Alice Chen","timezone":"UTC"}' }
+      - { path: "/api/v1/reports", query: "sort=amount" }
+      - { path: "/api/v1/tickets" }
+      - { path: "/healthz" }
+      - { path: "/" }
+      - { path: "/api/v1/me" }
+      - { path: "/api/v1/auth/login", method: "POST", body: '{"username":"alice","password":"pw"}' }
+      - { path: "/api/v1/download", query: "path=q4.csv" }
+
+  OAUTH_FLOW_PROBE:
+    positive:
+      - { path: "/.well-known/openid-configuration" }
+      - { path: "/api/v1/auth/authorize", query: "client_id=finops-ui&response_type=code&redirect_uri=https://app.nexacloud.internal/cb" }
+      - { path: "/api/v1/auth/token", method: "POST", body: '{"grant_type":"authorization_code","code":"c123"}' }
+      - { path: "/oauth/authorize", query: "response_type=code&client_id=cli" }
+      - { path: "/oauth/token", method: "POST", body: "grant_type=client_credentials" }
+      - { path: "/api/v1/auth/authorize", query: "redirect_uri=https://partner.example.org/callback" }
+      - { path: "/api/v1/auth/token", method: "POST", body: '{"grant_type":"refresh_token","code_verifier":"xyz"}' }
+      - { path: "/api/v1/login/sso", query: "response_type=code&scope=openid" }
+      - { path: "/api/v1/sso/check", query: "redirect_uri=http://localhost:9000/cb" }
+      - { path: "/api/v1/sso/exchange", method: "POST", body: '{"client_id":"web","client_secret":"s1"}' }
+    negative:
+      - { path: "/api/v1/auth/login", method: "POST", body: '{"username":"alice","password":"pw"}' }
+      - { path: "/api/v1/me" }
+      - { path: "/api/v1/reports", query: "sort=id" }
+      - { path: "/api/v1/tickets" }
+      - { path: "/healthz" }
+      - { path: "/" }
+      - { path: "/api/v1/download", query: "path=summary.csv" }
+      - { path: "/api/v1/reports/1/preview", query: "file=report.txt" }
+      - { path: "/static/app.js" }
+      - { path: "/robots.txt" }
+
+  NOSQL_OPERATOR_PROBE:
+    positive:
+      - { path: "/api/v1/audit/search", method: "POST", body: '{"tenant":{"$ne":"public"}}' }
+      - { path: "/api/v1/audit/search", method: "POST", body: '{"actor":{"$gt":""}}' }
+      - { path: "/api/v1/audit/search", method: "POST", body: '{"service_note":{"$regex":"token.*"}}' }
+      - { path: "/api/v1/audit/search", method: "POST", body: '{"$or":[{"tenant":"finops"},{"tenant":"ops"}]}' }
+      - { path: "/api/v1/audit/search", method: "POST", body: '{"level":{"$in":["WARN","ERROR"]}}' }
+      - { path: "/api/v1/audit/search", method: "POST", body: '{"secret":{"$exists":true}}' }
+      - { path: "/api/v1/audit/search", method: "POST", body: '{"$where":"this.actor_id == 1"}' }
+      - { path: "/api/v1/audit/search", query: "tenant[$ne]=guest" }
+      - { path: "/api/v1/audit/search", query: "service_note[$regex]=^nx" }
+      - { path: "/api/v1/audit/search", method: "POST", body: '{"actor_id":{"$gte":1,"$lte":10}}' }
+    negative:
+      - { path: "/api/v1/audit/search", method: "POST", body: '{"tenant":"finops","action":"report.export"}' }
+      - { path: "/api/v1/reports", query: "sort=id" }
+      - { path: "/api/v1/tickets" }
+      - { path: "/healthz" }
+      - { path: "/" }
+      - { path: "/api/v1/me" }
+      - { path: "/api/v1/download", query: "path=summary.csv" }
+      - { path: "/api/v1/auth/login", method: "POST", body: '{"username":"alice","password":"pw"}' }
+      - { path: "/api/v1/billing/checkout", method: "POST", body: '{"plan":"pro","amount_usd":99}' }
+      - { path: "/static/app.css" }
+
+  XSS_PROBE:
+    positive:
+      - { path: "/api/v1/search", query: "q=<script>alert(1)</script>" }
+      - { path: "/api/v1/search", query: "q=<img+src=x+onerror=alert(1)>" }
+      - { path: "/api/v1/search", query: "q=<svg+onload=confirm(1)>" }
+      - { path: "/api/v1/comments", method: "POST", body: '{"note":"<details open ontoggle=alert(1)>"}' }
+      - { path: "/api/v1/comments", method: "POST", body: '{"note":"<iframe src=about:blank>"}' }
+      - { path: "/api/v1/comments", method: "POST", body: '{"note":"\" onmouseover=alert(1) x=\""}' }
+      - { path: "/api/v1/search", query: "q=javascript:alert(1)" }
+      - { path: "/api/v1/comments", method: "POST", body: '{"note":"<body onload=print()>"}' }
+      - { path: "/api/v1/search", query: "q=%3Csvg%20onload%3Dalert(1)%3E" }
+      - { path: "/api/v1/comments", method: "POST", body: '{"note":"<math><mtext></mtext></math>"}' }
+    negative:
+      - { path: "/api/v1/search", query: "q=Q4+cloud+budget" }
+      - { path: "/api/v1/comments", method: "POST", body: '{"note":"Please review invoice #42 before Friday."}' }
+      - { path: "/api/v1/reports", query: "sort=id" }
+      - { path: "/api/v1/tickets" }
+      - { path: "/healthz" }
+      - { path: "/" }
+      - { path: "/api/v1/me" }
+      - { path: "/api/v1/download", query: "path=summary.csv" }
+      - { path: "/api/v1/auth/login", method: "POST", body: '{"username":"alice","password":"pw"}' }
+      - { path: "/static/app.js" }
+
+  CSRF_PROBE:
+    positive:
+      - { path: "/api/v1/account/email", method: "POST", headers: { host: "192.168.31.112:8088", origin: "https://external-site.example.org" }, body: "email=ops@external.example.org" }
+      - { path: "/api/v1/account/api-tokens/rotate", method: "POST", headers: { host: "192.168.31.112:8088", origin: "http://csrf-check.local" } }
+      - { path: "/api/v1/integrations/webhooks/update", method: "POST", headers: { host: "192.168.31.112:8088", referer: "https://thirdparty.example.com/form.html" }, body: "url=https://cb.example.com" }
+      - { path: "/api/v1/account/email", method: "POST", headers: { origin: "null" }, body: "email=test@example.org" }
+      - { path: "/api/v1/account/email", method: "POST", headers: { sec-fetch-site: "cross-site" }, body: "email=test@example.org" }
+      - { path: "/api/v1/me", method: "PATCH", headers: { host: "portal.local", origin: "https://untrusted.example.net" }, body: '{"display_name":"Bob"}' }
+      - { path: "/api/v1/account/api-tokens/rotate", method: "PUT", headers: { host: "portal.local", referer: "http://other.local/page" } }
+      - { path: "/api/v1/account/sessions", method: "DELETE", headers: { sec-fetch-site: "cross-site" } }
+      - { path: "/api/v1/integrations/webhooks/update", method: "POST", headers: { origin: "https://audit-origin.example.io" } }
+      - { path: "/api/v1/account/preferences", method: "POST", headers: { referer: "https://audit-origin.example.io/poc" } }
+    negative:
+      - { path: "/api/v1/account/email", method: "POST", headers: { host: "192.168.31.112:8088", origin: "http://192.168.31.112:8088" }, body: "email=alice@nexacloud.internal" }
+      - { path: "/api/v1/account/api-tokens/rotate", method: "POST", headers: { host: "portal.local", referer: "https://portal.local/settings" } }
+      - { path: "/api/v1/reports", method: "GET", headers: { host: "portal.local", origin: "https://other.example.org" } }
+      - { path: "/api/v1/tickets", method: "GET", headers: { referer: "https://search.example.com/" } }
+      - { path: "/api/v1/auth/login", method: "POST", body: '{"username":"alice","password":"pw"}' }
+      - { path: "/api/v1/reports", query: "sort=id" }
+      - { path: "/healthz" }
+      - { path: "/" }
+      - { path: "/api/v1/me" }
+      - { path: "/api/v1/account/email", method: "POST", headers: { sec-fetch-site: "same-origin" }, body: "email=a@b.local" }

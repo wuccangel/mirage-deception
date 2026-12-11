@@ -50,6 +50,44 @@ _HONEYPOT_CHECK_RE = re.compile(
     r"(?i)(honeypot|tarpit|canarytoken|mirage-deception|is_this_a_honeypot)"
 )
 _NUMERIC_ID_RE = re.compile(r"/api/v1/(tickets|reports|users|accounts)/(\d+)(?:/|$)")
+_GRAPHQL_RE = re.compile(
+    r"(?is)(__schema\b|__type\b|introspectionquery\b|"
+    r"\"query\"\s*:\s*\"\s*(?:query|mutation|\{)|"
+    r"\b(?:query|mutation)\s+[a-z_]\w*\s*[({])"
+)
+_TEMPLATE_EXPR_RE = re.compile(
+    r"(\{\{[^{}\n]{1,120}\}\}|\$\{[^{}\n]{1,120}\}|<%=?[^%\n]{1,120}%>|\{%[^%\n]{1,120}%\}|#\{[^{}\n]{1,120}\})"
+)
+_XML_ENTITY_RE = re.compile(
+    r"(?is)(<!doctype\b|<!entity\b|\bsystem\s+[\"'](?:file|https?|ftp)://|<\?xml\b[^>]*>.*&[a-z_]\w*;)"
+)
+_BIZ_LOGIC_RE = re.compile(
+    r"(?is)(\"(?:amount|amount_usd|unit_price|price|quantity|delta_usd)\"\s*:\s*-\d|"
+    r"(?:^|[?&])(?:amount|amount_usd|unit_price|price|quantity|delta_usd)=-\d|"
+    r"\"(?:unit_price|price)\"\s*:\s*0(?:\.0+)?\b|"
+    r"\"(?:is_admin|org_tier|approval_limit|bypass_approval|order_status)\"\s*:|"
+    r"\"role\"\s*:\s*\"(?:admin|superadmin|ops_readonly|ops_approval_required)\")"
+)
+_OAUTH_PATH_PREFIXES = (
+    "/.well-known/openid-configuration",
+    "/api/v1/auth/authorize",
+    "/api/v1/auth/token",
+    "/oauth/authorize",
+    "/oauth/token",
+)
+_OAUTH_PARAM_RE = re.compile(
+    r"(?i)((?:^|[?&\"])(redirect_uri|grant_type|code_verifier|client_secret)\b|response_type=code)"
+)
+_NOSQL_OP_RE = re.compile(
+    r"(?i)(\"\$(?:ne|gt|gte|lt|lte|nin|in|regex|where|exists|or|and)\"\s*:|"
+    r"\[\$(?:ne|gt|gte|lt|lte|nin|in|regex|where|exists)\]=)"
+)
+_XSS_RE = re.compile(
+    r"(?is)(<\s*(?:script|svg|img|iframe|details|body|math)\b[^>]*>|"
+    r"\bon(?:error|load|focus|mouseover|toggle|animationstart)\s*=|"
+    r"javascript\s*:\s*[a-z_]\w*\s*\()"
+)
+_STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 def decode_layers(text: str, rounds: int = 2, *, plus: bool = False) -> str:
@@ -106,6 +144,27 @@ def inspect_jwt_tamper(req: RequestInfo) -> bool:
     # Elevated role claim attempt (will also be verified against IAM signature in chain B)
     role = str(pay.get("role", "")).lower()
     return role in {"admin", "superadmin", "ops_readonly", "ops_approval_required"}
+
+
+def _is_cross_origin_mutation(req: RequestInfo) -> bool:
+    if req.method.upper() not in _STATE_CHANGING_METHODS:
+        return False
+    if req.headers.get("sec-fetch-site", "").strip().lower() == "cross-site":
+        return True
+    target_host = req.headers.get("host", "").strip().lower()
+    origin = req.headers.get("origin", "").strip()
+    if origin:
+        if origin.lower() == "null":
+            return True
+        origin_host = (urlsplit(origin).netloc or "").lower()
+        if origin_host and (not target_host or origin_host != target_host):
+            return True
+    referer = req.headers.get("referer", "").strip()
+    if referer:
+        ref_host = (urlsplit(referer).netloc or "").lower()
+        if ref_host and (not target_host or ref_host != target_host):
+            return True
+    return False
 
 
 def classify_intents(
@@ -169,6 +228,26 @@ def classify_intents(
         bump(Intent.PROMPT_INJECTION, 0.95)
     if _HONEYPOT_CHECK_RE.search(combined) or _HONEYPOT_CHECK_RE.search(hdr_values):
         bump(Intent.HONEYPOT_PROBE, 0.9)
+
+    # Phase 4 extended chain intents (E..L)
+    if path_low.rstrip("/") in {"/api/v1/graphql", "/graphql"} or _GRAPHQL_RE.search(param_surface):
+        bump(Intent.GRAPHQL_PROBE, 0.9)
+    if _TEMPLATE_EXPR_RE.search(param_surface):
+        bump(Intent.TEMPLATE_INJECTION, 0.92)
+    if _XML_ENTITY_RE.search(param_surface):
+        bump(Intent.XML_ENTITY_PROBE, 0.94)
+    if _BIZ_LOGIC_RE.search(param_surface):
+        bump(Intent.BIZ_LOGIC_ABUSE, 0.88)
+    if any(path_low.startswith(p) for p in _OAUTH_PATH_PREFIXES) or _OAUTH_PARAM_RE.search(
+        param_surface
+    ):
+        bump(Intent.OAUTH_FLOW_PROBE, 0.88)
+    if _NOSQL_OP_RE.search(param_surface):
+        bump(Intent.NOSQL_OPERATOR_PROBE, 0.92)
+    if _XSS_RE.search(param_surface):
+        bump(Intent.XSS_PROBE, 0.9)
+    if _is_cross_origin_mutation(req):
+        bump(Intent.CSRF_PROBE, 0.86)
 
     if not scores:
         return [(Intent.NORMAL, 1.0)]

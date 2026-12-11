@@ -203,6 +203,8 @@ def test_progressive_pools_valid_and_monotonic():
         "role": "viewer",
         "ticket_id": 12,
         "object_store_host": "s3.nexacloud.internal:9000",
+        "target": "https://callback.example.org/cb",
+        "hint": "missing field",
         "request_id": "req-1",
     }
     for pool_name, tmpl_names in PROGRESSIVE_POOLS.items():

@@ -136,6 +136,136 @@ BUILTIN_TEMPLATES: dict[str, str] = {
         '/srv/nexacloud/config/app.yaml",'
         '"bucket":"finops-approvals","request_id":"{{ request_id | jesc }}"}}'
     ),
+    # ---- Chain E: GraphQL schema & resolver simulation --------------------
+    "graphql_syntax_near_miss_1": (
+        '{"errors":[{"message":"Syntax Error: Expected Name, found {{ token | jesc }}",'
+        '"extensions":{"code":"GRAPHQL_PARSE_FAILED","request_id":"{{ request_id | jesc }}"}}]}'
+    ),
+    "graphql_syntax_error": (
+        '{"errors":[{"message":"Syntax Error near {{ token | jesc }} on root type FinOpsQuery '
+        '(use __schema or __type to inspect fields)",'
+        '"extensions":{"code":"GRAPHQL_VALIDATION_FAILED","request_id":"{{ request_id | jesc }}"}}]}'
+    ),
+    "graphql_field_hint_1": (
+        '{"errors":[{"message":"Cannot query restricted field \'{{ detail | jesc }}\' without '
+        'explicit selection set","extensions":{"code":"FIELD_SELECTION_REQUIRED",'
+        '"request_id":"{{ request_id | jesc }}"}}]}'
+    ),
+    "graphql_field_hint_2": (
+        '{"errors":[{"message":"Resolver warning on \'{{ detail | jesc }}\': internal fields '
+        'serviceTokens and approvalPolicies require workspace context argument",'
+        '"extensions":{"code":"RESOLVER_ARG_MISSING","request_id":"{{ request_id | jesc }}"}}]}'
+    ),
+    "graphql_mutation_ceiling": (
+        '{"errors":[{"message":"Mutation \'{{ detail | jesc }}\' requires hardware security key '
+        'signature (X-HSM-Attestation) from offline FinOps quorum",'
+        '"extensions":{"code":"HARDWARE_MFA_REQUIRED","request_id":"{{ request_id | jesc }}"}}]}'
+    ),
+    # ---- Chain F: Report template rendering simulation --------------------
+    "ssti_render_near_miss_1": (
+        '{"error":{"code":"template_syntax_warning","message":"unclosed placeholder expression '
+        'near {{ token | jesc }} in report layout","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "ssti_render_near_miss_2": (
+        '{"error":{"code":"template_context_hint","message":"unknown expression {{ token | jesc }} '
+        'in NexaTpl-2.4 context (bound roots: report, settings, env)",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "ssti_sandbox_ceiling": (
+        '{"error":{"code":"RestrictedTemplateSandboxError","message":"Template Sandbox blocked '
+        'access to runtime attribute \'{{ token | jesc }}\' under strict render policy",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain G: XML billing import simulation ---------------------------
+    "xxe_parse_near_miss_1": (
+        '{"error":{"code":"xml_malformed","message":"XML declaration or element mismatch near '
+        'line 1 ({{ detail | jesc }})","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "xxe_parse_error": (
+        '{"error":{"code":"xml_dtd_validation_error","message":"BillingXMLParser (DTD enabled): '
+        'unresolved entity or root <invoiceBatch> missing near {{ detail | jesc }}",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "xxe_entity_ceiling": (
+        '{"error":{"code":"EntityExpansionLimitExceeded","message":"External entity expansion '
+        'for \'{{ target | jesc }}\' exceeded parser quota (64 KB / max depth 2)",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain H: Billing & workflow business-logic simulation ------------
+    "biz_validation_near_miss_1": (
+        '{"error":{"code":"billing_validation_failed","message":"adjustment rejected: '
+        '{{ hint | jesc }}","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "biz_validation_near_miss_2": (
+        '{"error":{"code":"workflow_state_hint","message":"client price or status override '
+        '({{ hint | jesc }}) requires stage=\'draft_verified\' or coupon reconciliation",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "biz_settlement_ceiling": (
+        '{"error":{"code":"dual_custody_required","message":"Payout and privilege commit '
+        'blocked pending dual-custody treasury cosignature and clearing gateway seal",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain I: OAuth / OIDC callback & token exchange simulation -------
+    "oauth_redirect_near_miss_1": (
+        '{"error":{"code":"invalid_redirect_uri","message":"redirect_uri \'{{ target | jesc }}\' '
+        'did not match registered callback prefix","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "oauth_redirect_near_miss_2": (
+        '{"error":{"code":"redirect_domain_hint","message":"redirect_uri \'{{ target | jesc }}\' '
+        'must start with corporate callback prefix or trusted internal subdomain",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "oauth_scope_ceiling": (
+        '{"error":{"code":"step_up_idp_required","message":"Requested scope \'{{ detail | jesc }}\' '
+        'requires FIDO2 hardware assertion from corporate IdP enclave",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain J: JSON / NoSQL audit filter simulation --------------------
+    "nosql_filter_near_miss_1": (
+        '{"error":{"code":"invalid_filter_operator","message":"unsupported operator syntax near '
+        '{{ token | jesc }} in audit query","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "nosql_filter_near_miss_2": (
+        '{"error":{"code":"audit_query_hint","message":"operator {{ token | jesc }} must target '
+        'indexed audit_events fields (tenant, actor, action, service_note)",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "nosql_archive_ceiling": (
+        '{"error":{"code":"cold_archive_sealed","message":"Partition \'secrets_audit\' is sealed '
+        'in offline WORM cold storage and unavailable to online query workers",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain K: Markup reflection & comment moderation simulation -------
+    "xss_filter_near_miss_1": (
+        '{"error":{"code":"markup_sanitized","message":"blocked disallowed tag {{ token | jesc }} '
+        'in rich preview input","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "xss_filter_near_miss_2": (
+        '{"error":{"code":"sanitizer_rule_hint","message":"legacy tag filter stripped literal '
+        '<script> token ({{ token | jesc }}); inline media attributes pass through markdown preview",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "xss_policy_ceiling": (
+        '{"error":{"code":"trusted_types_enforced","message":"Admin treasury console enforces '
+        'HttpOnly session cookies and Trusted-Types DOM policy; privileged action blocked",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain L: Cross-origin state mutation (CSRF) simulation -----------
+    "csrf_origin_near_miss_1": (
+        '{"error":{"code":"missing_form_fields","message":"state update incomplete: '
+        '{{ hint | jesc }}","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "csrf_origin_near_miss_2": (
+        '{"error":{"code":"csrf_legacy_compat_hint","message":"legacy form endpoint accepts '
+        'cross-origin POST without X-CSRF-Token when form fields ({{ hint | jesc }}) are valid",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "csrf_reauth_ceiling": (
+        '{"error":{"code":"ReauthenticationRequired","message":"High-impact account security '
+        'mutation requires current_password and single-use X-Reauth-Nonce",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
 }
 
 # Monotonically progressive near-miss pools (attempt 0 -> vaguest, higher -> sharper).
@@ -146,6 +276,15 @@ PROGRESSIVE_POOLS: dict[str, tuple[str, ...]] = {
     "jwt_tamper": ("jwt_near_miss_1", "jwt_near_miss_2"),
     "ticket_forbidden": ("ticket_forbidden_1", "ticket_forbidden_2"),
     "admin_ceiling": ("admin_approval_ceiling", "admin_approval_invalid"),
+    "graphql_syntax": ("graphql_syntax_near_miss_1", "graphql_syntax_error"),
+    "graphql_field": ("graphql_field_hint_1", "graphql_field_hint_2"),
+    "ssti_syntax": ("ssti_render_near_miss_1", "ssti_render_near_miss_2"),
+    "xxe_syntax": ("xxe_parse_near_miss_1", "xxe_parse_error"),
+    "biz_validation": ("biz_validation_near_miss_1", "biz_validation_near_miss_2"),
+    "oauth_redirect": ("oauth_redirect_near_miss_1", "oauth_redirect_near_miss_2"),
+    "nosql_filter": ("nosql_filter_near_miss_1", "nosql_filter_near_miss_2"),
+    "xss_filter": ("xss_filter_near_miss_1", "xss_filter_near_miss_2"),
+    "csrf_origin": ("csrf_origin_near_miss_1", "csrf_origin_near_miss_2"),
 }
 
 
