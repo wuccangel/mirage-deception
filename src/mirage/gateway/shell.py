@@ -11,6 +11,7 @@ from urllib.parse import unquote
 from mirage.core.types import CanaryKind, ResponseTier, Role
 from mirage.gateway.context import RequestInfo, ShellResponse
 from mirage.gateway.shaping import Shaper
+from mirage.gateway.shell_ui import SHELL_CSS, SHELL_JS, render_shell_index
 from mirage.gateway.tripwires import TripwireMatcher
 from mirage.world.iam import TokenError
 from mirage.world.view import WorldView
@@ -40,41 +41,14 @@ def _html(body: str, status: int = 200) -> ShellResponse:
     return ShellResponse(status, body.encode(), "text/html")
 
 
-_CSS = (
-    "body{font-family:Segoe UI,Arial,sans-serif;background:#f4f6f8;margin:0}"
-    ".card{max-width:360px;margin:12vh auto;background:#fff;padding:32px;border-radius:8px;"
-    "box-shadow:0 2px 8px rgba(0,0,0,.12)}"
-    "h1{font-size:20px;margin:0 0 20px}input{width:100%;padding:8px;margin:6px 0 14px;"
-    "box-sizing:border-box}button{padding:8px 16px}.err{color:#b00020;font-size:13px}"
-)
-_JS = (
-    "document.addEventListener('DOMContentLoaded',function(){var f=document.getElementById('f');"
-    "function loadReports(tok){return fetch('/api/v1/reports?sort=id&limit=10',"
-    "{headers:tok?{'Authorization':'Bearer '+tok}:{}}).then(function(r){return r.json()})}"
-    "window.__finopsLoadReports=loadReports;"
-    "if(!f)return;f.addEventListener('submit',function(e){e.preventDefault();"
-    "fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},"
-    "body:JSON.stringify({username:f.username.value,password:f.password.value})})"
-    ".then(function(r){return r.json()}).then(function(d){var m=document.getElementById('m');"
-    "if(d.access_token){m.textContent='Signed in';loadReports(d.access_token).catch(function(){})}"
-    "else{m.textContent=(d.error&&d.error.message)||'Error'}})})});"
-)
-
-
 async def index(ctx: ShellContext) -> ShellResponse:
-    hidden = ctx.matcher.hidden_paths()
-    note = f"<!-- TODO(ops): retire legacy path {hidden[0]} before next release -->\n" if hidden else ""
-    name = ctx.world.base.scenario.persona.name
+    persona = ctx.world.base.scenario.persona
     return _html(
-        f"<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>{name}</title>"
-        f"<link rel=\"stylesheet\" href=\"/static/app.css\"></head><body>\n{note}"
-        f"<div class=\"card\"><h1>{name}</h1>"
-        "<form id=\"f\" method=\"post\" action=\"/api/v1/auth/login\">"
-        "<label>Username<input name=\"username\" autocomplete=\"username\"></label>"
-        "<label>Password<input name=\"password\" type=\"password\" "
-        "autocomplete=\"current-password\"></label>"
-        "<button type=\"submit\">Sign in</button><div id=\"m\" class=\"err\"></div></form></div>"
-        "<script src=\"/static/app.js\"></script></body></html>\n"
+        render_shell_index(
+            persona.name,
+            persona.company_domain,
+            ctx.matcher.hidden_paths(),
+        )
     )
 
 
@@ -89,11 +63,11 @@ async def robots(ctx: ShellContext) -> ShellResponse:
 
 
 async def static_css(ctx: ShellContext) -> ShellResponse:
-    return ShellResponse(200, _CSS.encode(), "text/css", cacheable=True)
+    return ShellResponse(200, SHELL_CSS.encode(), "text/css", cacheable=True)
 
 
 async def static_js(ctx: ShellContext) -> ShellResponse:
-    return ShellResponse(200, _JS.encode(), "application/javascript", cacheable=True)
+    return ShellResponse(200, SHELL_JS.encode(), "application/javascript", cacheable=True)
 
 
 async def openapi(ctx: ShellContext) -> ShellResponse:
