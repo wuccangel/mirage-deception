@@ -178,7 +178,7 @@
 
 ### P4-B 新增 8 条仿真漏洞链（每条 = 内存状态机 + 单测，独立提交）
 
-- [ ] **P4-B1 链 E：GraphQL 内省与嵌套越权仿真** `tarpit/chains/graphql.py`（端点 `POST /api/v1/graphql`）
+- [x] **P4-B1 链 E：GraphQL 内省与嵌套越权仿真** `tarpit/chains/graphql.py`（端点 `POST /api/v1/graphql`）
   - `E1`：查询语法报错暴露 GraphQL 入口与根类型名；
   - `E2`：支持 `__schema` / `__type` 内省查询，暴露隐藏字段（`serviceTokens`、`internalAuditLogs`、`approvalPolicies`）；
   - `E3`：嵌套关联查询签发 `graphql_token` 金丝雀并产出指向链 B/C 的线索；
