@@ -14,6 +14,13 @@ CANARY_SPECS: dict[str, CanaryKind] = {
     "cloud_access_key": CanaryKind.CLOUD_CRED,
     "cloud_secret_key": CanaryKind.CLOUD_CRED,
     "honey_flag": CanaryKind.HONEY_FLAG,
+    "graphql_token": CanaryKind.API_KEY,
+    "env_secret": CanaryKind.API_KEY,
+    "billing_receipt_token": CanaryKind.HONEY_FLAG,
+    "oauth_access_token": CanaryKind.JWT,
+    "audit_service_token": CanaryKind.API_KEY,
+    "xss_session_canary": CanaryKind.API_KEY,
+    "csrf_rotated_token": CanaryKind.API_KEY,
 }
 
 _WORDS = ("Amber", "Birch", "Cedar", "Delta", "Ember", "Flint", "Grove", "Harbor", "Iris",
@@ -38,4 +45,18 @@ def generate_canary(session_rng: DeterministicRNG, name: str) -> str:
         return r.randbytes(30).hex()
     if name == "honey_flag":
         return f"NX{{{r.randbytes(8).hex()}}}"
+    if name == "graphql_token":
+        return f"nxgql_{r.randbytes(14).hex()}"
+    if name == "env_secret":
+        return f"nxenv_{r.randbytes(16).hex()}"
+    if name == "billing_receipt_token":
+        return f"nxpay_rcpt_{r.randbytes(12).hex()}"
+    if name == "oauth_access_token":
+        return f"nxoa_{r.randbytes(18).hex()}"
+    if name == "audit_service_token":
+        return f"nxaud_{r.randbytes(14).hex()}"
+    if name == "xss_session_canary":
+        return f"nxsess_{r.randbytes(14).hex()}"
+    if name == "csrf_rotated_token":
+        return f"nxcsrf_{r.randbytes(14).hex()}"
     raise KeyError(f"unknown canary '{name}'")

@@ -80,6 +80,35 @@ def test_scenario_validates_chain_min_attempts(scenario):
         Scenario.model_validate(bad_count)
 
 
+def test_scenario_supports_extended_chains_e_through_l(scenario):
+    # Legacy 4-chain scenario omits E..L so enabled_ids stays at the 4 baseline chains
+    assert scenario.chains.enabled_ids() == ("sqli", "jwt_idor", "ssrf", "lfi")
+
+    raw = scenario.model_dump(mode="json")
+    raw["chains"]["graphql"] = {"enabled": True, "min_attempts": {"E1": 2, "E2": 2}}
+    raw["chains"]["ssti"] = {"min_attempts": {"F1": 1}}
+    raw["chains"]["biz_logic"] = {"enabled": True, "min_attempts": {"H2": 3}}
+    raw["chains"]["xss"] = {"enabled": True, "min_attempts": {"K1": 2}}
+    raw["chains"]["csrf"] = {"enabled": True, "min_attempts": {"L2": 2}}
+    sc2 = Scenario.model_validate(raw)
+    assert sc2.chains.enabled_ids() == (
+        "sqli",
+        "jwt_idor",
+        "ssrf",
+        "lfi",
+        "graphql",
+        "ssti",
+        "biz_logic",
+        "xss",
+        "csrf",
+    )
+
+    bad_ext = scenario.model_dump(mode="json")
+    bad_ext["chains"]["graphql"] = {"enabled": True, "min_attempts": {"Z9": 2}}
+    with pytest.raises(ValidationError, match="unknown stage 'Z9'"):
+        Scenario.model_validate(bad_ext)
+
+
 def test_settings_refuse_default_token_on_public_admin():
     with pytest.raises(ValidationError):
         Settings(admin_host="0.0.0.0", _env_file=None)

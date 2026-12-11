@@ -187,3 +187,36 @@ def test_fsm_transitions_and_dormancy():
     assert f.fire(Trigger.LOW_PRIV_ACCESS) is S.STAGE3_ESCALATION_LOOP
     assert f.fire(Trigger.CANARY_REUSE) is S.CANARY_REUSED
     assert EngagementFSM().fire(Trigger.IDLE) is S.SURFACE_RECON  # not eligible
+
+
+async def test_phase4_canaries_are_deterministic_and_inert(rt, clock):
+    from mirage.core.rng import DeterministicRNG
+    from mirage.world.canaries import CANARY_SPECS, generate_canary
+
+    new_names = (
+        "graphql_token",
+        "env_secret",
+        "billing_receipt_token",
+        "oauth_access_token",
+        "audit_service_token",
+        "xss_session_canary",
+        "csrf_rotated_token",
+    )
+    rng_a1 = DeterministicRNG(101)
+    rng_a2 = DeterministicRNG(101)
+    rng_b = DeterministicRNG(202)
+    for name in new_names:
+        assert name in CANARY_SPECS
+        val1 = generate_canary(rng_a1, name)
+        val2 = generate_canary(rng_a2, name)
+        val_other = generate_canary(rng_b, name)
+        assert val1 == val2
+        assert val1 != val_other
+        assert val1.startswith("nx")
+
+    rec = _session("s_p4_can", rt.worlds.seed_for_session("s_p4_can"), clock)
+    await _persist(rt, rec)
+    view = await rt.worlds.view_for(rec)
+    tok = await view.issue_canary("graphql_token", "/api/v1/graphql")
+    assert tok.startswith("nxgql_")
+    assert tok in rt.worlds.known_canaries

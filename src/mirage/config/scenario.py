@@ -88,11 +88,34 @@ class GatewayCfg(_Strict):
     session_idle_dormant_seconds: float = 900.0
 
 
+ALL_CHAIN_IDS: tuple[str, ...] = (
+    "sqli",
+    "jwt_idor",
+    "ssrf",
+    "lfi",
+    "graphql",
+    "ssti",
+    "xxe",
+    "biz_logic",
+    "oauth",
+    "nosql",
+    "xss",
+    "csrf",
+)
+
 VALID_CHAIN_STAGES: dict[str, frozenset[str]] = {
     "sqli": frozenset({"A1", "A2", "A3", "A4"}),
     "jwt_idor": frozenset({"B1", "B2", "B3", "B4"}),
     "ssrf": frozenset({"C1", "C2", "C3", "C4"}),
     "lfi": frozenset({"D1", "D2", "D3", "D4"}),
+    "graphql": frozenset({"E1", "E2", "E3", "E4"}),
+    "ssti": frozenset({"F1", "F2", "F3", "F4"}),
+    "xxe": frozenset({"G1", "G2", "G3", "G4"}),
+    "biz_logic": frozenset({"H1", "H2", "H3", "H4"}),
+    "oauth": frozenset({"I1", "I2", "I3", "I4"}),
+    "nosql": frozenset({"J1", "J2", "J3", "J4"}),
+    "xss": frozenset({"K1", "K2", "K3", "K4"}),
+    "csrf": frozenset({"L1", "L2", "L3", "L4"}),
 }
 
 
@@ -103,11 +126,27 @@ class ChainToggle(_Strict):
     min_attempts: dict[str, int] = Field(default_factory=dict)
 
 
+def _disabled_chain() -> ChainToggle:
+    return ChainToggle(enabled=False)
+
+
 class ChainsCfg(_Strict):
     sqli: ChainToggle = Field(default_factory=ChainToggle)
     jwt_idor: ChainToggle = Field(default_factory=ChainToggle)
     ssrf: ChainToggle = Field(default_factory=ChainToggle)
     lfi: ChainToggle = Field(default_factory=ChainToggle)
+    graphql: ChainToggle = Field(default_factory=_disabled_chain)
+    ssti: ChainToggle = Field(default_factory=_disabled_chain)
+    xxe: ChainToggle = Field(default_factory=_disabled_chain)
+    biz_logic: ChainToggle = Field(default_factory=_disabled_chain)
+    oauth: ChainToggle = Field(default_factory=_disabled_chain)
+    nosql: ChainToggle = Field(default_factory=_disabled_chain)
+    xss: ChainToggle = Field(default_factory=_disabled_chain)
+    csrf: ChainToggle = Field(default_factory=_disabled_chain)
+
+    def enabled_ids(self) -> tuple[str, ...]:
+        """Return ordered tuple of chain identifiers enabled in this scenario."""
+        return tuple(cid for cid in ALL_CHAIN_IDS if getattr(self, cid).enabled)
 
 
 class FrictionCfg(_Strict):

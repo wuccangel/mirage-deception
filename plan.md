@@ -166,7 +166,7 @@
 
 ### P4-A 基础扩展与动态评估底座
 
-- [ ] **P4-A1 剧本 Schema 与金丝雀扩展**：
+- [x] **P4-A1 剧本 Schema 与金丝雀扩展**：
   - `config/scenario.py`：`ChainsCfg` 与 `VALID_CHAIN_STAGES` 增加 `graphql`（`E1..E4`）、`ssti`（`F1..F4`）、`xxe`（`G1..G4`）、`biz_logic`（`H1..H4`）、`oauth`（`I1..I4`）、`nosql`（`J1..J4`）、`xss`（`K1..K4`）、`csrf`（`L1..L4`），支持按剧本启用/关闭与 `min_attempts` 校验。
   - `world/canaries.py`：新增 `graphql_token`、`env_secret`、`billing_receipt_token`、`oauth_access_token`、`audit_service_token`、`xss_session_canary`、`csrf_rotated_token` 等会话级惰性金丝雀格式。
 - [ ] **P4-A2 意图分类器与渐进模板池扩展**：
