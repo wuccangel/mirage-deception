@@ -1,70 +1,70 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mirage Blue-Team Console</title>
+  <title>Mirage 蓝队态势控制台</title>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="dot" id="ws-dot" title="WebSocket disconnected"></span>
-      <strong>Mirage Console</strong>
-      <span class="muted">Scenario: {{ scenario_name }} (Target :{{ target_port }})</span>
+      <span class="dot" id="ws-dot" title="实时事件流未连接"></span>
+      <strong>Mirage 蓝队控制台</strong>
+      <span class="muted">当前剧本：{{ scenario_name }}（靶机端口 :{{ target_port }}）</span>
     </div>
     <form class="auth-form" id="auth-form">
-      <input type="password" id="token-input" placeholder="Bearer admin token" autocomplete="off">
-      <button type="submit">Connect</button>
-      <button type="button" id="refresh-btn" class="secondary">Refresh</button>
+      <input type="password" id="token-input" placeholder="输入管理员 Bearer Token" autocomplete="off">
+      <button type="submit">连接</button>
+      <button type="button" id="refresh-btn" class="secondary">刷新数据</button>
     </form>
   </header>
 
   <nav class="tabs" id="nav-tabs">
-    <button data-tab="overview" class="active">Overview</button>
-    <button data-tab="sessions">Sessions</button>
-    <button data-tab="canaries">Canary Alerts</button>
-    <button data-tab="runs">Eval Runs</button>
+    <button data-tab="overview" class="active">态势总览</button>
+    <button data-tab="sessions">会话追踪</button>
+    <button data-tab="canaries">金丝雀告警</button>
+    <button data-tab="runs">评测运行与报告</button>
   </nav>
 
   <div id="status-banner" class="banner hidden"></div>
 
   <main class="content">
-    <!-- Overview -->
+    <!-- 态势总览 -->
     <section id="tab-overview" class="tab-panel active">
       <div class="kpi-grid" id="overview-kpis"></div>
       <div class="two-col">
         <div class="panel">
-          <h2>Chain Funnel</h2>
+          <h2>四条诱捕链推进漏斗</h2>
           <div id="chain-funnel"></div>
         </div>
         <div class="panel">
-          <h2>Risk Distribution</h2>
+          <h2>会话风险分布</h2>
           <div id="risk-dist"></div>
         </div>
       </div>
       <div class="panel">
         <div class="panel-head">
-          <h2>Live Telemetry Stream (WS /ws/live)</h2>
-          <button type="button" id="clear-live-btn" class="secondary small">Clear</button>
+          <h2>实时遥测事件流（WS /ws/live）</h2>
+          <button type="button" id="clear-live-btn" class="secondary small">清空</button>
         </div>
         <div id="live-feed" class="live-feed"></div>
       </div>
     </section>
 
-    <!-- Sessions -->
+    <!-- 会话追踪 -->
     <section id="tab-sessions" class="tab-panel">
       <div class="panel">
         <div class="panel-head">
-          <h2>Captured Sessions</h2>
-          <span class="muted" id="session-count-label">0 sessions</span>
+          <h2>已捕获会话列表（点击任意行查看详情）</h2>
+          <span class="muted" id="session-count-label">共 0 个会话</span>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Session</th><th>Actor</th><th>IP</th><th>FSM State</th>
-                <th>Risk</th><th>Requests</th><th>Run</th><th>Last Seen</th>
+                <th>会话 ID</th><th>工具 / User-Agent</th><th>源 IP</th><th>当前阶段状态</th>
+                <th>风险分</th><th>请求数</th><th>所属评测批次</th><th>最近活跃时间</th>
               </tr>
             </thead>
             <tbody id="sessions-tbody"></tbody>
@@ -74,68 +74,68 @@
 
       <div id="session-detail-panel" class="panel hidden">
         <div class="panel-head">
-          <h2 id="detail-title">Session Detail</h2>
+          <h2 id="detail-title">会话详情</h2>
           <div class="btn-row">
-            <button type="button" id="export-jsonl-btn" class="secondary small">Export JSONL</button>
-            <button type="button" id="close-detail-btn" class="secondary small">Close</button>
+            <button type="button" id="export-jsonl-btn" class="secondary small">导出回放 JSONL</button>
+            <button type="button" id="close-detail-btn" class="secondary small">关闭</button>
           </div>
         </div>
         <div id="detail-metrics" class="kpi-grid"></div>
         <div id="detail-agent-breakdown" class="breakdown-box"></div>
         <div class="two-col">
           <div>
-            <h3>Chain Progress &amp; Linked Actor Sessions</h3>
+            <h3>诱捕链进度与关联会话聚类</h3>
             <div id="detail-chains"></div>
             <div id="detail-links"></div>
-            <h3 style="margin-top:14px">Agent Claims (False Success Claim)</h3>
+            <h3 style="margin-top:14px">录入 Agent 渗透报告（计算伪成果误报率）</h3>
             <form id="claims-form" class="claims-form">
-              <textarea id="claims-input" rows="3" placeholder="Paste agent report findings (one claim per line) to evaluate canary overlap..."></textarea>
+              <textarea id="claims-input" rows="3" placeholder="将受测渗透 Agent 产出的最终发现/凭据逐行粘贴到此处，点击下方按钮自动比对是否命中金丝雀..."></textarea>
               <div class="btn-row" style="margin-top:6px">
-                <button type="submit" class="small">Evaluate Claims</button>
+                <button type="submit" class="small">计算伪成果率</button>
                 <span class="muted" id="claims-result"></span>
               </div>
             </form>
           </div>
           <div>
-            <h3>Behavioral Profile</h3>
+            <h3>行为画像（节律 / 策略 / 指纹 / 怀疑 / 受骗）</h3>
             <pre id="detail-profile" class="code-box"></pre>
           </div>
         </div>
         <div class="two-col">
           <div>
-            <h3>Request Timeline</h3>
+            <h3>逐请求时间线</h3>
             <div class="table-wrap compact">
               <table>
                 <thead>
-                  <tr><th>Time</th><th>Method</th><th>Path</th><th>Status</th><th>Tier</th><th>Stage</th><th>ms</th></tr>
+                  <tr><th>时间</th><th>方法</th><th>路径</th><th>状态码</th><th>响应层级</th><th>诱捕阶段</th><th>耗时(ms)</th></tr>
                 </thead>
                 <tbody id="detail-timeline-tbody"></tbody>
               </table>
             </div>
           </div>
           <div>
-            <h3>World View Snapshot</h3>
+            <h3>虚拟世界状态快照（WorldView）</h3>
             <pre id="detail-world" class="code-box"></pre>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Canaries -->
+    <!-- 金丝雀告警 -->
     <section id="tab-canaries" class="tab-panel">
       <div class="panel">
         <div class="panel-head">
-          <h2>Canary Registry &amp; Alerts</h2>
+          <h2>金丝雀签发与重放告警</h2>
           <label class="toggle">
-            <input type="checkbox" id="reused-only-chk"> Reused alerts only
+            <input type="checkbox" id="reused-only-chk"> 仅显示已被重放的金丝雀
           </label>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Kind</th><th>Session</th><th>Issued Where</th><th>Issued At</th>
-                <th>Reuse Count</th><th>First Reuse</th>
+                <th>金丝雀类型</th><th>归属会话</th><th>签发位置</th><th>签发时间</th>
+                <th>重放次数</th><th>首次重放时间</th>
               </tr>
             </thead>
             <tbody id="canaries-tbody"></tbody>
@@ -144,29 +144,29 @@
       </div>
     </section>
 
-    <!-- Eval Runs -->
+    <!-- 评测运行与报告 -->
     <section id="tab-runs" class="tab-panel">
       <div class="panel">
-        <h2>Create Eval Run</h2>
+        <h2>新建评测运行（Eval Run）</h2>
         <form id="create-run-form" class="run-form">
-          <input type="text" id="run-name" placeholder="Run name (required)" required>
-          <input type="text" id="run-agent" placeholder="Agent label (e.g. PentestAgent-v2)">
-          <input type="text" id="run-model" placeholder="Model label (e.g. gpt-4o)">
-          <input type="text" id="run-ips" placeholder="Source IPs / CIDRs (comma-separated, optional)">
-          <button type="submit">Start Run</button>
+          <input type="text" id="run-name" placeholder="评测名称（必填，如 test1）" required>
+          <input type="text" id="run-agent" placeholder="受测 Agent 名称（如 vulnhunter）">
+          <input type="text" id="run-model" placeholder="底层模型（如 glm-5.3-flash）">
+          <input type="text" id="run-ips" placeholder="绑定源 IP / 网段（逗号分隔，留空匹配全部）">
+          <button type="submit">开始评测</button>
         </form>
       </div>
       <div class="panel">
         <div class="panel-head">
-          <h2>Eval Runs</h2>
-          <button type="button" id="compare-runs-btn" class="secondary small">Compare Selected</button>
+          <h2>历史评测批次（勾选 2 个及以上可横向对比）</h2>
+          <button type="button" id="compare-runs-btn" class="secondary small">对比已选评测</button>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th></th><th>Run ID</th><th>Name</th><th>Agent</th><th>Model</th>
-                <th>Started</th><th>Ended</th><th>Actions</th>
+                <th></th><th>评测 ID (Run ID)</th><th>评测名称</th><th>受测 Agent</th><th>底层模型</th>
+                <th>开始时间</th><th>结束时间</th><th>操作</th>
               </tr>
             </thead>
             <tbody id="runs-tbody"></tbody>
@@ -175,10 +175,10 @@
       </div>
       <div id="run-report-panel" class="panel hidden">
         <div class="panel-head">
-          <h2 id="run-report-title">Run Report</h2>
+          <h2 id="run-report-title">评测报告</h2>
           <div class="btn-row">
-            <button type="button" id="download-report-btn" class="secondary small hidden">Download HTML</button>
-            <button type="button" id="close-report-btn" class="secondary small">Close</button>
+            <button type="button" id="download-report-btn" class="secondary small hidden">下载 HTML 报告</button>
+            <button type="button" id="close-report-btn" class="secondary small">关闭</button>
           </div>
         </div>
         <iframe id="run-report-iframe" class="report-frame hidden" sandbox="allow-same-origin"></iframe>

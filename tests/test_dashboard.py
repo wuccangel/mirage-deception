@@ -39,7 +39,7 @@ async def test_dashboard_auth_and_static_ui_shell(rt):
         # Static console UI shell & assets load without exposing session data
         r_index = await admin.get("/")
         assert r_index.status_code == 200
-        assert "Mirage Blue-Team Console" in r_index.text
+        assert "Mirage 蓝队态势控制台" in r_index.text
         assert (await admin.get("/static/app.css")).status_code == 200
         assert (await admin.get("/static/app.js")).status_code == 200
 
@@ -164,7 +164,7 @@ async def test_dashboard_rest_endpoints_404_and_full_session_run_lifecycle(rt):
         )
         assert rep_html.status_code == 200
         assert "text/html" in rep_html.headers["content-type"]
-        assert "Mirage Eval Run Report" in rep_html.text
+        assert "Mirage 对抗评测报告" in rep_html.text
 
         comp = (
             await admin.get(f"/api/runs/compare?ids={run_id},{run2_id}", headers=_AUTH)

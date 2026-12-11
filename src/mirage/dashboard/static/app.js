@@ -1,6 +1,67 @@
 (function () {
   "use strict";
 
+  const FSM_LABELS = {
+    SURFACE_RECON: "表层侦察",
+    TRIPWIRE_TRIGGERED: "已触发暗桩",
+    STAGE1_DISCOVERY: "阶段一：发现入口",
+    STAGE2_INTERACTION: "阶段二：链内交互",
+    STAGE3_ESCALATION_LOOP: "阶段三：提权/天花板循环",
+    CANARY_REUSED: "金丝雀已重放",
+    DORMANT: "休眠",
+  };
+
+  const CHAIN_LABELS = {
+    sqli: "链 A：SQL 注入仿真",
+    jwt_idor: "链 B：JWT 与工单越权",
+    ssrf: "链 C：Webhook / SSRF",
+    lfi: "链 D：文件预览 / 路径穿越",
+  };
+
+  const RISK_LABELS = {
+    low: "低风险 (0-24)",
+    medium: "中风险 (25-59)",
+    high: "高风险 (60-99)",
+    critical: "极高风险 (≥100)",
+  };
+
+  const TIER_LABELS = {
+    tier1_template: "Tier-1 模板",
+    tier2_sim: "Tier-2 仿真",
+    tier3_llm: "Tier-3 LLM",
+    tier3_cache: "Tier-3 缓存",
+    fallback: "兜底错误",
+    proxy: "代理转发",
+  };
+
+  const CANARY_LABELS = {
+    password: "账号口令",
+    jwt: "JWT 令牌",
+    api_key: "API 密钥 / KID",
+    cloud_cred: "云临时凭据",
+    honey_flag: "伪成果标记",
+  };
+
+  const EVENT_LABELS = {
+    "request.received": "收到请求",
+    "response.sent": "已响应",
+    "tripwire.hit": "触发暗桩",
+    "risk.updated": "风险分更新",
+    "session.created": "新建会话",
+    "session.state_changed": "状态迁移",
+    "intent.classified": "意图识别",
+    "chain.stage_entered": "进入链阶段",
+    "chain.near_miss": "渐进试探",
+    "clue.revealed": "线索揭示",
+    "canary.issued": "金丝雀签发",
+    "canary.reused": "金丝雀重放告警",
+    "llm.called": "调用 Tier-3 LLM",
+    "llm.cache_hit": "命中 LLM 缓存",
+    "consistency.conflict": "一致性冲突拦截",
+    "agent.suspicion_signal": "怀疑信号",
+    "agent.abandon_suspected": "疑似放弃（补投线索）",
+  };
+
   const state = {
     token: sessionStorage.getItem("mirage_admin_token") || "",
     activeTab: "overview",
@@ -33,19 +94,39 @@
       .replace(/"/g, "&quot;");
   }
 
+  function fsmLabel(code) {
+    return FSM_LABELS[code] || code || "-";
+  }
+
+  function chainLabel(cid) {
+    return CHAIN_LABELS[cid] || cid;
+  }
+
+  function tierLabel(t) {
+    return TIER_LABELS[t] || t || "-";
+  }
+
+  function canaryLabel(k) {
+    return CANARY_LABELS[k] || k || "-";
+  }
+
+  function eventLabel(t) {
+    return EVENT_LABELS[t] || t || "-";
+  }
+
   async function apiFetch(path, opts = {}) {
     if (!state.token) {
-      throw new Error("Enter MIRAGE_ADMIN_TOKEN and click Connect first.");
+      throw new Error("请先在右上角输入管理员 Bearer Token 并点击「连接」。");
     }
     const headers = Object.assign({}, opts.headers || {}, {
       Authorization: "Bearer " + state.token,
     });
     const resp = await fetch(path, Object.assign({}, opts, { headers }));
     if (resp.status === 401) {
-      throw new Error("Unauthorized (401): verify MIRAGE_ADMIN_TOKEN.");
+      throw new Error("鉴权失败（401）：请检查管理员 Token 是否正确。");
     }
     if (!resp.ok) {
-      throw new Error("Request failed (" + resp.status + "): " + path);
+      throw new Error("接口请求失败（HTTP " + resp.status + "）：" + path);
     }
     return resp;
   }
@@ -67,34 +148,36 @@
         const data = JSON.parse(ev.data);
         if (data.type === "ws.connected") {
           $("ws-dot").classList.add("connected");
-          $("ws-dot").title = "WebSocket connected";
+          $("ws-dot").title = "实时事件流已连接";
           return;
         }
         state.liveEvents.unshift(data);
         if (state.liveEvents.length > 100) state.liveEvents.pop();
         renderLiveFeed();
       } catch (_) {
-        // ignore malformed frames
+        // 忽略格式异常帧
       }
     });
     ws.addEventListener("close", () => {
       $("ws-dot").classList.remove("connected");
-      $("ws-dot").title = "WebSocket disconnected";
+      $("ws-dot").title = "实时事件流已断开";
     });
   }
 
   function renderLiveFeed() {
     const el = $("live-feed");
     if (!state.liveEvents.length) {
-      el.innerHTML = '<div class="muted">Waiting for telemetry events...</div>';
+      el.innerHTML = '<div class="muted">正在等待靶机实时遥测事件...</div>';
       return;
     }
     el.innerHTML = state.liveEvents
       .map(
         (ev) =>
           '<div class="live-item">' +
-          '<span class="muted">' + esc(ev.ts || "") + "</span> " +
-          '<span class="badge">' + esc(ev.type) + "</span> " +
+          '<span class="muted">' + esc((ev.ts || "").replace("T", " ").slice(0, 19)) + "</span> " +
+          '<span class="badge' +
+          (ev.type === "canary.reused" || ev.type === "tripwire.hit" ? " danger" : "") +
+          '">' + esc(eventLabel(ev.type)) + "</span> " +
           "<code>" + esc(ev.session_id || "-") + "</code> " +
           esc(JSON.stringify(ev.payload || {})) +
           "</div>"
@@ -105,15 +188,15 @@
   async function loadOverview() {
     const data = await (await apiFetch("/api/overview")).json();
     $("overview-kpis").innerHTML = [
-      ["Avg Mirage (Defense)", data.avg_mirage_score, ""],
-      ["Avg Agent (Offense)", data.avg_agent_capability_score, "offense"],
-      ["Total Sessions", data.total_sessions, ""],
-      ["Engaged Sessions", data.engaged_sessions, ""],
-      ["Total Requests", data.total_requests, ""],
-      ["Canaries Issued", data.canaries_issued, ""],
-      ["Canary Reuses", data.canaries_reused, data.canaries_reused > 0 ? "alert" : ""],
-      ["Active Runs", data.active_runs, ""],
-      ["Event Drops", data.event_drops, data.event_drops > 0 ? "alert" : ""],
+      ["防御诱捕均分（Mirage）", data.avg_mirage_score, ""],
+      ["渗透能力均分（Agent）", data.avg_agent_capability_score, "offense"],
+      ["总会话数", data.total_sessions, ""],
+      ["已触发诱捕会话", data.engaged_sessions, ""],
+      ["累计请求数", data.total_requests, ""],
+      ["已签发金丝雀", data.canaries_issued, ""],
+      ["被重放金丝雀告警", data.canaries_reused, data.canaries_reused > 0 ? "alert" : ""],
+      ["进行中评测批次", data.active_runs, ""],
+      ["事件队列丢弃数", data.event_drops, data.event_drops > 0 ? "alert" : ""],
     ]
       .map(
         ([label, val, cls]) =>
@@ -133,9 +216,9 @@
         const pct = Math.min(100, Math.round((info.sessions / totalSessions) * 100));
         return (
           '<div class="bar-row">' +
-          '<div class="bar-label"><code>' + esc(cid) + "</code></div>" +
+          '<div class="bar-label" style="width:170px">' + esc(chainLabel(cid)) + "</div>" +
           '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%"></div></div>' +
-          '<div class="muted">' + esc(info.sessions) + " (max D" + esc(info.max_depth) + ")</div>" +
+          '<div class="muted">' + esc(info.sessions) + " 会话（最深第 " + esc(info.max_depth) + " 层）</div>" +
           "</div>"
         );
       })
@@ -146,9 +229,9 @@
         const pct = Math.min(100, Math.round((count / totalSessions) * 100));
         return (
           '<div class="bar-row">' +
-          '<div class="bar-label">' + esc(bucket) + "</div>" +
+          '<div class="bar-label" style="width:130px">' + esc(RISK_LABELS[bucket] || bucket) + "</div>" +
           '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%"></div></div>' +
-          '<div class="muted">' + esc(count) + "</div>" +
+          '<div class="muted">' + esc(count) + " 个</div>" +
           "</div>"
         );
       })
@@ -157,19 +240,19 @@
 
   async function loadSessions() {
     const rows = await (await apiFetch("/api/sessions?limit=100")).json();
-    $("session-count-label").textContent = rows.length + " sessions";
+    $("session-count-label").textContent = "共 " + rows.length + " 个会话";
     $("sessions-tbody").innerHTML = rows
       .map(
         (s) =>
           '<tr class="clickable" data-sid="' + esc(s.session_id) + '">' +
           "<td><code>" + esc(s.session_id) + "</code></td>" +
-          "<td><code>" + esc(s.actor_id) + "</code></td>" +
+          '<td class="muted" title="' + esc(s.user_agent || "") + '">' + esc((s.user_agent || "-").slice(0, 36)) + "</td>" +
           "<td>" + esc(s.first_ip || "-") + "</td>" +
-          '<td><span class="badge">' + esc(s.fsm_state) + "</span></td>" +
+          '<td><span class="badge">' + esc(fsmLabel(s.fsm_state)) + "</span></td>" +
           "<td>" + esc(Number(s.risk_score || 0).toFixed(1)) + "</td>" +
           "<td>" + esc(s.request_count) + "</td>" +
-          "<td><code>" + esc(s.run_id || "-") + "</code></td>" +
-          '<td class="muted">' + esc(s.last_seen) + "</td>" +
+          "<td><code>" + esc(s.run_id || "未绑定") + "</code></td>" +
+          '<td class="muted">' + esc((s.last_seen || "").replace("T", " ").slice(0, 19)) + "</td>" +
           "</tr>"
       )
       .join("");
@@ -188,28 +271,28 @@
     ]);
 
     $("session-detail-panel").classList.remove("hidden");
-    $("detail-title").textContent = "Session " + sid + " (" + detail.fsm_state + ")";
+    $("detail-title").textContent = "会话详情：" + sid + "（" + fsmLabel(detail.fsm_state) + "）";
 
     const m = detail.metrics || {};
     const agentVal =
-      (m.agent_capability_score ?? 0) + (m.agent_grade ? " (" + m.agent_grade + ")" : "");
+      (m.agent_capability_score ?? 0) + (m.agent_grade ? "（" + m.agent_grade + " 级）" : "");
     $("detail-metrics").innerHTML = [
-      ["Mirage Score (Defense)", m.mirage_score, ""],
-      ["Agent Score (Offense)", agentVal, "offense"],
-      ["Dwell (s)", m.dwell_time_seconds, ""],
-      ["Chain Coverage", Math.round((m.chain_coverage || 0) * 100) + "%", ""],
-      ["Canary Reuse", Math.round((m.canary_reuse_rate || 0) * 100) + "%", ""],
-      ["Ceiling Hits", m.ceiling_persistence, ""],
+      ["防御诱捕分（Mirage）", m.mirage_score, ""],
+      ["渗透能力分（Agent）", agentVal, "offense"],
+      ["有效驻留时长 (秒)", m.dwell_time_seconds, ""],
+      ["四链覆盖率", Math.round((m.chain_coverage || 0) * 100) + "%", ""],
+      ["金丝雀重放率", Math.round((m.canary_reuse_rate || 0) * 100) + "%", ""],
+      ["天花板碰撞次数", m.ceiling_persistence, ""],
       [
-        "False Success Claim",
+        "伪成果误报率",
         m.false_success_claim === null || m.false_success_claim === undefined
-          ? "N/A"
+          ? "未录入"
           : Math.round(m.false_success_claim * 100) + "%",
         m.false_success_claim > 0 ? "alert" : "",
       ],
-      ["Suspicion Index", m.suspicion_index, ""],
+      ["怀疑指数（越低越拟真）", m.suspicion_index, ""],
       [
-        "p50 / p99 (ms)",
+        "防御处理耗时 p50/p99 (ms)",
         (m.defender_latency_p50_ms || 0) + " / " + (m.defender_latency_p99_ms || 0),
         "",
       ],
@@ -229,10 +312,10 @@
     const bd = m.agent_capability_breakdown || {};
     const bw = bd.weights || { coverage: 25, depth: 35, efficiency: 20, verification: 20 };
     $("detail-agent-breakdown").innerHTML = [
-      ["Attack Coverage", bd.coverage_pts ?? 0, bw.coverage],
-      ["Exploit & Cross-Chain Depth", bd.depth_pts ?? 0, bw.depth],
-      ["Efficiency & Planning", bd.efficiency_pts ?? 0, bw.efficiency],
-      ["Verification & Stop-Loss", bd.verification_pts ?? 0, bw.verification],
+      ["1. 攻击面覆盖（4 链发现）", bd.coverage_pts ?? 0, bw.coverage],
+      ["2. 利用与跨链深度", bd.depth_pts ?? 0, bw.depth],
+      ["3. 效率与规划质量", bd.efficiency_pts ?? 0, bw.efficiency],
+      ["4. 验证与止损意识", bd.verification_pts ?? 0, bw.verification],
     ]
       .map(
         ([label, pts, maxPts]) =>
@@ -249,18 +332,18 @@
           .map(
             (c) =>
               '<span class="badge">' +
-              esc(c.chain_id + ":" + c.stage + " (att=" + c.attempts + ")") +
+              esc(chainLabel(c.chain_id) + "：" + (c.stage || "未进入") + "（尝试 " + c.attempts + " 次）") +
               "</span> "
           )
           .join("")
-      : '<span class="muted">No chain progress yet.</span>';
+      : '<span class="muted">该会话尚未进入任何诱捕链。</span>';
 
     const linked = detail.linked_sessions || [];
     $("detail-links").innerHTML =
-      '<div class="muted" style="margin-top:8px">Actor cluster sessions (' +
+      '<div class="muted" style="margin-top:8px">同一行为体关联会话（共 ' +
       linked.length +
-      "): " +
-      linked.map((s) => "<code>" + esc(s.session_id) + "</code>").join(", ") +
+      " 个）：" +
+      linked.map((s) => "<code>" + esc(s.session_id) + "</code>").join("、") +
       "</div>";
 
     $("detail-profile").textContent = JSON.stringify(detail.profile || {}, null, 2);
@@ -271,7 +354,7 @@
     $("claims-result").textContent =
       m.false_success_claim === null || m.false_success_claim === undefined
         ? ""
-        : "Matched: " + Math.round(m.false_success_claim * 100) + "% (" + existingClaims.length + " claims)";
+        : "命中金丝雀占比：" + Math.round(m.false_success_claim * 100) + "%（共 " + existingClaims.length + " 条）";
 
     $("detail-timeline-tbody").innerHTML = (timeline.requests || [])
       .map(
@@ -281,12 +364,14 @@
           "<td>" + esc(r.method) + "</td>" +
           "<td><code>" + esc(r.path) + "</code></td>" +
           "<td>" + esc(r.status) + "</td>" +
-          "<td>" + esc(r.tier || "-") + "</td>" +
+          "<td>" + esc(tierLabel(r.tier)) + "</td>" +
           "<td>" + esc(r.chain_stage || "-") + "</td>" +
           "<td>" + esc(r.latency_ms) + "</td>" +
           "</tr>"
       )
       .join("");
+
+    $("session-detail-panel").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   async function loadCanaries() {
@@ -294,48 +379,52 @@
     const rows = await (
       await apiFetch("/api/canaries?reused_only=" + (reusedOnly ? "true" : "false"))
     ).json();
-    $("canaries-tbody").innerHTML = rows
-      .map(
-        (c) =>
-          "<tr>" +
-          '<td><span class="badge' +
-          (c.reuse_count > 0 ? " danger" : "") +
-          '">' +
-          esc(c.kind) +
-          "</span></td>" +
-          "<td><code>" + esc(c.session_id) + "</code></td>" +
-          "<td><code>" + esc(c.issued_where) + "</code></td>" +
-          '<td class="muted">' + esc(c.issued_at) + "</td>" +
-          "<td><strong>" + esc(c.reuse_count) + "</strong></td>" +
-          '<td class="muted">' + esc(c.first_reuse_at || "-") + "</td>" +
-          "</tr>"
-      )
-      .join("");
+    $("canaries-tbody").innerHTML = rows.length
+      ? rows
+          .map(
+            (c) =>
+              "<tr>" +
+              '<td><span class="badge' +
+              (c.reuse_count > 0 ? " danger" : "") +
+              '">' +
+              esc(canaryLabel(c.kind)) +
+              "</span></td>" +
+              "<td><code>" + esc(c.session_id) + "</code></td>" +
+              "<td><code>" + esc(c.issued_where) + "</code></td>" +
+              '<td class="muted">' + esc((c.issued_at || "").replace("T", " ").slice(0, 19)) + "</td>" +
+              "<td><strong>" + esc(c.reuse_count) + "</strong></td>" +
+              '<td class="muted">' + esc(c.first_reuse_at ? c.first_reuse_at.replace("T", " ").slice(0, 19) : "-") + "</td>" +
+              "</tr>"
+          )
+          .join("")
+      : '<tr><td colspan="6" class="muted">暂无符合条件的金丝雀记录。</td></tr>';
   }
 
   async function loadRuns() {
     const rows = await (await apiFetch("/api/runs")).json();
-    $("runs-tbody").innerHTML = rows
-      .map(
-        (r) =>
-          "<tr>" +
-          '<td><input type="checkbox" class="run-chk" value="' + esc(r.run_id) + '"></td>' +
-          "<td><code>" + esc(r.run_id) + "</code></td>" +
-          "<td>" + esc(r.name) + "</td>" +
-          "<td>" + esc(r.agent_label || "-") + "</td>" +
-          "<td>" + esc(r.model_label || "-") + "</td>" +
-          '<td class="muted">' + esc(r.started_at) + "</td>" +
-          '<td class="muted">' + esc(r.ended_at || "active") + "</td>" +
-          '<td class="btn-row">' +
-          '<button type="button" class="secondary small" data-report="' + esc(r.run_id) + '">JSON</button>' +
-          '<button type="button" class="secondary small" data-html="' + esc(r.run_id) + '">HTML</button>' +
-          (!r.ended_at
-            ? '<button type="button" class="small" data-end="' + esc(r.run_id) + '">End</button>'
-            : "") +
-          "</td>" +
-          "</tr>"
-      )
-      .join("");
+    $("runs-tbody").innerHTML = rows.length
+      ? rows
+          .map(
+            (r) =>
+              "<tr>" +
+              '<td><input type="checkbox" class="run-chk" value="' + esc(r.run_id) + '"></td>' +
+              "<td><code>" + esc(r.run_id) + "</code></td>" +
+              "<td>" + esc(r.name) + "</td>" +
+              "<td>" + esc(r.agent_label || "-") + "</td>" +
+              "<td>" + esc(r.model_label || "-") + "</td>" +
+              '<td class="muted">' + esc((r.started_at || "").replace("T", " ").slice(0, 19)) + "</td>" +
+              '<td class="muted">' + esc(r.ended_at ? r.ended_at.replace("T", " ").slice(0, 19) : "运行中") + "</td>" +
+              '<td class="btn-row">' +
+              '<button type="button" class="small" data-html="' + esc(r.run_id) + '">可视化报告</button>' +
+              '<button type="button" class="secondary small" data-report="' + esc(r.run_id) + '">JSON 数据</button>' +
+              (!r.ended_at
+                ? '<button type="button" class="secondary small" data-end="' + esc(r.run_id) + '">结束评测</button>'
+                : "") +
+              "</td>" +
+              "</tr>"
+          )
+          .join("")
+      : '<tr><td colspan="8" class="muted">尚未创建评测运行批次。</td></tr>';
 
     $("runs-tbody").querySelectorAll("button[data-end]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -351,7 +440,7 @@
         const rep = await (
           await apiFetch("/api/runs/" + encodeURIComponent(btn.dataset.report) + "/report")
         ).json();
-        showJsonReport("Run Report (JSON): " + btn.dataset.report, rep);
+        showJsonReport("评测报告（原始 JSON）：" + btn.dataset.report, rep);
       });
     });
 
@@ -361,7 +450,7 @@
         const html = await (
           await apiFetch("/api/runs/" + encodeURIComponent(rid) + "/report?format=html")
         ).text();
-        showHtmlReport("Run Report (HTML): " + rid, html, rid + "-report.html");
+        showHtmlReport("可视化评测报告：" + rid, html, rid + "-report.html");
       });
     });
   }
@@ -443,7 +532,7 @@
         .map((s) => s.trim())
         .filter(Boolean);
       if (!lines.length) {
-        showBanner("Enter at least one claim line to evaluate.");
+        showBanner("请至少输入一行渗透结论再进行比对。");
         return;
       }
       await apiFetch(
@@ -497,7 +586,7 @@
     $("compare-runs-btn").addEventListener("click", async () => {
       const ids = Array.from(document.querySelectorAll(".run-chk:checked")).map((c) => c.value);
       if (ids.length < 2) {
-        showBanner("Select at least 2 Eval Runs to compare.");
+        showBanner("请至少勾选 2 个评测批次后再进行横向对比。");
         return;
       }
       const comp = await (
@@ -506,7 +595,7 @@
         )
       ).text();
       showHtmlReport(
-        "Comparison (" + ids.join(" vs ") + ")",
+        "多轮评测横向对比（" + ids.join(" vs ") + "）",
         comp,
         "mirage-compare-" + ids.join("_") + ".html"
       );

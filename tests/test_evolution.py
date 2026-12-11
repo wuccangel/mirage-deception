@@ -151,8 +151,8 @@ def test_cli_export_run_json_html_and_comparison(tmp_path, clock, scenario, caps
     assert rc_html == 0
     assert html_out.is_file()
     html_text = html_out.read_text("utf-8")
-    assert "Mirage Eval Run Report" in html_text
-    assert "Multi-Run Comparison" in html_text
+    assert "Mirage 对抗评测报告" in html_text
+    assert "多轮评测横向对比" in html_text
 
     # 3. Unknown run ID exits non-zero
     assert cli_main(["export-run", "run_missing", "--db", str(db_path)]) == 1

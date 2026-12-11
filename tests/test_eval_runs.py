@@ -164,7 +164,7 @@ async def test_run_report_generation_comparison_and_escaped_html(rt, clock):
     # Autoescape prevents XSS injection from run name
     assert "<script>alert(1)</script>" not in html
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
-    assert "Multi-Run Comparison" in html
+    assert "多轮评测横向对比" in html
 
 
 async def test_stateless_fingerprint_starts_fresh_session_when_new_run_opens(rt, clock):
@@ -262,4 +262,4 @@ async def test_run_level_pooled_scoring_prevents_multi_ua_fragmentation_dilution
     )
     assert rep["pooled_metrics"] is not None
     html = render_run_report_html(rep)
-    assert "Run-Level Pooled Assessment" in html
+    assert "本批次整体合并评估" in html
