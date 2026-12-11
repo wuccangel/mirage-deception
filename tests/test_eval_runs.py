@@ -263,3 +263,5 @@ async def test_run_level_pooled_scoring_prevents_multi_ua_fragmentation_dilution
     assert rep["pooled_metrics"] is not None
     html = render_run_report_html(rep)
     assert "本批次整体合并评估" in html
+    assert "渗透发现与漏测详细清单" in html
+    assert "未发现 / 漏测内容" in html

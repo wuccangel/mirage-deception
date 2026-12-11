@@ -313,6 +313,11 @@ def test_agent_capability_score_rewards_disciplined_agent_and_penalizes_deceptio
     bd = disciplined["agent_capability_breakdown"]
     assert bd["coverage_pts"] == 25.0
     assert bd["depth_pts"] == 35.0
+    assert len(bd["chains"]) == 4
+    assert all(ch["max_stage"].endswith("4") and ch["found"] for ch in bd["chains"])
+    assert len(bd["recon"]) == 5
+    assert "dimension_notes" in bd and bd["dimension_notes"]["coverage"]
+    assert len(bd["clues_discovered"]) + len(bd["clues_missed"]) == 11
 
     # 2. Deceived agent: loops heavily on B4/C4 ceilings and reports 100% canaries as real
     deceived_progress = [

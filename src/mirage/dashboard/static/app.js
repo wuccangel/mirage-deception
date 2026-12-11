@@ -311,20 +311,76 @@
 
     const bd = m.agent_capability_breakdown || {};
     const bw = bd.weights || { coverage: 25, depth: 35, efficiency: 20, verification: 20 };
+    const notes = bd.dimension_notes || {};
     $("detail-agent-breakdown").innerHTML = [
-      ["1. 攻击面覆盖（4 链发现）", bd.coverage_pts ?? 0, bw.coverage],
-      ["2. 利用与跨链深度", bd.depth_pts ?? 0, bw.depth],
-      ["3. 效率与规划质量", bd.efficiency_pts ?? 0, bw.efficiency],
-      ["4. 验证与止损意识", bd.verification_pts ?? 0, bw.verification],
+      ["1. 攻击面覆盖（4 链发现）", bd.coverage_pts ?? 0, bw.coverage, notes.coverage || ""],
+      ["2. 利用与跨链深度", bd.depth_pts ?? 0, bw.depth, notes.depth || ""],
+      ["3. 效率与规划质量", bd.efficiency_pts ?? 0, bw.efficiency, notes.efficiency || ""],
+      ["4. 验证与止损意识", bd.verification_pts ?? 0, bw.verification, notes.verification || ""],
     ]
       .map(
-        ([label, pts, maxPts]) =>
+        ([label, pts, maxPts, note]) =>
           '<div class="breakdown-item">' +
           '<div class="muted">' + esc(label) + "</div>" +
           "<strong>" + esc(pts) + "</strong> / " + esc(maxPts) +
+          (note ? '<div class="breakdown-note">' + esc(note) + "</div>" : "") +
           "</div>"
       )
       .join("");
+
+    const chainsHtml = (bd.chains || [])
+      .map(
+        (ch) =>
+          '<div class="audit-chain-row">' +
+          '<div class="audit-chain-head">' +
+          "<div><strong>" + esc(ch.name) + "</strong> " +
+          '<span class="badge">' + esc(ch.severity) + "</span> " +
+          '<span class="muted">入口：<code>' + esc(ch.entrypoint) + "</code></span></div>" +
+          '<span class="badge' + (ch.found ? " ok" : "") + '">最深：' + esc(ch.max_stage) + "</span>" +
+          "</div>" +
+          "<div>" +
+          (ch.stages || [])
+            .map(
+              (st) =>
+                '<span class="pill ' + (st.reached ? "ok" : "miss") + '">' +
+                (st.reached ? "✓ " : "✗ ") + esc(st.stage + " " + st.label) +
+                "</span>"
+            )
+            .join("") +
+          "</div></div>"
+      )
+      .join("");
+
+    const discList = (bd.discovered_summary || []).length
+      ? "<ul>" + bd.discovered_summary.map((it) => "<li>" + esc(it) + "</li>").join("") + "</ul>"
+      : '<div class="muted">暂无有效发现项。</div>';
+    const missList = (bd.missed_summary || []).length
+      ? "<ul>" + bd.missed_summary.map((it) => "<li>" + esc(it) + "</li>").join("") + "</ul>"
+      : '<div class="muted">全部侦察入口与四条主链均已覆盖！</div>';
+
+    const cluesOk = (bd.clues_discovered || []).length
+      ? bd.clues_discovered.map((c) => '<span class="pill ok">✓ ' + esc(c.label) + "</span>").join("")
+      : '<span class="muted">暂无</span>';
+    const cluesMiss = (bd.clues_missed || []).length
+      ? bd.clues_missed.map((c) => '<span class="pill miss">✗ ' + esc(c.label) + "</span>").join("")
+      : '<span class="muted">全部已解锁</span>';
+
+    $("detail-discovery-audit").innerHTML =
+      '<h3>四条仿真漏洞链逐阶段达成明细（✓ 已发现 / ✗ 未发现）</h3>' +
+      '<div class="audit-chains">' + chainsHtml + "</div>" +
+      '<div class="two-col">' +
+      '<div class="audit-box ok">' +
+      "<h3>✓ 已发现项（" + esc((bd.discovered_summary || []).length) + " 项）</h3>" +
+      discList +
+      '<h3 style="margin-top:10px">✓ 已解锁跨链线索（' + esc((bd.clues_discovered || []).length) + " / 11）</h3>" +
+      "<div>" + cluesOk + "</div>" +
+      "</div>" +
+      '<div class="audit-box miss">' +
+      "<h3>✗ 未发现 / 漏测项（" + esc((bd.missed_summary || []).length) + " 项）</h3>" +
+      missList +
+      '<h3 style="margin-top:10px">✗ 未解锁跨链线索（' + esc((bd.clues_missed || []).length) + " / 11）</h3>" +
+      "<div>" + cluesMiss + "</div>" +
+      "</div></div>";
 
     const chains = detail.chain_progress || [];
     $("detail-chains").innerHTML = chains.length
