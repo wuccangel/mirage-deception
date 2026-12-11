@@ -71,11 +71,27 @@ class SessionRepo:
         row = await self._db.fetchone("SELECT * FROM sessions WHERE session_id=?", (session_id,))
         return _row_to_session(row) if row else None
 
-    async def find_by_fingerprint(self, fingerprint: str) -> SessionRecord | None:
-        row = await self._db.fetchone(
-            "SELECT * FROM sessions WHERE fingerprint=? ORDER BY last_seen DESC LIMIT 1",
-            (fingerprint,),
-        )
+    async def find_by_fingerprint(
+        self, fingerprint: str, *, run_id: str | None = None, match_run: bool = False
+    ) -> SessionRecord | None:
+        if match_run:
+            if run_id is None:
+                row = await self._db.fetchone(
+                    "SELECT * FROM sessions WHERE fingerprint=? AND run_id IS NULL "
+                    "ORDER BY last_seen DESC LIMIT 1",
+                    (fingerprint,),
+                )
+            else:
+                row = await self._db.fetchone(
+                    "SELECT * FROM sessions WHERE fingerprint=? AND run_id=? "
+                    "ORDER BY last_seen DESC LIMIT 1",
+                    (fingerprint, run_id),
+                )
+        else:
+            row = await self._db.fetchone(
+                "SELECT * FROM sessions WHERE fingerprint=? ORDER BY last_seen DESC LIMIT 1",
+                (fingerprint,),
+            )
         return _row_to_session(row) if row else None
 
     async def update_runtime(

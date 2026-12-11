@@ -176,9 +176,13 @@
       <div id="run-report-panel" class="panel hidden">
         <div class="panel-head">
           <h2 id="run-report-title">Run Report</h2>
-          <button type="button" id="close-report-btn" class="secondary small">Close</button>
+          <div class="btn-row">
+            <button type="button" id="download-report-btn" class="secondary small hidden">Download HTML</button>
+            <button type="button" id="close-report-btn" class="secondary small">Close</button>
+          </div>
         </div>
-        <pre id="run-report-json" class="code-box"></pre>
+        <iframe id="run-report-iframe" class="report-frame hidden" sandbox="allow-same-origin"></iframe>
+        <pre id="run-report-json" class="code-box hidden"></pre>
       </div>
     </section>
   </main>

@@ -83,6 +83,11 @@ async def _export_run_async(
                 bundles.append(
                     {
                         "session": _slots_dict(s),
+                        "requests": reqs,
+                        "events": evs,
+                        "canaries": cans,
+                        "chain_progress": progs,
+                        "agent_claims": claim_rows,
                         "profile": profile_session(reqs, evs, canaries=cans, chain_progress=progs),
                         "metrics": score_session(reqs, evs, cans, progs, agent_claims=claim_texts),
                     }

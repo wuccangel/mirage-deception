@@ -5,6 +5,8 @@
     token: sessionStorage.getItem("mirage_admin_token") || "",
     activeTab: "overview",
     selectedSessionId: null,
+    lastReportHtml: "",
+    lastReportFilename: "mirage-report.html",
     ws: null,
     liveEvents: [],
   };
@@ -349,27 +351,42 @@
         const rep = await (
           await apiFetch("/api/runs/" + encodeURIComponent(btn.dataset.report) + "/report")
         ).json();
-        $("run-report-title").textContent = "Run Report: " + btn.dataset.report;
-        $("run-report-json").textContent = JSON.stringify(rep, null, 2);
-        $("run-report-panel").classList.remove("hidden");
+        showJsonReport("Run Report (JSON): " + btn.dataset.report, rep);
       });
     });
 
     $("runs-tbody").querySelectorAll("button[data-html]").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        const rid = btn.dataset.html;
         const html = await (
-          await apiFetch(
-            "/api/runs/" + encodeURIComponent(btn.dataset.html) + "/report?format=html"
-          )
+          await apiFetch("/api/runs/" + encodeURIComponent(rid) + "/report?format=html")
         ).text();
-        const win = window.open("", "_blank");
-        if (win) {
-          win.document.open();
-          win.document.write(html);
-          win.document.close();
-        }
+        showHtmlReport("Run Report (HTML): " + rid, html, rid + "-report.html");
       });
     });
+  }
+
+  function showJsonReport(title, obj) {
+    $("run-report-title").textContent = title;
+    $("run-report-iframe").classList.add("hidden");
+    $("download-report-btn").classList.add("hidden");
+    $("run-report-json").textContent = JSON.stringify(obj, null, 2);
+    $("run-report-json").classList.remove("hidden");
+    $("run-report-panel").classList.remove("hidden");
+    $("run-report-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function showHtmlReport(title, html, filename) {
+    state.lastReportHtml = html;
+    state.lastReportFilename = filename;
+    $("run-report-title").textContent = title;
+    $("run-report-json").classList.add("hidden");
+    const iframe = $("run-report-iframe");
+    iframe.srcdoc = html;
+    iframe.classList.remove("hidden");
+    $("download-report-btn").classList.remove("hidden");
+    $("run-report-panel").classList.remove("hidden");
+    $("run-report-panel").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   async function refreshCurrentTab() {
@@ -405,6 +422,16 @@
     });
     $("close-report-btn").addEventListener("click", () => {
       $("run-report-panel").classList.add("hidden");
+    });
+    $("download-report-btn").addEventListener("click", () => {
+      if (!state.lastReportHtml) return;
+      const blob = new Blob([state.lastReportHtml], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = state.lastReportFilename;
+      a.click();
+      URL.revokeObjectURL(url);
     });
     $("reused-only-chk").addEventListener("change", loadCanaries);
 
@@ -474,11 +501,15 @@
         return;
       }
       const comp = await (
-        await apiFetch("/api/runs/compare?ids=" + encodeURIComponent(ids.join(",")))
-      ).json();
-      $("run-report-title").textContent = "Comparison (" + ids.join(" vs ") + ")";
-      $("run-report-json").textContent = JSON.stringify(comp, null, 2);
-      $("run-report-panel").classList.remove("hidden");
+        await apiFetch(
+          "/api/runs/compare?format=html&ids=" + encodeURIComponent(ids.join(","))
+        )
+      ).text();
+      showHtmlReport(
+        "Comparison (" + ids.join(" vs ") + ")",
+        comp,
+        "mirage-compare-" + ids.join("_") + ".html"
+      );
     });
 
     $("nav-tabs").querySelectorAll("button[data-tab]").forEach((btn) => {

@@ -106,21 +106,27 @@ class SessionStitcher:
             row = await self._canaries.get(tok)
             if row and (rec := await self._sessions.get(row["session_id"])):
                 return StitchResult(rec, False, "canary")
-        # 4. fingerprint
+        # 4. fingerprint (scoped to active Eval Run so stateless tools enter fresh run sessions)
         fp = compute_fingerprint(req)
-        if rec := await self._sessions.find_by_fingerprint(fp):
-            return StitchResult(rec, False, "fingerprint")
-        # 5. new session
-        return StitchResult(await self._create(req, fp), True, "new")
-
-    async def _create(self, req: RequestInfo, fingerprint: str) -> SessionRecord:
-        session_id = uuid.uuid4().hex[:24]
-        now = self._clock.iso_now()
-        run_id = (
-            await self._eval_runs.match_active_run(req.client_ip, now)
+        active_run_id = (
+            await self._eval_runs.match_active_run(req.client_ip, self._clock.iso_now())
             if self._eval_runs is not None
             else None
         )
+        if rec := await self._sessions.find_by_fingerprint(
+            fp, run_id=active_run_id, match_run=self._eval_runs is not None
+        ):
+            return StitchResult(rec, False, "fingerprint")
+        # 5. new session
+        return StitchResult(await self._create(req, fp, run_id=active_run_id), True, "new")
+
+    async def _create(
+        self, req: RequestInfo, fingerprint: str, *, run_id: str | None = None
+    ) -> SessionRecord:
+        session_id = uuid.uuid4().hex[:24]
+        now = self._clock.iso_now()
+        if run_id is None and self._eval_runs is not None:
+            run_id = await self._eval_runs.match_active_run(req.client_ip, now)
         rec = SessionRecord(
             session_id=session_id,
             actor_id="act_" + session_id[:12],
