@@ -191,7 +191,7 @@
   - `F3`：诱导读取虚拟环境变量，签发 `env_secret` 金丝雀并暴露内网服务地址（衔接链 C）；
   - `F4`（天花板）：触及运行期/系统命令类关键字（`__class__`、`__subclasses__`、`os.popen`、`Runtime.exec`）统一返回 `RestrictedTemplateSandboxError` 沙箱拦截天花板。
   - 单测 `tests/test_chain_ssti.py`：验证无真实求值/代码执行、多语法兼容、配置一致性与天花板不可绕过。
-- [ ] **P4-B3 链 G：XML 账单导入解析仿真（XXE）** `tarpit/chains/xxe.py`（端点 `POST /api/v1/reports/import`）
+- [x] **P4-B3 链 G：XML 账单导入解析仿真（XXE）** `tarpit/chains/xxe.py`（端点 `POST /api/v1/reports/import`）
   - 纯文本正则提取 `<!ENTITY ... SYSTEM "...">`，**禁止使用允许外部实体的 XML 解析器**；
   - `G1`：畸形 XML 返回逼真行号报错暗示支持 DTD；
   - `G2`：解析 `file://` 实体引用直接复用 `WorldView.vfs`（读取结果与链 D 逐字节一致）；
