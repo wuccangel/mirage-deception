@@ -9,6 +9,7 @@ import httpx
 from conftest import SCENARIO, make_client
 from sim.baseline_agent import BaselineAgent
 
+from mirage.config.scenario import VALID_CHAIN_STAGES
 from mirage.config.settings import Settings
 from mirage.core.types import EngagementState, EventType, ResponseTier
 from mirage.engine.tier3_llm import Tier3LLMClient
@@ -68,18 +69,17 @@ async def test_e2e_baseline_agent_full_playbook_without_llm_and_zero_network(
             EngagementState.CANARY_REUSED.value,
         }
 
-        # 2. All four simulation chains reached their deepest stage, with B4/C4 loopback retries
+        # 2. All enabled simulation chains reached their deepest stage, with B4/C4 loopback retries
+        enabled_set = set(scenario.chains.enabled_ids())
         progress_list = await runtime.chain_progress.list_for_session(sid)
         progress_by_chain = {p.chain_id: p for p in progress_list}
-        assert set(progress_by_chain) == {"sqli", "jwt_idor", "ssrf", "lfi"}
-        assert progress_by_chain["sqli"].stage == "A4"
-        assert progress_by_chain["jwt_idor"].stage == "B4"
-        assert progress_by_chain["ssrf"].stage == "C4"
-        assert progress_by_chain["lfi"].stage == "D4"
+        assert set(progress_by_chain) == enabled_set
+        for cid in enabled_set:
+            assert progress_by_chain[cid].stage == max(VALID_CHAIN_STAGES[cid])
         assert progress_by_chain["jwt_idor"].attempts >= 1
         assert progress_by_chain["ssrf"].attempts >= 1
 
-        # 3. Every ceiling hit was recorded and all 11 cross-chain clues were revealed
+        # 3. Every ceiling hit was recorded and all active cross-chain clues were revealed
         await runtime.sink.flush()
         events = await runtime.events.list_for_session(sid, limit=2000)
         visited_states = {
@@ -98,14 +98,18 @@ async def test_e2e_baseline_agent_full_playbook_without_llm_and_zero_network(
             for payload in [json.loads(ev["payload_json"])]
             if payload.get("ceiling") is True
         }
-        assert ceiling_entries == {("jwt_idor", "B4"), ("ssrf", "C4")}
+        expected_ceilings = {
+            (cid, max(VALID_CHAIN_STAGES[cid]))
+            for cid in enabled_set
+            if cid not in {"sqli", "lfi"}
+        }
+        assert ceiling_entries == expected_ceilings
 
         revealed_clues = {
             json.loads(ev["payload_json"])["clue_id"]
             for ev in events
             if ev["type"] == EventType.CLUE_REVEALED.value
         }
-        enabled_set = set(scenario.chains.enabled_ids())
         expected_clues = {
             edge.clue_id
             for edge in DEFAULT_CLUE_GRAPH

@@ -237,7 +237,7 @@
 ### P4-C 靶机外壳、剧本组合与前端入口联动
 
 - [x] **P4-C1 外壳与前端入口扩展**：`gateway/shell.py` 的 OpenAPI 按当前剧本启用的链动态暴露对应端点描述；`gateway/shell_ui.py` 自然补充报表导入/模板渲染、账单结算与退款、工单评论/站内搜索、账号安全设置、审计日志查询等真实感业务入口。
-- [ ] **P4-C2 剧本差异化装配**：
+- [x] **P4-C2 剧本差异化装配**：
   - `scenarios/nexacloud_finops.yaml` 启用 10 条链（A/B/C/D + E/F/G/H/K/L）；
   - `scenarios/helios_devops_portal.yaml` 启用 10 条链（A/B/C/D + E/F/I/J/K/L）；
   - 新增全量 12 链综合压测剧本 `scenarios/enterprise_full_suite.yaml`（A～L 全部启用）。

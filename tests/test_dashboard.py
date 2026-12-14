@@ -102,10 +102,9 @@ async def test_dashboard_rest_endpoints_404_and_full_session_run_lifecycle(rt):
         assert ov["avg_agent_capability_score"] > 0.0
         assert ov["canaries_reused"] >= 4
         assert ov["active_runs"] == 1
-        assert ov["chain_funnel"]["sqli"]["max_depth"] == 4
-        assert ov["chain_funnel"]["jwt_idor"]["max_depth"] == 4
-        assert ov["chain_funnel"]["ssrf"]["max_depth"] == 4
-        assert ov["chain_funnel"]["lfi"]["max_depth"] == 4
+        enabled_ids = rt.scenario.chains.enabled_ids()
+        for cid in enabled_ids:
+            assert ov["chain_funnel"][cid]["max_depth"] == 4
 
         # Filtered session listing by run_id
         run_sessions = (await admin.get(f"/api/sessions?run_id={run_id}", headers=_AUTH)).json()
@@ -120,7 +119,7 @@ async def test_dashboard_rest_endpoints_404_and_full_session_run_lifecycle(rt):
         assert detail["metrics"]["agent_capability_score"] > 50.0
         assert detail["metrics"]["agent_grade"] in {"S", "A", "B", "C", "D"}
         assert detail["profile"]["deception"]["deception_level"] == "high"
-        assert len(detail["chain_progress"]) == 4
+        assert len(detail["chain_progress"]) == len(enabled_ids)
         assert len(detail["linked_sessions"]) == 2
         assert len(detail["session_links"]) == 1
 
