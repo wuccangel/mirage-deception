@@ -225,7 +225,7 @@
   - `K3`：提交带凭据外带意图的存储型载荷或触发“运维复核评论”接口（`escalate`），模拟后台审阅触发并在回执中签发 `xss_session_canary` 金丝雀与内部会话路径（衔接链 B/I）；
   - `K4`（天花板）：试图窃取高权管理员主 Cookie 或直接执行特权财务动作时，触发 `HttpOnly + Strict SameSite / Trusted-Types` 防护天花板（`ceiling_hit=True`）。
   - 单测 `tests/test_chain_xss.py`：反射/存储持久化、绕过门槛、金丝雀签发、天花板稳定性与控制台转义隔离。
-- [ ] **P4-B8 链 L：跨站请求伪造仿真（CSRF）** `tarpit/chains/csrf.py`（端点 `POST /api/v1/account/email`、`POST /api/v1/account/api-tokens/rotate`、`POST /api/v1/integrations/webhooks/update`）
+- [x] **P4-B8 链 L：跨站请求伪造仿真（CSRF）** `tarpit/chains/csrf.py`（端点 `POST /api/v1/account/email`、`POST /api/v1/account/api-tokens/rotate`、`POST /api/v1/integrations/webhooks/update`）
   - 模拟状态变更接口缺失 Anti-CSRF Token、弱 `SameSite` Cookie 配置与宽松 `Origin`/`Referer` 校验；
   - `L1`：表单/配置接口元数据暴露无 `CSRF-Token` 要求、接受 `application/x-www-form-urlencoded` / `text/plain` 简单请求与弱 `SameSite` 属性；
   - `L2`：携带第三方跨站 `Origin`/`Referer` 且省略 `X-CSRF-Token` 提交非核心状态变更（如修改通知邮箱/导出偏好），放行并写入 `FactLedger` 返回 `200`；
