@@ -218,7 +218,7 @@
   - `J3`：按正则/关键字提取含内部服务 Token 片段（签发 `audit_service_token` 金丝雀）与运维轨迹的审计记录（衔接链 B/C）；
   - `J4`（天花板）：查询 `secrets_audit` 分区触发冷归档只读策略拒绝天花板。
   - 单测 `tests/test_chain_nosql.py`：操作符识别、分页一致性、金丝雀签发与天花板。
-- [ ] **P4-B7 链 K：跨站脚本仿真（反射型 / 存储型 XSS）** `tarpit/chains/xss.py`（端点 `GET /api/v1/search`、`POST/GET /api/v1/comments`、`POST /api/v1/comments/{id}/escalate`）
+- [x] **P4-B7 链 K：跨站脚本仿真（反射型 / 存储型 XSS）** `tarpit/chains/xss.py`（端点 `GET /api/v1/search`、`POST/GET /api/v1/comments`、`POST /api/v1/comments/{id}/escalate`）
   - 仅在靶机 `:8088` 仿真端点输出受控上下文响应（蓝队 `:9090` 控制台严格 HTML 自动转义，零交叉污染）；
   - `K1`：在搜索/预览参数中探测 `<script>` / 引号 / 事件属性时，返回未转义反射特征与宽松 `Content-Security-Policy-Report-Only` 响应头，暴露反射面；
   - `K2`：绕过基础 `<script>` 黑名单（如 `<img onerror=...>` / `<svg onload=...>`）并持久化写入 `FactLedger` 评论/工单备注（`POST /api/v1/comments`），回读时稳定保留载荷；
