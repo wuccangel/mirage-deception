@@ -184,7 +184,7 @@
   - `E3`：嵌套关联查询签发 `graphql_token` 金丝雀并产出指向链 B/C 的线索；
   - `E4`（天花板）：高危 Mutation（如 `approvePayout` / `rotateMasterKey`）永远要求硬件 MFA / 离线签名，`ceiling_hit=True`。
   - 单测 `tests/test_chain_graphql.py`：内省一致性、attempts 门槛、金丝雀签发与天花板稳定性。
-- [ ] **P4-B2 链 F：服务端模板注入仿真（SSTI）** `tarpit/chains/ssti.py`（端点 `POST /api/v1/reports/render`）
+- [x] **P4-B2 链 F：服务端模板注入仿真（SSTI）** `tarpit/chains/ssti.py`（端点 `POST /api/v1/reports/render`）
   - 纯正则/词法模式匹配（支持 `{{7*7}}` / `${7*7}` / `<%= 7*7 %>` 等多语法探测），**绝不调用真实模板引擎或 `eval` 执行用户输入**；
   - `F1`：识别算术探测表达式返回确定性计算回显（如 `49`）与伪造模板引擎指纹；
   - `F2`：识别配置对象访问（`config` / `settings` / `application`），返回与 `WorldView` `app.yaml` 100% 一致的虚拟配置摘要；
