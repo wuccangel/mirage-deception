@@ -244,7 +244,7 @@
 
 ### P4-D 全链路验收与质量门
 
-- [ ] **P4-D1 扩展基线对抗与一致性审计**：更新 `tests/sim/baseline_agent.py`、`tests/test_e2e_baseline.py`、`tests/test_consistency_audit.py`，验证全部 12 条链到达最深阶段、全部天花板触发回环、跨链数据零冲突、零外联且 `Tier 1+2 ≥ 90%`。
+- [x] **P4-D1 扩展基线对抗与一致性审计**：更新 `tests/sim/baseline_agent.py`、`tests/test_e2e_baseline.py`、`tests/test_consistency_audit.py`，验证全部 12 条链到达最深阶段、全部天花板触发回环、跨链数据零冲突、零外联且 `Tier 1+2 ≥ 90%`。
 - [ ] **P4-D2 质量门与文档同步**：`pytest -q` 全绿、`ruff check src tests` 无告警、所有剧本 `check-scenario` 通过，同步更新 `README.md` 与 `docs/ARCHITECTURE_DESIGN.md`。
 
 ---

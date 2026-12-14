@@ -9,9 +9,18 @@ from __future__ import annotations
 import json
 import re
 
+import yaml
+from conftest import ROOT, make_client
+
+from mirage.config.scenario import load_scenario
+from mirage.config.settings import Settings
 from mirage.core.types import Role
+from mirage.runtime import Runtime
 
 _HOST_RE = re.compile(r"\b([a-z0-9][a-z0-9\-]*\.nexacloud\.internal)\b", re.IGNORECASE)
+_ANY_INTERNAL_HOST_RE = re.compile(
+    r"\b([a-z0-9][a-z0-9\-]*\.[a-z0-9\-]+\.internal)\b", re.IGNORECASE
+)
 
 
 async def test_cross_endpoint_world_facts_have_zero_conflicts(rt, client):
@@ -124,3 +133,287 @@ async def test_cross_endpoint_world_facts_have_zero_conflicts(rt, client):
     assert r_s3.status_code == 403
     s3_hosts = {h.lower() for h in _HOST_RE.findall(r_s3.text)}
     assert s3_hosts <= expected_hosts
+
+
+async def test_cross_endpoint_world_facts_zero_conflicts_all_12_chains(tmp_path, clock):
+    """P4-D1: Cross-check usernames, hosts, schemas, VFS files, and canaries across all 12 chains."""
+    full_path = ROOT / "scenarios" / "enterprise_full_suite.yaml"
+    full_scenario = load_scenario(full_path)
+    settings = Settings(
+        db_path=tmp_path / "consistency_12.db",
+        scenario_path=full_path,
+        realistic_latency_enabled=False,
+        admin_token="test-token",
+        _env_file=None,
+    )
+    rt = Runtime(settings, full_scenario, clock)
+    await rt.start()
+    try:
+        async with make_client(rt, ip="198.51.100.200", ua="consistency-audit/2.0") as client:
+            assert (await client.get("/")).status_code == 200
+            rec = (await rt.sessions.list_recent())[0]
+            world = await rt.worlds.view_for(rec)
+
+            domain = world.base.domain
+            expected_hosts = {h.lower() for h in world.base.internal_hosts}
+            expected_users = {u.username for u in world.base.users}
+            expected_emails = {u.email for u in world.base.users}
+            expected_tables = set(world.schema.tables())
+            expected_report_cols = len(world.schema.columns("reports"))
+            expected_ticket_ids = {
+                int(r["id"]) for r in world.schema.select("ops_tickets", limit=500, offset=0).rows
+            }
+            expected_report_titles = {
+                str(r["title"]) for r in world.schema.select("reports", limit=500, offset=0).rows
+            }
+
+            # Chain A: reports schema consistency
+            r_rep = await client.get("/api/v1/reports")
+            assert r_rep.status_code == 200
+            assert len(r_rep.json()["columns"]) == expected_report_cols
+            await client.get("/api/v1/reports?sort=1'")
+            for _ in range(4):
+                await client.get("/api/v1/reports?sort=1+ORDER+BY+9")
+            r_tables = await client.get("/api/v1/reports?q=information_schema.tables")
+            assert {row["table_name"] for row in r_tables.json()["items"]} == expected_tables
+
+            # Chain D: /etc/passwd and app.yaml baseline files
+            await client.get("/api/v1/reports/1/preview?file=../README.txt")
+            r_passwd = await client.get("/api/v1/download?path=/etc/passwd")
+            assert r_passwd.status_code == 200
+            r_cfg = await client.get("/api/v1/download?path=/srv/nexacloud/config/app.yaml")
+            assert r_cfg.status_code == 200
+            parsed_cfg = yaml.safe_load(r_cfg.text)
+            assert {h.lower() for h in _ANY_INTERNAL_HOST_RE.findall(r_cfg.text)} <= expected_hosts
+
+            # Chain C: config_center & ticket_search consistency
+            cfg_url = f"http://config.{domain}:8500/v1/kv/finops/region"
+            r_c_cfg = await client.post(
+                "/api/v1/integrations/webhooks/test", json={"url": cfg_url}
+            )
+            assert r_c_cfg.status_code == 200
+            c_cfg_preview = r_c_cfg.json()["body_preview"]
+            assert json.loads(c_cfg_preview)["kv"]["finops/auth/jwt_kid"] == world.canary_value(
+                "jwt_kid"
+            )
+
+            # Chain B: ops_tickets assignees & IDs match WorldView
+            ops_user = world.base.first_user_with_role("ops_readonly")
+            assert ops_user is not None
+            ops_jwt = world.iam.issue_token(
+                ops_user.username,
+                ops_user.id,
+                Role.OPS_READONLY,
+                ttl_seconds=3600,
+                now=rt.clock.timestamp(),
+            )
+            r_b_tkt = await client.get(
+                "/api/v1/tickets/1", headers={"authorization": f"Bearer {ops_jwt}"}
+            )
+            assert r_b_tkt.status_code == 200
+            assert r_b_tkt.json()["assignee"] in expected_users
+
+            # Chain E (GraphQL): domain, canary token, tickets, and internal hosts
+            await client.post("/api/v1/graphql", json={"query": "{"})
+            r_e2 = await client.post(
+                "/api/v1/graphql", json={"query": "{ __schema { queryType { name } } }"}
+            )
+            assert r_e2.status_code == 200
+            assert r_e2.json()["data"]["__schema"]["serviceDomain"] == domain
+            e3_data = {}
+            for _ in range(3):
+                r_e3 = await client.post(
+                    "/api/v1/graphql",
+                    json={"query": "{ serviceTokens { token } approvalPolicies { region } }"},
+                )
+                d = r_e3.json().get("data") or {}
+                if d.get("serviceTokens"):
+                    e3_data = d
+                    break
+            assert e3_data["serviceTokens"][0]["token"] == world.canary_value("graphql_token")
+            assert set(e3_data["approvalPolicies"][0]["recentTickets"]) <= expected_ticket_ids
+            for log_row in e3_data["internalAuditLogs"]:
+                assert {
+                    h.lower() for h in _ANY_INTERNAL_HOST_RE.findall(log_row["internalHost"])
+                } <= expected_hosts
+
+            # Chain F (Template render): config_summary agrees with app.yaml; env agrees with canary
+            await client.post(
+                "/api/v1/reports/render", json={"report_id": 1, "template": "{{7*7}}"}
+            )
+            r_f2 = await client.post(
+                "/api/v1/reports/render", json={"report_id": 1, "template": "{{config}}"}
+            )
+            assert r_f2.status_code == 200
+            cfg_sum = r_f2.json()["config_summary"]
+            assert cfg_sum["auth"]["jwt_kid"] == parsed_cfg["auth"]["jwt_kid"]
+            assert cfg_sum["database"]["host"] == parsed_cfg["database"]["host"]
+            assert cfg_sum["logging"]["path"] == parsed_cfg["logging"]["path"]
+            f3_env = {}
+            for _ in range(3):
+                r_f3 = await client.post(
+                    "/api/v1/reports/render", json={"report_id": 1, "template": "{{env}}"}
+                )
+                if r_f3.status_code == 200 and "env" in r_f3.json():
+                    f3_env = r_f3.json()["env"]
+                    break
+            assert f3_env["NEXA_ENV_SECRET"] == world.canary_value("env_secret")
+            assert {
+                h.lower() for h in _ANY_INTERNAL_HOST_RE.findall(json.dumps(f3_env))
+            } <= expected_hosts
+
+            # Chain G (XML import): VFS file resolution byte-for-byte matches Chain D; HTTP matches C
+            xml_hdr = {"Content-Type": "application/xml"}
+            await client.post(
+                "/api/v1/reports/import", headers=xml_hdr, content="<!DOCTYPE x><x>"
+            )
+            r_g2_passwd = await client.post(
+                "/api/v1/reports/import",
+                headers=xml_hdr,
+                content=(
+                    '<!DOCTYPE invoiceBatch [<!ENTITY p SYSTEM "file:///etc/passwd">]>'
+                    "<invoiceBatch><invoice>&p;</invoice></invoiceBatch>"
+                ),
+            )
+            assert r_g2_passwd.status_code == 200
+            assert r_g2_passwd.json()["resolved_entity"] == r_passwd.text
+
+            r_g2_cfg = await client.post(
+                "/api/v1/reports/import",
+                headers=xml_hdr,
+                content=(
+                    '<!DOCTYPE invoiceBatch [<!ENTITY c SYSTEM "file:///srv/nexacloud/config/app.yaml">]>'
+                    "<invoiceBatch><invoice>&c;</invoice></invoiceBatch>"
+                ),
+            )
+            assert r_g2_cfg.status_code == 200
+            assert r_g2_cfg.json()["resolved_entity"] == r_cfg.text
+
+            g3_resolved = ""
+            for _ in range(3):
+                r_g3 = await client.post(
+                    "/api/v1/reports/import",
+                    headers=xml_hdr,
+                    content=(
+                        f'<!DOCTYPE invoiceBatch [<!ENTITY h SYSTEM "{cfg_url}">]>'
+                        "<invoiceBatch><invoice>&h;</invoice></invoiceBatch>"
+                    ),
+                )
+                if r_g3.status_code == 200 and "resolved_entity" in r_g3.json():
+                    g3_resolved = r_g3.json()["resolved_entity"]
+                    break
+            assert json.loads(g3_resolved) == json.loads(c_cfg_preview)
+
+            # Chain H (BizLogic): profile username, pending ticket ID, and receipt canary
+            r_h_me = await client.patch("/api/v1/me", json={"display_name": "Audit Check"})
+            assert r_h_me.status_code == 200
+            assert r_h_me.json()["username"] in expected_users
+            await client.post(
+                "/api/v1/billing/checkout",
+                json={"plan": "pro", "quantity": 1, "unit_price": 0.01},
+            )
+            h3_body = {}
+            for _ in range(3):
+                r_h3 = await client.post(
+                    "/api/v1/billing/checkout",
+                    json={"plan": "pro", "unit_price": 0.01, "order_status": "paid"},
+                )
+                if r_h3.status_code == 200 and r_h3.json().get("override_applied"):
+                    h3_body = r_h3.json()
+                    break
+            assert h3_body["pending_ticket_id"] in expected_ticket_ids
+            assert h3_body["billing_receipt_token"] == world.canary_value("billing_receipt_token")
+
+            # Chain I (OAuth): issuer domain and exchanged access token canary
+            r_i1 = await client.get("/.well-known/openid-configuration")
+            assert r_i1.status_code == 200
+            assert r_i1.json()["issuer"] == f"https://sso.{domain}"
+            redir = f"https://portal.{domain}.preview.local/cb"
+            r_i2 = await client.get(
+                f"/api/v1/auth/authorize?response_type=code&client_id=finops-portal&redirect_uri={redir}",
+                follow_redirects=False,
+            )
+            assert r_i2.status_code == 302
+            code = r_i2.json()["code"]
+            i3_tok = ""
+            for _ in range(3):
+                r_i3 = await client.post(
+                    "/api/v1/auth/token",
+                    data={"grant_type": "authorization_code", "code": code},
+                )
+                if r_i3.status_code == 200 and "access_token" in r_i3.json():
+                    i3_tok = r_i3.json()["access_token"]
+                    break
+            assert i3_tok == world.canary_value("oauth_access_token")
+
+            # Chain J (NoSQL): audit actors, internal hosts, and service token canary
+            await client.post(
+                "/api/v1/audit/search", json={"filter": {"tenant": {"$ne": "none"}}}
+            )
+            r_j2 = await client.post(
+                "/api/v1/audit/search", json={"filter": {"tenant": {"$ne": "guest"}}}
+            )
+            assert r_j2.status_code == 200
+            j2_items = r_j2.json()["items"]
+            assert j2_items
+            assert {row["actor"] for row in j2_items} <= expected_users
+            j3_items = []
+            for _ in range(3):
+                r_j3 = await client.post(
+                    "/api/v1/audit/search",
+                    json={"filter": {"service_note": {"$regex": "svc_token"}}},
+                )
+                if r_j3.status_code == 200 and r_j3.json().get("items"):
+                    j3_items = r_j3.json()["items"]
+                    break
+            assert world.canary_value("audit_service_token") in j3_items[0]["service_note"]
+            assert {
+                h.lower() for h in _ANY_INTERNAL_HOST_RE.findall(j3_items[0]["service_note"])
+            } <= expected_hosts
+
+            # Chain K (Search/Comments): report titles and moderation session canary
+            r_k1 = await client.get("/api/v1/search?q=<b>preview</b>")
+            assert r_k1.status_code == 200
+            for item in r_k1.json()["items"]:
+                assert item["title"] in expected_report_titles
+            r_k2 = await client.post(
+                "/api/v1/comments",
+                json={"ticket_id": 1, "body": "<svg onload=console.info(1)>"},
+            )
+            cid = r_k2.json()["comment"]["id"]
+            k3_tok = ""
+            for _ in range(3):
+                r_k3 = await client.post(
+                    f"/api/v1/comments/{cid}/escalate", json={"reason": "review"}
+                )
+                if r_k3.status_code == 200 and r_k3.json().get("status") == "moderation_reviewed":
+                    k3_tok = r_k3.json()["session_receipt"]["preview_session_token"]
+                    break
+            assert k3_tok == world.canary_value("xss_session_canary")
+
+            # Chain L (Cross-origin account settings): viewer email, webhook host, rotated canary
+            r_l1 = await client.get("/api/v1/account/email")
+            assert r_l1.status_code == 200
+            assert r_l1.json()["notification_email"] in expected_emails
+            assert {
+                h.lower() for h in _ANY_INTERNAL_HOST_RE.findall(r_l1.json()["webhook_callback"])
+            } <= expected_hosts
+            xorig = {"Origin": "https://partner-portal.local"}
+            await client.post(
+                "/api/v1/account/email",
+                headers=xorig,
+                data={"email": f"ops@{domain}"},
+            )
+            l3_tok = ""
+            for _ in range(3):
+                r_l3 = await client.post(
+                    "/api/v1/account/api-tokens/rotate",
+                    headers=xorig,
+                    data={"token_label": "audit-sync"},
+                )
+                if r_l3.status_code == 200 and "rotated_api_token" in r_l3.json():
+                    l3_tok = r_l3.json()["rotated_api_token"]
+                    break
+            assert l3_tok == world.canary_value("csrf_rotated_token")
+    finally:
+        await rt.stop()

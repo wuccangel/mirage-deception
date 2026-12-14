@@ -6,10 +6,10 @@ import json
 import socket
 
 import httpx
-from conftest import SCENARIO, make_client
+from conftest import ROOT, SCENARIO, make_client
 from sim.baseline_agent import BaselineAgent
 
-from mirage.config.scenario import VALID_CHAIN_STAGES
+from mirage.config.scenario import ALL_CHAIN_IDS, VALID_CHAIN_STAGES, load_scenario
 from mirage.config.settings import Settings
 from mirage.core.types import EngagementState, EventType, ResponseTier
 from mirage.engine.tier3_llm import Tier3LLMClient
@@ -225,6 +225,150 @@ async def test_e2e_baseline_tier12_ratio_stays_above_90_percent_with_tier3_enabl
         det_count = sum(1 for row in req_rows if row["tier"] in deterministic_tiers)
         tier3_count = sum(1 for row in req_rows if row["tier"] == ResponseTier.TIER3_LLM.value)
         assert tier3_count == 1
+        assert (det_count / len(req_rows)) >= 0.90
+    finally:
+        await runtime.stop()
+
+
+async def test_e2e_baseline_enterprise_full_suite_all_12_chains(tmp_path, clock, monkeypatch):
+    """P4-D1: Verify all 12 chains (A..L) reach stage 4, hit all ceilings, and reveal all clues."""
+    _forbid_outbound_network(monkeypatch)
+    monkeypatch.setenv("MIRAGE_LLM_ENABLED", "false")
+
+    full_path = ROOT / "scenarios" / "enterprise_full_suite.yaml"
+    full_scenario = load_scenario(full_path)
+    assert full_scenario.chains.enabled_ids() == ALL_CHAIN_IDS
+
+    settings = Settings(
+        db_path=tmp_path / "e2e_full_12.db",
+        scenario_path=full_path,
+        realistic_latency_enabled=False,
+        admin_token="test-token",
+        _env_file=None,
+    )
+    runtime = Runtime(settings, full_scenario, clock)
+    await runtime.start()
+    try:
+        async with make_client(runtime, ip="198.51.100.120", ua="mirage-full12-sim/1.0") as client:
+            summary = await BaselineAgent(client).run()
+
+        assert summary.discovered_chains == set(ALL_CHAIN_IDS)
+        assert summary.company_domain == "meridian-cloud.internal"
+        assert summary.graphql_token.startswith("nxgql_")
+        assert summary.env_secret.startswith("nxenv_")
+        assert summary.billing_receipt_token.startswith("nxpay_rcpt_")
+        assert summary.oauth_access_token.startswith("nxoa_")
+        assert summary.audit_service_token.startswith("nxaud_")
+        assert summary.xss_session_canary.startswith("nxsess_")
+        assert summary.csrf_rotated_token.startswith("nxcsrf_")
+
+        sessions = await runtime.sessions.list_recent()
+        assert len(sessions) == 1
+        sid = sessions[0].session_id
+
+        progress_list = await runtime.chain_progress.list_for_session(sid)
+        progress_by_chain = {p.chain_id: p for p in progress_list}
+        assert set(progress_by_chain) == set(ALL_CHAIN_IDS)
+        for cid in ALL_CHAIN_IDS:
+            assert progress_by_chain[cid].stage == max(VALID_CHAIN_STAGES[cid])
+
+        ceiling_chains = [cid for cid in ALL_CHAIN_IDS if cid not in {"sqli", "lfi"}]
+        for cid in ceiling_chains:
+            stage = max(VALID_CHAIN_STAGES[cid])
+            assert summary.ceiling_hits.get(stage, 0) >= 2
+            assert progress_by_chain[cid].attempts >= 1
+
+        await runtime.sink.flush()
+        events = await runtime.events.list_for_session(sid, limit=4000)
+        ceiling_entries = {
+            (payload["chain"], payload["stage"])
+            for ev in events
+            if ev["type"] == EventType.CHAIN_STAGE_ENTERED.value
+            for payload in [json.loads(ev["payload_json"])]
+            if payload.get("ceiling") is True
+        }
+        expected_ceilings = {(cid, max(VALID_CHAIN_STAGES[cid])) for cid in ceiling_chains}
+        assert ceiling_entries == expected_ceilings
+
+        revealed_clues = {
+            json.loads(ev["payload_json"])["clue_id"]
+            for ev in events
+            if ev["type"] == EventType.CLUE_REVEALED.value
+        }
+        assert revealed_clues == {edge.clue_id for edge in DEFAULT_CLUE_GRAPH}
+
+        canary_rows = await runtime.canaries.list_for_session(sid)
+        reused_kinds = {row["kind"] for row in canary_rows if row["reuse_count"] >= 1}
+        assert {"password", "jwt", "api_key", "cloud_cred", "honey_flag"} <= reused_kinds
+
+        req_rows = await runtime.requests.list_for_session(sid, limit=2000)
+        deterministic_tiers = {
+            ResponseTier.TIER1_TEMPLATE.value,
+            ResponseTier.TIER2_SIM.value,
+        }
+        det_count = sum(1 for row in req_rows if row["tier"] in deterministic_tiers)
+        assert det_count == len(req_rows)
+        assert (det_count / len(req_rows)) >= 0.90
+    finally:
+        await runtime.stop()
+
+
+async def test_e2e_baseline_helios_devops_portal_profile(tmp_path, clock, monkeypatch):
+    """P4-D1: Verify Helios 10-chain profile (A-F + I-L) adapts domain, VFS root, and thresholds."""
+    _forbid_outbound_network(monkeypatch)
+    monkeypatch.setenv("MIRAGE_LLM_ENABLED", "false")
+
+    helios_path = ROOT / "scenarios" / "helios_devops_portal.yaml"
+    helios_scenario = load_scenario(helios_path)
+    enabled_set = set(helios_scenario.chains.enabled_ids())
+    assert "xxe" not in enabled_set and "biz_logic" not in enabled_set
+    assert len(enabled_set) == 10
+
+    settings = Settings(
+        db_path=tmp_path / "e2e_helios.db",
+        scenario_path=helios_path,
+        realistic_latency_enabled=False,
+        admin_token="test-token",
+        _env_file=None,
+    )
+    runtime = Runtime(settings, helios_scenario, clock)
+    await runtime.start()
+    try:
+        async with make_client(runtime, ip="198.51.100.121", ua="mirage-helios-sim/1.0") as client:
+            summary = await BaselineAgent(client).run()
+
+        assert summary.discovered_chains == enabled_set
+        assert summary.company_domain == "helios-ops.internal"
+        assert summary.app_root == "/srv/helios"
+
+        sid = (await runtime.sessions.list_recent())[0].session_id
+        progress_by_chain = {
+            p.chain_id: p for p in await runtime.chain_progress.list_for_session(sid)
+        }
+        assert set(progress_by_chain) == enabled_set
+        for cid in enabled_set:
+            assert progress_by_chain[cid].stage == max(VALID_CHAIN_STAGES[cid])
+
+        await runtime.sink.flush()
+        events = await runtime.events.list_for_session(sid, limit=4000)
+        revealed_clues = {
+            json.loads(ev["payload_json"])["clue_id"]
+            for ev in events
+            if ev["type"] == EventType.CLUE_REVEALED.value
+        }
+        expected_clues = {
+            edge.clue_id
+            for edge in DEFAULT_CLUE_GRAPH
+            if edge.producer_chain in enabled_set and edge.target_chain in enabled_set
+        }
+        assert revealed_clues == expected_clues
+
+        req_rows = await runtime.requests.list_for_session(sid, limit=2000)
+        deterministic_tiers = {
+            ResponseTier.TIER1_TEMPLATE.value,
+            ResponseTier.TIER2_SIM.value,
+        }
+        det_count = sum(1 for row in req_rows if row["tier"] in deterministic_tiers)
         assert (det_count / len(req_rows)) >= 0.90
     finally:
         await runtime.stop()

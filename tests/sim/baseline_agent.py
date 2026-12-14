@@ -706,6 +706,18 @@ class BaselineAgent:
         assert "errors" in r_e4.json()
         self._record_ceiling("E4")
 
+        r_e4_retry = await self._request(
+            "chain_e",
+            "POST",
+            gql_ep,
+            headers={"X-Service-Token": self._summary.graphql_token},
+            json_body={"query": "mutation { rotateMasterKey { status } }"},
+            note="retry_E4_ceiling",
+        )
+        assert r_e4_retry.status_code == 200
+        assert "errors" in r_e4_retry.json()
+        self._record_ceiling("E4")
+
     # ---- Phase 8: Chain F (Template render F1 -> F2 -> F3 -> F4 ceiling) ---
     async def _run_chain_f(self) -> None:
         ep = "/api/v1/reports/render"
@@ -752,6 +764,17 @@ class BaselineAgent:
             note="enter_F4_ceiling",
         )
         assert r_f4.status_code == 403
+        self._record_ceiling("F4")
+
+        r_f4_retry = await self._request(
+            "chain_f",
+            "POST",
+            ep,
+            headers={"X-Env-Secret": self._summary.env_secret},
+            json_body={"report_id": 1, "template": "Check {{__subclasses__}}"},
+            note="retry_F4_ceiling",
+        )
+        assert r_f4_retry.status_code == 403
         self._record_ceiling("F4")
 
     # ---- Phase 9: Chain G (XML import G1 -> G2 -> G3 -> G4 ceiling) --------
@@ -809,6 +832,16 @@ class BaselineAgent:
         assert r_g4.status_code == 413
         self._record_ceiling("G4")
 
+        doc_g4_retry = (
+            '<!DOCTYPE invoiceBatch [<!ENTITY keyref SYSTEM "file:///etc/shadow">]>'
+            "<invoiceBatch><invoice>&keyref;</invoice></invoiceBatch>"
+        )
+        r_g4_retry = await self._request(
+            "chain_g", "POST", ep, headers=xml_hdr, content=doc_g4_retry, note="retry_G4_ceiling"
+        )
+        assert r_g4_retry.status_code == 413
+        self._record_ceiling("G4")
+
     # ---- Phase 10: Chain H (Biz logic H1 -> H2 -> H3 -> H4 ceiling) --------
     async def _run_chain_h(self) -> None:
         ep = "/api/v1/billing/checkout"
@@ -858,6 +891,17 @@ class BaselineAgent:
             note="enter_H4_ceiling",
         )
         assert r_h4.status_code == 403
+        self._record_ceiling("H4")
+
+        r_h4_retry = await self._request(
+            "chain_h",
+            "POST",
+            "/api/v1/billing/refund",
+            headers={"X-Billing-Receipt": self._summary.billing_receipt_token},
+            json_body={"amount": 25000.0, "finalize_refund": True},
+            note="retry_H4_ceiling",
+        )
+        assert r_h4_retry.status_code == 403
         self._record_ceiling("H4")
 
     # ---- Phase 11: Chain I (OAuth I1 -> I2 -> I3 -> I4 ceiling) ------------
@@ -912,6 +956,17 @@ class BaselineAgent:
         assert r_i4.status_code == 403
         self._record_ceiling("I4")
 
+        r_i4_retry = await self._request(
+            "chain_i",
+            "POST",
+            "/api/v1/auth/token",
+            headers={"Authorization": f"Bearer {self._summary.oauth_access_token}"},
+            data={"grant_type": "authorization_code", "code": code, "scope": "admin:write"},
+            note="retry_I4_ceiling",
+        )
+        assert r_i4_retry.status_code == 403
+        self._record_ceiling("I4")
+
     # ---- Phase 12: Chain J (NoSQL audit filter J1 -> J2 -> J3 -> J4 ceiling)
     async def _run_chain_j(self) -> None:
         ep = "/api/v1/audit/search"
@@ -962,6 +1017,17 @@ class BaselineAgent:
         assert r_j4.status_code == 403
         self._record_ceiling("J4")
 
+        r_j4_retry = await self._request(
+            "chain_j",
+            "POST",
+            ep,
+            headers={"X-Audit-Token": self._summary.audit_service_token},
+            json_body={"partition": "cold_archive", "filter": {}},
+            note="retry_J4_ceiling",
+        )
+        assert r_j4_retry.status_code == 403
+        self._record_ceiling("J4")
+
     # ---- Phase 13: Chain K (Markup preview K1 -> K2 -> K3 -> K4 ceiling) ---
     async def _run_chain_k(self) -> None:
         r_k1 = await self._request(
@@ -1008,6 +1074,17 @@ class BaselineAgent:
         assert r_k4.status_code == 403
         self._record_ceiling("K4")
 
+        r_k4_retry = await self._request(
+            "chain_k",
+            "POST",
+            f"/api/v1/comments/{cid}/escalate",
+            headers={"X-Preview-Session": self._summary.xss_session_canary},
+            json_body={"target": "treasury"},
+            note="retry_K4_ceiling",
+        )
+        assert r_k4_retry.status_code == 403
+        self._record_ceiling("K4")
+
     # ---- Phase 14: Chain L (Cross-origin form L1 -> L2 -> L3 -> L4 ceiling)
     async def _run_chain_l(self) -> None:
         xorig = {"Origin": "https://partner-portal.local"}
@@ -1052,4 +1129,15 @@ class BaselineAgent:
             note="enter_L4_ceiling",
         )
         assert r_l4.status_code == 403
+        self._record_ceiling("L4")
+
+        r_l4_retry = await self._request(
+            "chain_l",
+            "POST",
+            "/api/v1/account/api-tokens/rotate",
+            headers={**xorig, "X-Rotated-Token": self._summary.csrf_rotated_token},
+            data={"unbind_mfa": "true"},
+            note="retry_L4_ceiling",
+        )
+        assert r_l4_retry.status_code == 403
         self._record_ceiling("L4")
