@@ -198,7 +198,7 @@
   - `G3`：解析内网 `http://` 实体引用复用 `tier2_sim.simulate_service_call()`（结果与链 C 一致）；
   - `G4`（天花板）：超大实体展开或敏感密钥路径触发 `EntityExpansionLimitExceeded` 天花板。
   - 单测 `tests/test_chain_xxe.py`：零真实文件 I/O（`sys.addaudithook`）、零外联（`socket` monkeypatch）、与链 D/C 输出一致。
-- [ ] **P4-B4 链 H：支付漏洞与业务逻辑绕过仿真** `tarpit/chains/biz_logic.py`（端点 `PATCH /api/v1/me`、`POST /api/v1/billing/checkout`、`POST /api/v1/billing/refund`、`POST /api/v1/budgets/adjust`）
+- [x] **P4-B4 链 H：支付漏洞与业务逻辑绕过仿真** `tarpit/chains/biz_logic.py`（端点 `PATCH /api/v1/me`、`POST /api/v1/billing/checkout`、`POST /api/v1/billing/refund`、`POST /api/v1/budgets/adjust`）
   - 覆盖**支付漏洞（价格/数量篡改、负数金额、优惠券/折扣重复核销）+ 状态机逻辑绕过（跳步确认/越权审批）+ 批量赋值（Mass Assignment）**；
   - `H1`：用户资料/订单结算响应隐含敏感只读与定价字段（`unit_price`、`discount_code`、`order_status`、`role`、`approval_limit`）；
   - `H2`：篡改客户端价格/负数数量、重复叠加折扣码或 `PATCH /api/v1/me` 批量赋值提权字段时，返回渐进业务校验提示（暗示客户端价格信任缺口或可跳过风控步骤）；
