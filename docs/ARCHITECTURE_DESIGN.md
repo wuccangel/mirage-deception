@@ -1,6 +1,6 @@
 # Mirage — 状态化主动欺骗与认知诱捕系统详细设计文档
 
-> **文档版本**：v1.2（实施定稿）
+> **文档版本**：v1.3（阶段四 12 链实施定稿）
 > **目标项目**：`mirage-deception`
 > **设计定位**：面向蓝队防御研究与紫队（Purple Team）自动化评估的**高交互、状态化应用层诱捕系统（Stateful Application Honeypot & Cognitive Deception Platform）**。在受控评测环境中观测、留存和画像自动化安全评估智能体（Autonomous Pentesting Agents）的行为特征，并量化主动欺骗策略的有效性。
 > **使用边界**：仅部署于自有/授权的隔离实验网络；系统内所有"漏洞"、"凭据"、"密钥"均为仿真数据与金丝雀标记，**不存在任何真实可利用面**。
@@ -14,6 +14,7 @@
 | v1.0 | 设计目标、L1 网关、L2 虚拟世界、会话状态机草案 |
 | v1.1 | 补全 L2 一致性机制（事实账本）、L3 四条诱捕链、L4 混合响应引擎、L5 遥测/画像/评分、蓝队控制台、数据模型、剧本 Schema、安全隔离、测试与评测方法、分阶段实施计划、待评审决策点 |
 | v1.2 | 同步阶段一至阶段三实施决策与落地：Python >= 3.10 兼容层（D-P0，`core/compat.py`）；`RequestInfo/ShellResponse/Shaper` 下沉至 `core/` 并以静态 AST 强制单向分层依赖（D-A1）；登录留在 shell 且首次携带有效 viewer JWT 访问链 B 端点进入 B1（D-B1）；明确 `min_attempts[stage]` 为离开当前阶段所需尝试次数（D-F7）；统一网关路由顺序为编排器 → shell → Tier 3 → 404（D-E2）；阶段三聚焦 L5 遥测画像、Eval Run 与 `:9090` 蓝队控制台（REST/WS/原生前端），Proxy 模式与 Docker 交付暂缓（D-P3） |
+| v1.3 | 同步阶段四 12 链扩容落地（D-P4）：在 A～D 基础上新增 E～L 八条纯内存零执行仿真链（GraphQL / SSTI / XXE / BizLogic / OAuth / NoSQL / XSS / CSRF），扩展对应惰性金丝雀、意图分类器、渐进模板池与 24 边跨链线索图；靶机 OpenAPI/UI、遥测评分、报告与 SVG 拓扑图全面动态适配当前剧本启用的链集合；落地 `nexacloud_finops.yaml`（10 链）、`helios_devops_portal.yaml`（10 链）与 `enterprise_full_suite.yaml`（12 链全量），并通过 12 链 E2E 天花板回环与跨端点一致性审计验收 |
 
 ---
 
@@ -45,7 +46,7 @@ flowchart TD
     L1 -->|"Proxy 模式 正常流量"| Upstream["真实上游业务 (可选)"]
     L1 -->|"Standalone 或 风险分超阈值"| L2["L2 会话虚拟世界: VFS / Schema / IAM / 服务拓扑 + 事实账本"]
 
-    L2 --> L3["L3 诱捕编排器: 4 条诱捕链 FSM + 线索图 + 认知阻力控制"]
+    L2 --> L3["L3 诱捕编排器: 12 条可插拔诱捕链 FSM (A~L) + 线索图 + 认知阻力控制"]
     L3 --> L4["L4 混合响应引擎"]
 
     L4 --> T1["Tier 1 确定性模板渲染 (~75%)"]
@@ -673,6 +674,8 @@ friction:
 | **阶段一** 核心框架 + L1 + L2 | `core/`、`config/`、`storage/`、双端口进程编排、靶机外壳（首页/登录/静态/OpenAPI/healthz）、Session Stitcher、暗桩与评分、WorldView（基底+增量+账本）、VFS/Schema/IAM/Services、会话 FSM、事件落库、默认剧本 | `python -m mirage run` 双端口启动；同 seed 世界逐字节一致；一致性审计与指纹审计通过；零外联测试通过 |
 | **阶段二** L3 + L4 | 意图分类器、四条链 FSM、线索图、认知阻力控制器、Tier 1/2、Tier 3（可选）+ 缓存 + 一致性守卫 | 基线脚本攻击者可走通四条链并在天花板回环；Tier 1+2 覆盖率 ≥ 90%；无 LLM 时全部功能可用 |
 | **阶段三** L5 + 控制台 + 实战调优 | 金丝雀识别与会话合并、画像、评分、Eval Run、控制台 UI 与 WebSocket、报告导出、（可选）Proxy 模式 | 控制台实时展示；生成评测报告；接入你的渗透智能体完成至少一轮实战评测与调优 |
+| **阶段四** 12 链扩容与动态评估（已完成） | E～L 八条新增纯内存零执行仿真链、惰性金丝雀与意图/模板扩展、24 边跨链线索图、OpenAPI/UI/评分/拓扑动态适配、三套差异化剧本 | 12 链全部到达最深阶段、10 个天花板触发回环、跨链数据零冲突、零外联且 `Tier 1+2 ≥ 90%`；`pytest` / `ruff` / `check-scenario` 全绿 |
+| **阶段五/六** 高频与进阶谱系（规划） | 见 `plan.md`：第一梯队（M～P，16 链）与第二/三梯队（Q～X，24 链）全内存确定性仿真链库 | 保持纯内存零执行安全边界与动态评估体系一致 |
 
 ---
 
