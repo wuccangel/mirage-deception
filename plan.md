@@ -211,7 +211,7 @@
   - `I3`：凭 `code` 换取受限 `scope` 访问令牌（签发 `oauth_access_token` 金丝雀），解锁受限运维接口；
   - `I4`（天花板）：申请 `admin:write` 等高权 scope 永久要求硬件安全密钥 / 内部 IdP 二次确认。
   - 单测 `tests/test_chain_oauth.py`：授权码一次性、金丝雀签发与重放检测、高权 scope 天花板。
-- [ ] **P4-B6 链 J：JSON / NoSQL 审计过滤仿真** `tarpit/chains/nosql.py`（端点 `POST /api/v1/audit/search`）
+- [x] **P4-B6 链 J：JSON / NoSQL 审计过滤仿真** `tarpit/chains/nosql.py`（端点 `POST /api/v1/audit/search`）
   - 仅在内存 `WorldView.schema` 的 `audit_events` 表上做受限 Python 过滤，零真实数据库引擎；
   - `J1`：JSON 操作符（`$ne`/`$gt`/`$regex`）触发过滤语法提示并暴露字段结构；
   - `J2`：条件永真/比较符绕过默认租户过滤，分页返回部分虚拟审计日志；
