@@ -81,27 +81,51 @@ def test_scenario_validates_chain_min_attempts(scenario):
 
 
 def test_scenario_supports_extended_chains_e_through_l(scenario):
-    # Legacy 4-chain scenario omits E..L so enabled_ids stays at the 4 baseline chains
-    assert scenario.chains.enabled_ids() == ("sqli", "jwt_idor", "ssrf", "lfi")
+    from conftest import ROOT
 
-    raw = scenario.model_dump(mode="json")
-    raw["chains"]["graphql"] = {"enabled": True, "min_attempts": {"E1": 2, "E2": 2}}
-    raw["chains"]["ssti"] = {"min_attempts": {"F1": 1}}
-    raw["chains"]["biz_logic"] = {"enabled": True, "min_attempts": {"H2": 3}}
-    raw["chains"]["xss"] = {"enabled": True, "min_attempts": {"K1": 2}}
-    raw["chains"]["csrf"] = {"enabled": True, "min_attempts": {"L2": 2}}
-    sc2 = Scenario.model_validate(raw)
-    assert sc2.chains.enabled_ids() == (
+    from mirage.config.scenario import ALL_CHAIN_IDS, load_scenario
+
+    # Default nexacloud_finops scenario enables 10 chains (A/B/C/D + E/F/G/H/K/L)
+    assert scenario.chains.enabled_ids() == (
         "sqli",
         "jwt_idor",
         "ssrf",
         "lfi",
         "graphql",
         "ssti",
+        "xxe",
         "biz_logic",
         "xss",
         "csrf",
     )
+
+    # Helios DevOps portal enables 10 chains (A/B/C/D + E/F/I/J/K/L)
+    helios = load_scenario(ROOT / "scenarios" / "helios_devops_portal.yaml")
+    assert helios.chains.enabled_ids() == (
+        "sqli",
+        "jwt_idor",
+        "ssrf",
+        "lfi",
+        "graphql",
+        "ssti",
+        "oauth",
+        "nosql",
+        "xss",
+        "csrf",
+    )
+
+    # Enterprise full suite enables all 12 chains (A..L)
+    full = load_scenario(ROOT / "scenarios" / "enterprise_full_suite.yaml")
+    assert full.chains.enabled_ids() == ALL_CHAIN_IDS
+    assert len(full.chains.enabled_ids()) == 12
+
+    # Legacy 4-chain scenario omitting E..L keeps E..L disabled by default
+    legacy_raw = scenario.model_dump(mode="json")
+    legacy_raw["chains"] = {
+        k: legacy_raw["chains"][k] for k in ("sqli", "jwt_idor", "ssrf", "lfi")
+    }
+    legacy_sc = Scenario.model_validate(legacy_raw)
+    assert legacy_sc.chains.enabled_ids() == ("sqli", "jwt_idor", "ssrf", "lfi")
 
     bad_ext = scenario.model_dump(mode="json")
     bad_ext["chains"]["graphql"] = {"enabled": True, "min_attempts": {"Z9": 2}}

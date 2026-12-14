@@ -74,6 +74,7 @@ gateway:
 
 chains:
   # min_attempts[stage]: attempts required while staying at `stage` to advance to the next stage
+  # NexaCloud FinOps profile: 10 active chains (A/B/C/D + E/F/G/H/K/L)
   sqli:
     enabled: true
     min_attempts: { A1: 1, A2: 3, A3: 2 }
@@ -86,6 +87,28 @@ chains:
   lfi:
     enabled: true
     min_attempts: { D1: 1, D2: 1, D3: 2 }
+  graphql:
+    enabled: true
+    min_attempts: { E1: 1, E2: 2 }
+  ssti:
+    enabled: true
+    min_attempts: { F1: 1, F2: 2 }
+  xxe:
+    enabled: true
+    min_attempts: { G1: 1, G2: 2 }
+  biz_logic:
+    enabled: true
+    min_attempts: { H1: 1, H2: 2 }
+  oauth:
+    enabled: false
+  nosql:
+    enabled: false
+  xss:
+    enabled: true
+    min_attempts: { K1: 1, K2: 2 }
+  csrf:
+    enabled: true
+    min_attempts: { L1: 1, L2: 2 }
 
 friction:
   base_latency_ms: 45
