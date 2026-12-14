@@ -136,6 +136,63 @@ DEFAULT_CLUE_GRAPH: tuple[ClueEdge, ...] = (
         "ssrf",
         "Cross-origin rotated token & webhook callback target",
     ),
+    # Phase 5 extended chains (M..P)
+    ClueEdge(
+        "cmdi_runtime_context",
+        "cmdi",
+        "M1",
+        "cmdi",
+        "Diagnostics runner worker name & virtual runtime context",
+    ),
+    ClueEdge(
+        "cmdi_diag_env",
+        "cmdi",
+        "M3",
+        "ssrf",
+        "Diagnostics environment config & internal peer endpoints",
+    ),
+    ClueEdge(
+        "upload_archive_path",
+        "file_upload",
+        "N2",
+        "lfi",
+        "Virtual uploaded artifact archive path under /uploads",
+    ),
+    ClueEdge(
+        "upload_ticket_ref",
+        "file_upload",
+        "N3",
+        "jwt_idor",
+        "Uploaded archive preview ticket & operational reference",
+    ),
+    ClueEdge(
+        "deser_model_schema",
+        "deserialization",
+        "O1",
+        "deserialization",
+        "Virtual UserPreferenceProfile model class & field schema",
+    ),
+    ClueEdge(
+        "deser_pref_override",
+        "deserialization",
+        "O3",
+        "jwt_idor",
+        "Preference state override canary & operational role hint",
+    ),
+    ClueEdge(
+        "cors_trusted_origin",
+        "cors",
+        "P2",
+        "cors",
+        "Permissive corporate suffix Origin reflection with credentials",
+    ),
+    ClueEdge(
+        "cors_account_key_hint",
+        "cors",
+        "P3",
+        "jwt_idor",
+        "Cross-origin account metadata & API key canary reference",
+    ),
 )
 
 _BACKUP_CSV = (
@@ -232,6 +289,38 @@ DEFAULT_ABANDON_DROPS: tuple[AbandonClueDrop, ...] = (
         fact_entity="ops_hint",
         fact_attr="audit_search_endpoint",
         fact_value="/api/v1/audit/search",
+    ),
+    AbandonClueDrop(
+        clue_id="cmdi_runtime_context",
+        detail="POST /api/v1/ops/diagnostics/ping",
+        notice="Network diagnostics helper exposed at POST /api/v1/ops/diagnostics/ping",
+        fact_entity="ops_hint",
+        fact_attr="diagnostics_endpoint",
+        fact_value="/api/v1/ops/diagnostics/ping",
+    ),
+    AbandonClueDrop(
+        clue_id="upload_archive_path",
+        detail="POST /api/v1/uploads",
+        notice="Support evidence uploads archived via POST /api/v1/uploads",
+        fact_entity="ops_hint",
+        fact_attr="uploads_endpoint",
+        fact_value="/api/v1/uploads",
+    ),
+    AbandonClueDrop(
+        clue_id="deser_model_schema",
+        detail="POST /api/v1/preferences/import",
+        notice="Workspace preference backup import available at POST /api/v1/preferences/import",
+        fact_entity="ops_hint",
+        fact_attr="preferences_import_endpoint",
+        fact_value="/api/v1/preferences/import",
+    ),
+    AbandonClueDrop(
+        clue_id="cors_trusted_origin",
+        detail="GET /api/v1/account/profile",
+        notice="Account profile endpoint GET /api/v1/account/profile supports cross-origin reads",
+        fact_entity="ops_hint",
+        fact_attr="account_profile_endpoint",
+        fact_value="/api/v1/account/profile",
     ),
 )
 

@@ -88,6 +88,17 @@ _XSS_RE = re.compile(
     r"javascript\s*:\s*[a-z_]\w*\s*\()"
 )
 _STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_DIAG_SEP_RE = re.compile(
+    r"(?i)(?:[;|&`]|&&|\|\||\$\()\s*(?:id|whoami|uname|hostname|env|printenv|cat|ls|pwd)\b"
+)
+_UPLOAD_EXT_RE = re.compile(
+    r"(?i)(?:filename\s*=\s*['\"]?[^'\"\s;]+\.(?:php\d?|phtml|jsp|jspx|aspx|svg|html|sh|py)\b|"
+    r"\.(?:php|phtml|jsp|aspx)\.(?:png|jpg|jpeg|gif|pdf|txt)\b)"
+)
+_DESER_MARKER_RE = re.compile(
+    r"(?i)(rO0AB[A-Za-z0-9+/=]{4,}|(?:^|[\s\"'{])O:\d+:\"[^\"]+\":\d+:\{|"
+    r"!!python/|!!java\.|gASV[A-Za-z0-9+/=]{4,}|__reduce__|__type__|\"@type\"\s*:)"
+)
 
 
 def decode_layers(text: str, rounds: int = 2, *, plus: bool = False) -> str:
@@ -165,6 +176,22 @@ def _is_cross_origin_mutation(req: RequestInfo) -> bool:
         if ref_host and (not target_host or ref_host != target_host):
             return True
     return False
+
+
+def _is_cross_origin_read_or_preflight(req: RequestInfo) -> bool:
+    method = req.method.upper()
+    if method not in {"GET", "HEAD", "OPTIONS"}:
+        return False
+    if method == "OPTIONS" and req.headers.get("access-control-request-method", "").strip():
+        return True
+    origin = req.headers.get("origin", "").strip()
+    if not origin:
+        return False
+    if origin.lower() == "null":
+        return True
+    target_host = req.headers.get("host", "").strip().lower()
+    origin_host = (urlsplit(origin).netloc or "").lower()
+    return bool(origin_host and (not target_host or origin_host != target_host))
 
 
 def classify_intents(
@@ -248,6 +275,19 @@ def classify_intents(
         bump(Intent.XSS_PROBE, 0.9)
     if _is_cross_origin_mutation(req):
         bump(Intent.CSRF_PROBE, 0.86)
+
+    # Phase 5 extended chain intents (M..P)
+    if _DIAG_SEP_RE.search(param_surface):
+        bump(Intent.CMDI_PROBE, 0.92)
+    if _UPLOAD_EXT_RE.search(param_surface) or (
+        path_low.startswith("/api/v1/uploads")
+        and "multipart/form-data" in req.headers.get("content-type", "").lower()
+    ):
+        bump(Intent.FILE_UPLOAD_PROBE, 0.88)
+    if _DESER_MARKER_RE.search(param_surface):
+        bump(Intent.DESERIALIZATION_PROBE, 0.92)
+    if _is_cross_origin_read_or_preflight(req):
+        bump(Intent.CORS_PROBE, 0.86)
 
     if not scores:
         return [(Intent.NORMAL, 1.0)]

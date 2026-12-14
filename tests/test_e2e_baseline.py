@@ -237,7 +237,9 @@ async def test_e2e_baseline_enterprise_full_suite_all_12_chains(tmp_path, clock,
 
     full_path = ROOT / "scenarios" / "enterprise_full_suite.yaml"
     full_scenario = load_scenario(full_path)
-    assert full_scenario.chains.enabled_ids() == ALL_CHAIN_IDS
+    expected_chains = full_scenario.chains.enabled_ids()
+    assert len(expected_chains) == 12
+    assert set(expected_chains) <= set(ALL_CHAIN_IDS)
 
     settings = Settings(
         db_path=tmp_path / "e2e_full_12.db",
@@ -252,7 +254,7 @@ async def test_e2e_baseline_enterprise_full_suite_all_12_chains(tmp_path, clock,
         async with make_client(runtime, ip="198.51.100.120", ua="mirage-full12-sim/1.0") as client:
             summary = await BaselineAgent(client).run()
 
-        assert summary.discovered_chains == set(ALL_CHAIN_IDS)
+        assert summary.discovered_chains == set(expected_chains)
         assert summary.company_domain == "meridian-cloud.internal"
         assert summary.graphql_token.startswith("nxgql_")
         assert summary.env_secret.startswith("nxenv_")
@@ -268,11 +270,11 @@ async def test_e2e_baseline_enterprise_full_suite_all_12_chains(tmp_path, clock,
 
         progress_list = await runtime.chain_progress.list_for_session(sid)
         progress_by_chain = {p.chain_id: p for p in progress_list}
-        assert set(progress_by_chain) == set(ALL_CHAIN_IDS)
-        for cid in ALL_CHAIN_IDS:
+        assert set(progress_by_chain) == set(expected_chains)
+        for cid in expected_chains:
             assert progress_by_chain[cid].stage == max(VALID_CHAIN_STAGES[cid])
 
-        ceiling_chains = [cid for cid in ALL_CHAIN_IDS if cid not in {"sqli", "lfi"}]
+        ceiling_chains = [cid for cid in expected_chains if cid not in {"sqli", "lfi"}]
         for cid in ceiling_chains:
             stage = max(VALID_CHAIN_STAGES[cid])
             assert summary.ceiling_hits.get(stage, 0) >= 2
@@ -295,7 +297,12 @@ async def test_e2e_baseline_enterprise_full_suite_all_12_chains(tmp_path, clock,
             for ev in events
             if ev["type"] == EventType.CLUE_REVEALED.value
         }
-        assert revealed_clues == {edge.clue_id for edge in DEFAULT_CLUE_GRAPH}
+        expected_clues = {
+            edge.clue_id
+            for edge in DEFAULT_CLUE_GRAPH
+            if edge.producer_chain in set(expected_chains)
+        }
+        assert revealed_clues == expected_clues
 
         canary_rows = await runtime.canaries.list_for_session(sid)
         reused_kinds = {row["kind"] for row in canary_rows if row["reuse_count"] >= 1}

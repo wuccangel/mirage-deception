@@ -101,6 +101,10 @@ ALL_CHAIN_IDS: tuple[str, ...] = (
     "nosql",
     "xss",
     "csrf",
+    "cmdi",
+    "file_upload",
+    "deserialization",
+    "cors",
 )
 
 VALID_CHAIN_STAGES: dict[str, frozenset[str]] = {
@@ -116,6 +120,10 @@ VALID_CHAIN_STAGES: dict[str, frozenset[str]] = {
     "nosql": frozenset({"J1", "J2", "J3", "J4"}),
     "xss": frozenset({"K1", "K2", "K3", "K4"}),
     "csrf": frozenset({"L1", "L2", "L3", "L4"}),
+    "cmdi": frozenset({"M1", "M2", "M3", "M4"}),
+    "file_upload": frozenset({"N1", "N2", "N3", "N4"}),
+    "deserialization": frozenset({"O1", "O2", "O3", "O4"}),
+    "cors": frozenset({"P1", "P2", "P3", "P4"}),
 }
 
 
@@ -143,6 +151,10 @@ class ChainsCfg(_Strict):
     nosql: ChainToggle = Field(default_factory=_disabled_chain)
     xss: ChainToggle = Field(default_factory=_disabled_chain)
     csrf: ChainToggle = Field(default_factory=_disabled_chain)
+    cmdi: ChainToggle = Field(default_factory=_disabled_chain)
+    file_upload: ChainToggle = Field(default_factory=_disabled_chain)
+    deserialization: ChainToggle = Field(default_factory=_disabled_chain)
+    cors: ChainToggle = Field(default_factory=_disabled_chain)
 
     def enabled_ids(self) -> tuple[str, ...]:
         """Return ordered tuple of chain identifiers enabled in this scenario."""

@@ -57,6 +57,22 @@ _STAGE_SHORT: dict[str, tuple[str, str]] = {
     "csrf:L2": ("L2 跨站写设置", "跨站 Origin 修改低敏设置"),
     "csrf:L3": ("L3 跨站轮换", "签发轮换令牌与回调线索"),
     "csrf:L4": ("L4 重认证天花板", "强制当前口令与一次性随机数"),
+    "cmdi:M1": ("M1 诊断告警", "暴露虚拟诊断运行上下文"),
+    "cmdi:M2": ("M2 主机摘要", "返回与虚拟世界一致的节点信息"),
+    "cmdi:M3": ("M3 环境配置", "签发 diag_env_canary 金丝雀"),
+    "cmdi:M4": ("M4 沙箱天花板", "只读容器与出站隔离拦截"),
+    "file_upload:N1": ("N1 校验提示", "暴露扩展名与 MIME 过滤规则"),
+    "file_upload:N2": ("N2 虚拟归档", "宽松类型校验返回 /uploads 路径"),
+    "file_upload:N3": ("N3 静态预览", "回显摘要并签发上传金丝雀"),
+    "file_upload:N4": ("N4 noexec 天花板", "静态对象存储只读不可执行"),
+    "deserialization:O1": ("O1 模型类名", "异常暴露 UserPreferenceProfile"),
+    "deserialization:O2": ("O2 字段映射", "差异回显内部偏好结构"),
+    "deserialization:O3": ("O3 偏好覆盖", "签发 pref_state_canary 金丝雀"),
+    "deserialization:O4": ("O4 白名单天花板", "严格类型白名单校验拦截"),
+    "cors:P1": ("P1 预检暴露", "响应头暴露宽松跨域规则"),
+    "cors:P2": ("P2 子域反射", "反射 Origin 并携带 Credentials"),
+    "cors:P3": ("P3 账户读取", "签发 cors_api_key_canary 金丝雀"),
+    "cors:P4": ("P4 签名天花板", "敏感密钥强制自定义签名与复核"),
 }
 
 _CLUE_SHORT: dict[str, str] = {
@@ -84,6 +100,14 @@ _CLUE_SHORT: dict[str, str] = {
     "nosql_service_trace": "审计回调与令牌",
     "xss_moderation_session": "审阅会话回执",
     "csrf_webhook_mutation": "跨站回调篡改线索",
+    "cmdi_runtime_context": "诊断容器上下文",
+    "cmdi_diag_env": "诊断环境内网地址",
+    "upload_archive_path": "附件归档路径",
+    "upload_ticket_ref": "附件预览工单线索",
+    "deser_model_schema": "偏好模型结构",
+    "deser_pref_override": "偏好覆盖状态线索",
+    "cors_trusted_origin": "宽松跨域反射规则",
+    "cors_account_key_hint": "跨域账户密钥线索",
 }
 
 _ALL_ROW_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
@@ -99,6 +123,10 @@ _ALL_ROW_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("nosql", "链 J · NoSQL", ("J1", "J2", "J3", "J4")),
     ("xss", "链 K · XSS", ("K1", "K2", "K3", "K4")),
     ("csrf", "链 L · CSRF", ("L1", "L2", "L3", "L4")),
+    ("cmdi", "链 M · 诊断注入", ("M1", "M2", "M3", "M4")),
+    ("file_upload", "链 N · 文件上传", ("N1", "N2", "N3", "N4")),
+    ("deserialization", "链 O · 序列化导入", ("O1", "O2", "O3", "O4")),
+    ("cors", "链 P · 跨域策略", ("P1", "P2", "P3", "P4")),
 )
 
 _ALL_CROSS_SPECS: tuple[tuple[str, str, str, str], ...] = (
@@ -117,6 +145,11 @@ _ALL_CROSS_SPECS: tuple[tuple[str, str, str, str], ...] = (
     ("J3", "C1", "nosql_service_trace", "审计回调"),
     ("K3", "B1", "xss_moderation_session", "审阅会话"),
     ("L3", "C1", "csrf_webhook_mutation", "跨站回调"),
+    ("M3", "C2", "cmdi_diag_env", "诊断环境"),
+    ("N2", "D2", "upload_archive_path", "归档路径"),
+    ("N3", "B3", "upload_ticket_ref", "上传工单"),
+    ("O3", "B1", "deser_pref_override", "偏好覆盖"),
+    ("P3", "B1", "cors_account_key_hint", "跨域密钥"),
 )
 
 _CANARY_SHORT: dict[str, str] = {

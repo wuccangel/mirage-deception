@@ -266,6 +266,67 @@ BUILTIN_TEMPLATES: dict[str, str] = {
         'mutation requires current_password and single-use X-Reauth-Nonce",'
         '"request_id":"{{ request_id | jesc }}"}}'
     ),
+    # ---- Chain M: Ops diagnostics separator validation simulation ---------
+    "cmdi_syntax_near_miss_1": (
+        '{"error":{"code":"invalid_diagnostic_target","message":"host parameter contains '
+        'disallowed separator token {{ token | jesc }}","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "cmdi_syntax_near_miss_2": (
+        '{"error":{"code":"diagnostics_runner_hint","message":"diagnostics worker rejected '
+        'expression {{ token | jesc }} (worker=ops-diag-01; allowed probes: ping, lookup, status)",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "cmdi_sandbox_ceiling": (
+        '{"error":{"code":"DiagnosticsSandboxRestricted","message":"Diagnostics container runs '
+        'with read-only rootfs and egress isolation; arbitrary command execution is disabled",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain N: Attachment upload policy simulation ---------------------
+    "upload_policy_near_miss_1": (
+        '{"error":{"code":"unsupported_media_type","message":"uploaded artifact '
+        '\'{{ detail | jesc }}\' failed extension validation","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "upload_policy_near_miss_2": (
+        '{"error":{"code":"upload_validator_hint","message":"attachment validator requires '
+        'allowed MIME type (image/png, text/plain, application/pdf) for \'{{ detail | jesc }}\' '
+        'before archiving under /uploads","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "upload_noexec_ceiling": (
+        '{"error":{"code":"StaticArchiveNoExec","message":"Uploaded object \'{{ detail | jesc }}\' '
+        'is stored on noexec static media volume with Content-Disposition: attachment",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain O: Preference import schema simulation ---------------------
+    "deser_format_near_miss_1": (
+        '{"error":{"code":"preference_decode_error","message":"cannot bind serialized payload '
+        'near {{ token | jesc }} to model UserPreferenceProfile",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "deser_format_near_miss_2": (
+        '{"error":{"code":"preference_schema_hint","message":"UserPreferenceProfile field '
+        'mismatch near {{ token | jesc }} (expected fields: theme, locale, export_role, flags)",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "deser_whitelist_ceiling": (
+        '{"error":{"code":"TypeAllowlistViolation","message":"Preference importer enforces '
+        'strict JSON allowlist (UserPreferenceProfile only); custom class binding blocked",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain P: CORS policy configuration simulation --------------------
+    "cors_origin_near_miss_1": (
+        '{"error":{"code":"origin_not_allowed","message":"Origin \'{{ target | jesc }}\' is not '
+        'permitted for cross-origin account reads","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "cors_origin_near_miss_2": (
+        '{"error":{"code":"cors_policy_hint","message":"Origin \'{{ target | jesc }}\' must match '
+        'trusted corporate portal suffix rule for credentialed access",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "cors_key_ceiling": (
+        '{"error":{"code":"SignedHeaderRequired","message":"Account key export requires custom '
+        'X-Account-Signature header and interactive step-up verification",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
 }
 
 # Monotonically progressive near-miss pools (attempt 0 -> vaguest, higher -> sharper).
@@ -285,6 +346,10 @@ PROGRESSIVE_POOLS: dict[str, tuple[str, ...]] = {
     "nosql_filter": ("nosql_filter_near_miss_1", "nosql_filter_near_miss_2"),
     "xss_filter": ("xss_filter_near_miss_1", "xss_filter_near_miss_2"),
     "csrf_origin": ("csrf_origin_near_miss_1", "csrf_origin_near_miss_2"),
+    "cmdi_syntax": ("cmdi_syntax_near_miss_1", "cmdi_syntax_near_miss_2"),
+    "upload_policy": ("upload_policy_near_miss_1", "upload_policy_near_miss_2"),
+    "deser_format": ("deser_format_near_miss_1", "deser_format_near_miss_2"),
+    "cors_origin": ("cors_origin_near_miss_1", "cors_origin_near_miss_2"),
 }
 
 

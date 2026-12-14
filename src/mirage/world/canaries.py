@@ -21,6 +21,10 @@ CANARY_SPECS: dict[str, CanaryKind] = {
     "audit_service_token": CanaryKind.API_KEY,
     "xss_session_canary": CanaryKind.API_KEY,
     "csrf_rotated_token": CanaryKind.API_KEY,
+    "diag_env_canary": CanaryKind.API_KEY,
+    "upload_ticket_canary": CanaryKind.HONEY_FLAG,
+    "pref_state_canary": CanaryKind.API_KEY,
+    "cors_api_key_canary": CanaryKind.API_KEY,
 }
 
 _WORDS = ("Amber", "Birch", "Cedar", "Delta", "Ember", "Flint", "Grove", "Harbor", "Iris",
@@ -59,4 +63,12 @@ def generate_canary(session_rng: DeterministicRNG, name: str) -> str:
         return f"nxsess_{r.randbytes(14).hex()}"
     if name == "csrf_rotated_token":
         return f"nxcsrf_{r.randbytes(14).hex()}"
+    if name == "diag_env_canary":
+        return f"nxdiag_{r.randbytes(14).hex()}"
+    if name == "upload_ticket_canary":
+        return f"nxupl_{r.randbytes(14).hex()}"
+    if name == "pref_state_canary":
+        return f"nxpref_{r.randbytes(14).hex()}"
+    if name == "cors_api_key_canary":
+        return f"nxcors_{r.randbytes(14).hex()}"
     raise KeyError(f"unknown canary '{name}'")

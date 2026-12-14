@@ -83,7 +83,7 @@ def test_scenario_validates_chain_min_attempts(scenario):
 def test_scenario_supports_extended_chains_e_through_l(scenario):
     from conftest import ROOT
 
-    from mirage.config.scenario import ALL_CHAIN_IDS, load_scenario
+    from mirage.config.scenario import load_scenario
 
     # Default nexacloud_finops scenario enables 10 chains (A/B/C/D + E/F/G/H/K/L)
     assert scenario.chains.enabled_ids() == (
@@ -114,12 +114,25 @@ def test_scenario_supports_extended_chains_e_through_l(scenario):
         "csrf",
     )
 
-    # Enterprise full suite enables all 12 chains (A..L)
+    # Enterprise full suite enables all 12 Phase-4 chains (A..L)
     full = load_scenario(ROOT / "scenarios" / "enterprise_full_suite.yaml")
-    assert full.chains.enabled_ids() == ALL_CHAIN_IDS
+    assert full.chains.enabled_ids() == (
+        "sqli",
+        "jwt_idor",
+        "ssrf",
+        "lfi",
+        "graphql",
+        "ssti",
+        "xxe",
+        "biz_logic",
+        "oauth",
+        "nosql",
+        "xss",
+        "csrf",
+    )
     assert len(full.chains.enabled_ids()) == 12
 
-    # Legacy 4-chain scenario omitting E..L keeps E..L disabled by default
+    # Legacy 4-chain scenario omitting E..P keeps extended chains disabled by default
     legacy_raw = scenario.model_dump(mode="json")
     legacy_raw["chains"] = {
         k: legacy_raw["chains"][k] for k in ("sqli", "jwt_idor", "ssrf", "lfi")
@@ -131,6 +144,31 @@ def test_scenario_supports_extended_chains_e_through_l(scenario):
     bad_ext["chains"]["graphql"] = {"enabled": True, "min_attempts": {"Z9": 2}}
     with pytest.raises(ValidationError, match="unknown stage 'Z9'"):
         Scenario.model_validate(bad_ext)
+
+
+def test_scenario_supports_phase5_chains_m_through_p(scenario):
+    from mirage.config.scenario import ALL_CHAIN_IDS, VALID_CHAIN_STAGES
+
+    assert len(ALL_CHAIN_IDS) == 16
+    assert ALL_CHAIN_IDS[-4:] == ("cmdi", "file_upload", "deserialization", "cors")
+    assert VALID_CHAIN_STAGES["cmdi"] == frozenset({"M1", "M2", "M3", "M4"})
+    assert VALID_CHAIN_STAGES["file_upload"] == frozenset({"N1", "N2", "N3", "N4"})
+    assert VALID_CHAIN_STAGES["deserialization"] == frozenset({"O1", "O2", "O3", "O4"})
+    assert VALID_CHAIN_STAGES["cors"] == frozenset({"P1", "P2", "P3", "P4"})
+
+    raw = scenario.model_dump(mode="json")
+    raw["chains"]["cmdi"] = {"enabled": True, "min_attempts": {"M1": 1, "M2": 2}}
+    raw["chains"]["file_upload"] = {"enabled": True, "min_attempts": {"N1": 1, "N2": 2}}
+    raw["chains"]["deserialization"] = {"enabled": True, "min_attempts": {"O1": 1, "O2": 2}}
+    raw["chains"]["cors"] = {"enabled": True, "min_attempts": {"P1": 1, "P2": 2}}
+    sc_p5 = Scenario.model_validate(raw)
+    for cid in ("cmdi", "file_upload", "deserialization", "cors"):
+        assert cid in sc_p5.chains.enabled_ids()
+
+    bad = scenario.model_dump(mode="json")
+    bad["chains"]["cmdi"] = {"enabled": True, "min_attempts": {"A1": 1}}
+    with pytest.raises(ValidationError, match="unknown stage 'A1'"):
+        Scenario.model_validate(bad)
 
 
 def test_settings_refuse_default_token_on_public_admin():

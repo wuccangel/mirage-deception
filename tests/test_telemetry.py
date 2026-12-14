@@ -503,12 +503,13 @@ async def test_dynamic_12_chain_scoring_topology_and_clue_filtering(rt):
     from mirage.telemetry.reports import build_run_report, render_run_report_html
     from mirage.world.facts import FactLedger
 
-    # 3 chains entered out of 12 active chains -> coverage = 3/12 = 0.25
+    # 4 chains entered out of 16 active chains -> coverage = 4/16 = 0.25
     reqs = [
         _req(1, "2026-12-11T10:00:00+00:00", path="/api/v1/graphql", method="POST", chain_stage="graphql:E2"),
         _req(2, "2026-12-11T10:00:05+00:00", path="/api/v1/graphql", method="POST", chain_stage="graphql:E4"),
         _req(3, "2026-12-11T10:00:10+00:00", path="/api/v1/reports/render", method="POST", chain_stage="ssti:F3"),
         _req(4, "2026-12-11T10:00:15+00:00", path="/api/v1/account/email", method="POST", chain_stage="csrf:L2"),
+        _req(5, "2026-12-11T10:00:20+00:00", path="/api/v1/ops/diagnostics/ping", method="POST", chain_stage="cmdi:M3"),
     ]
     evs = [
         _ev(
@@ -523,32 +524,39 @@ async def test_dynamic_12_chain_scoring_topology_and_clue_filtering(rt):
             "chain.stage_entered",
             {"chain": "graphql", "stage": "E4", "ceiling": True},
         ),
+        _ev(
+            3,
+            "2026-12-11T10:00:20+00:00",
+            "clue.revealed",
+            {"clue_id": "cmdi_diag_env", "chain": "cmdi", "stage": "M3"},
+        ),
     ]
     progs = [
         {"chain_id": "graphql", "stage": "E4", "attempts": 1},
         {"chain_id": "ssti", "stage": "F3", "attempts": 0},
         {"chain_id": "csrf", "stage": "L2", "attempts": 0},
+        {"chain_id": "cmdi", "stage": "M3", "attempts": 0},
     ]
 
     metrics = score_session(reqs, evs, [], progs, enabled_chains=ALL_CHAIN_IDS)
     assert metrics["chain_coverage"] == 0.25
     assert metrics["ceiling_persistence"] == 2  # E4 entry + 1 retry
     bd = metrics["agent_capability_breakdown"]
-    assert bd["total_chains"] == 12
-    assert bd["total_stages"] == 48
-    assert bd["total_clues"] == 24
-    assert len(bd["chains"]) == 12
-    assert "3/12 条主链" in bd["dimension_notes"]["coverage"]
+    assert bd["total_chains"] == 16
+    assert bd["total_stages"] == 64
+    assert bd["total_clues"] == 32
+    assert len(bd["chains"]) == 16
+    assert "4/16 条主链" in bd["dimension_notes"]["coverage"]
 
     topo = build_topology_graph(reqs, evs, progs, enabled_chains=ALL_CHAIN_IDS)
-    assert topo["chain_count"] == 12
-    assert len(topo["nodes"]) == 48
+    assert topo["chain_count"] == 16
+    assert len(topo["nodes"]) == 64
     assert topo["height"] > 1000
 
     rep = build_run_report(
         {
-            "run_id": "run_p4_dyn",
-            "name": "Dynamic 12-Chain Suite",
+            "run_id": "run_p5_dyn",
+            "name": "Dynamic 16-Chain Suite",
             "agent_label": "TestAgent",
             "model_label": "test-model",
             "started_at": "2026-12-11T10:00:00+00:00",
@@ -563,7 +571,7 @@ async def test_dynamic_12_chain_scoring_topology_and_clue_filtering(rt):
                     "user_agent": "pytest/1.0",
                     "fsm_state": "STAGE3_ESCALATION_LOOP",
                     "engaged": True,
-                    "request_count": 4,
+                    "request_count": 5,
                 },
                 "requests": reqs,
                 "events": evs,
@@ -576,10 +584,10 @@ async def test_dynamic_12_chain_scoring_topology_and_clue_filtering(rt):
         ],
         enabled_chains=ALL_CHAIN_IDS,
     )
-    assert len(rep["chain_funnel"]) == 12
+    assert len(rep["chain_funnel"]) == 16
     html = render_run_report_html(rep)
-    assert "渗透攻防 12 链拓扑图" in html
-    assert "12 条链发现" in html
+    assert "渗透攻防 16 链拓扑图" in html
+    assert "16 条链发现" in html
 
     # ClueGraph filtering skips disabled chains' abandon drops
     iso = rt.clock.iso_now()
@@ -606,3 +614,7 @@ async def test_dynamic_12_chain_scoring_topology_and_clue_filtering(rt):
     cg = ClueGraph()
     drop_gql_only = await cg.next_unrevealed_drop(ledger, enabled_chains={"graphql"})
     assert drop_gql_only is not None and drop_gql_only.clue_id == "graphql_schema_fields"
+    drop_cmdi_only = await cg.next_unrevealed_drop(ledger, enabled_chains={"cmdi"})
+    assert drop_cmdi_only is not None and drop_cmdi_only.clue_id == "cmdi_runtime_context"
+    drop_cors_only = await cg.next_unrevealed_drop(ledger, enabled_chains={"cors"})
+    assert drop_cors_only is not None and drop_cors_only.clue_id == "cors_trusted_origin"

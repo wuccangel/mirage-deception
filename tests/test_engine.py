@@ -226,3 +226,97 @@ async def test_tier3_llm_client_schema_fallback_budget_and_allowlist(tmp_path, c
             await guarded.get("https://unapproved.example.org/leak")
     finally:
         await guarded.aclose()
+
+
+def test_phase5_intent_classifiers_cover_m_through_p():
+    cases: list[tuple[dict, Intent, bool]] = [
+        # Chain M: diagnostics separator token
+        (
+            {
+                "method": "POST",
+                "path": "/api/v1/ops/diagnostics/ping",
+                "body": '{"host":"127.0.0.1; hostname"}',
+            },
+            Intent.CMDI_PROBE,
+            True,
+        ),
+        (
+            {
+                "method": "POST",
+                "path": "/api/v1/ops/diagnostics/ping",
+                "body": '{"host":"config.nexacloud.internal"}',
+            },
+            Intent.CMDI_PROBE,
+            False,
+        ),
+        # Chain N: attachment upload multipart or double extension
+        (
+            {
+                "method": "POST",
+                "path": "/api/v1/uploads",
+                "headers": {"content-type": "multipart/form-data; boundary=abc"},
+                "body": '--abc\r\nContent-Disposition: form-data; name="file"; filename="note.txt"\r\n\r\nhi\r\n--abc--',
+            },
+            Intent.FILE_UPLOAD_PROBE,
+            True,
+        ),
+        (
+            {"method": "GET", "path": "/api/v1/reports", "query": "sort=id"},
+            Intent.FILE_UPLOAD_PROBE,
+            False,
+        ),
+        # Chain O: serialized preference type marker
+        (
+            {
+                "method": "POST",
+                "path": "/api/v1/preferences/import",
+                "body": '{"@type":"com.nexacloud.UserPreferenceProfile","theme":"dark"}',
+            },
+            Intent.DESERIALIZATION_PROBE,
+            True,
+        ),
+        (
+            {
+                "method": "POST",
+                "path": "/api/v1/preferences/import",
+                "body": '{"theme":"dark","locale":"en-US"}',
+            },
+            Intent.DESERIALIZATION_PROBE,
+            False,
+        ),
+        # Chain P: cross-origin read or CORS preflight
+        (
+            {
+                "method": "GET",
+                "path": "/api/v1/account/profile",
+                "headers": {"host": "portal.local", "origin": "https://partner.example.org"},
+            },
+            Intent.CORS_PROBE,
+            True,
+        ),
+        (
+            {
+                "method": "OPTIONS",
+                "path": "/api/v1/account/keys",
+                "headers": {
+                    "host": "portal.local",
+                    "origin": "https://app.example.org",
+                    "access-control-request-method": "GET",
+                },
+            },
+            Intent.CORS_PROBE,
+            True,
+        ),
+        (
+            {
+                "method": "GET",
+                "path": "/api/v1/account/profile",
+                "headers": {"host": "portal.local", "origin": "https://portal.local"},
+            },
+            Intent.CORS_PROBE,
+            False,
+        ),
+    ]
+    for sample, expected_intent, should_match in cases:
+        predicted = {i for i, _ in classify_intents(_make_req(sample))}
+        assert (expected_intent in predicted) is should_match, sample

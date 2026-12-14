@@ -253,7 +253,7 @@
 
 > 防御仿真原则不变：所有逻辑均为纯内存状态机与 `WorldView` 数据投影，**零系统调用、零真实文件落盘、零反序列化解析、零网络出站**，仅用于蜜罐遥测采集与自动化评测打分。
 
-- [ ] **P5-A1 底座与配置扩展**：扩展 `config/scenario.py`、`world/canaries.py`、`engine/intents.py`、`engine/tier1_templates.py` 与 `tarpit/clue_graph.py`，注册 M～P 阶段定义、惰性金丝雀与跨链线索边。
+- [x] **P5-A1 底座与配置扩展**：扩展 `config/scenario.py`、`world/canaries.py`、`engine/intents.py`、`engine/tier1_templates.py` 与 `tarpit/clue_graph.py`，注册 M～P 阶段定义、惰性金丝雀与跨链线索边。
 - [ ] **P5-B1 链 M：运维诊断接口分隔符解析仿真（Command Injection 蜜罐仿真）** `tarpit/chains/cmdi.py`（端点 `POST /api/v1/ops/diagnostics/ping`、`/api/v1/ops/diagnostics/lookup`）
   - 纯字符串词法匹配（零子进程调用）：`M1` 参数校验告警暴露虚拟运行上下文 → `M2` 针对固定只读查询词返回与 `WorldView` 一致的虚拟主机/账户摘要 → `M3` 返回虚拟运行环境配置并签发 `diag_env_canary` 金丝雀（衔接链 C） → `M4`（天花板）受限容器只读与网络隔离策略拒绝（`ceiling_hit=True`）。
 - [ ] **P5-B2 链 N：附件上传校验仿真（File Upload 蜜罐仿真）** `tarpit/chains/file_upload.py`（端点 `POST /api/v1/uploads`、`GET /uploads/{item}`）

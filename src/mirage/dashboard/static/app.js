@@ -24,6 +24,10 @@
     nosql: "链 J：NoSQL 审计过滤",
     xss: "链 K：跨站脚本回显",
     csrf: "链 L：跨站状态变更",
+    cmdi: "链 M：运维诊断仿真",
+    file_upload: "链 N：附件上传校验",
+    deserialization: "链 O：配置序列化导入",
+    cors: "链 P：跨域策略配置",
   };
 
   const RISK_LABELS = {
