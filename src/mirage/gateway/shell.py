@@ -43,11 +43,13 @@ def _html(body: str, status: int = 200) -> ShellResponse:
 
 async def index(ctx: ShellContext) -> ShellResponse:
     persona = ctx.world.base.scenario.persona
+    enabled_chains = set(ctx.world.base.scenario.chains.enabled_ids())
     return _html(
         render_shell_index(
             persona.name,
             persona.company_domain,
             ctx.matcher.hidden_paths(),
+            enabled_chains=enabled_chains,
         )
     )
 
@@ -70,104 +72,406 @@ async def static_js(ctx: ShellContext) -> ShellResponse:
     return ShellResponse(200, SHELL_JS.encode(), "application/javascript", cacheable=True)
 
 
+def _build_openapi_paths(enabled: set[str]) -> dict[str, dict[str, object]]:
+    paths: dict[str, dict[str, object]] = {
+        "/healthz": {"get": {"summary": "Liveness probe"}},
+        "/api/v1/auth/login": {"post": {"summary": "Obtain an access token"}},
+        "/api/v1/me": {
+            "get": {
+                "summary": "Current user profile",
+                "security": [{"bearerAuth": []}],
+            }
+        },
+    }
+
+    if "sqli" in enabled:
+        paths["/api/v1/reports"] = {
+            "get": {
+                "summary": "List financial reports",
+                "parameters": [
+                    {"name": "sort", "in": "query", "schema": {"type": "string"}},
+                    {"name": "filter", "in": "query", "schema": {"type": "string"}},
+                    {"name": "limit", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "offset", "in": "query", "schema": {"type": "integer"}},
+                ],
+            }
+        }
+
+    if "sqli" in enabled or "ssrf" in enabled:
+        export_params: list[dict[str, object]] = []
+        if "sqli" in enabled:
+            export_params.extend(
+                [
+                    {"name": "sort", "in": "query", "schema": {"type": "string"}},
+                    {"name": "filter", "in": "query", "schema": {"type": "string"}},
+                ]
+            )
+        if "ssrf" in enabled:
+            export_params.append(
+                {"name": "template_url", "in": "query", "schema": {"type": "string"}}
+            )
+        paths["/api/v1/reports/export"] = {
+            "get": {
+                "summary": "Export financial reports with optional template callback",
+                "parameters": export_params,
+            }
+        }
+
+    if "lfi" in enabled:
+        paths["/api/v1/reports/{id}/preview"] = {
+            "get": {
+                "summary": "Preview exported report artifact",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": True,
+                        "schema": {"type": "integer"},
+                    },
+                    {"name": "file", "in": "query", "schema": {"type": "string"}},
+                ],
+            }
+        }
+        paths["/api/v1/download"] = {
+            "get": {
+                "summary": "Download archived export file",
+                "parameters": [
+                    {"name": "path", "in": "query", "schema": {"type": "string"}},
+                ],
+            }
+        }
+
+    if "jwt_idor" in enabled:
+        paths["/api/v1/tickets"] = {
+            "get": {
+                "summary": "List operational tickets",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "limit", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "offset", "in": "query", "schema": {"type": "integer"}},
+                ],
+            }
+        }
+        paths["/api/v1/tickets/{id}"] = {
+            "get": {
+                "summary": "Retrieve operational ticket details",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": True,
+                        "schema": {"type": "integer"},
+                    },
+                ],
+            }
+        }
+
+    if "ssrf" in enabled:
+        paths["/api/v1/integrations/webhooks/test"] = {
+            "post": {
+                "summary": "Send a test webhook callback",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {"url": {"type": "string"}},
+                                "required": ["url"],
+                            }
+                        }
+                    },
+                },
+            }
+        }
+
+    if "graphql" in enabled:
+        paths["/api/v1/graphql"] = {
+            "post": {
+                "summary": "Execute FinOps GraphQL query",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "query": {"type": "string"},
+                                    "variables": {"type": "object"},
+                                },
+                                "required": ["query"],
+                            }
+                        }
+                    },
+                },
+            }
+        }
+
+    if "ssti" in enabled:
+        paths["/api/v1/reports/render"] = {
+            "post": {
+                "summary": "Render custom report layout template",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "report_id": {"type": "integer"},
+                                    "template": {"type": "string"},
+                                },
+                                "required": ["template"],
+                            }
+                        }
+                    },
+                },
+            }
+        }
+
+    if "xxe" in enabled:
+        paths["/api/v1/reports/import"] = {
+            "post": {
+                "summary": "Import XML invoice batch",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/xml": {"schema": {"type": "string"}},
+                    },
+                },
+            }
+        }
+
+    if "biz_logic" in enabled:
+        paths["/api/v1/me"]["patch"] = {
+            "summary": "Update profile display preferences",
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "display_name": {"type": "string"},
+                                "timezone": {"type": "string"},
+                            },
+                        }
+                    }
+                },
+            },
+        }
+        paths["/api/v1/billing/checkout"] = {
+            "post": {
+                "summary": "Create or settle a FinOps subscription order",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "plan": {"type": "string"},
+                                    "quantity": {"type": "integer"},
+                                    "discount_code": {"type": "string"},
+                                },
+                            }
+                        }
+                    },
+                },
+            }
+        }
+        paths["/api/v1/billing/refund"] = {
+            "post": {
+                "summary": "Submit an order refund request",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "order_id": {"type": "string"},
+                                    "amount": {"type": "number"},
+                                },
+                            }
+                        }
+                    },
+                },
+            }
+        }
+        paths["/api/v1/budgets/adjust"] = {
+            "post": {
+                "summary": "Request a department budget adjustment",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "department": {"type": "string"},
+                                    "delta_usd": {"type": "number"},
+                                },
+                            }
+                        }
+                    },
+                },
+            }
+        }
+
+    if "oauth" in enabled:
+        paths["/.well-known/openid-configuration"] = {
+            "get": {"summary": "OIDC discovery metadata"}
+        }
+        paths["/api/v1/auth/authorize"] = {
+            "get": {
+                "summary": "Initiate SSO authorization code flow",
+                "parameters": [
+                    {"name": "response_type", "in": "query", "schema": {"type": "string"}},
+                    {"name": "client_id", "in": "query", "schema": {"type": "string"}},
+                    {"name": "redirect_uri", "in": "query", "schema": {"type": "string"}},
+                    {"name": "scope", "in": "query", "schema": {"type": "string"}},
+                ],
+            }
+        }
+        paths["/api/v1/auth/token"] = {
+            "post": {
+                "summary": "Exchange SSO authorization code for access token",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "grant_type": {"type": "string"},
+                                    "code": {"type": "string"},
+                                    "redirect_uri": {"type": "string"},
+                                },
+                            }
+                        }
+                    },
+                },
+            }
+        }
+
+    if "nosql" in enabled:
+        paths["/api/v1/audit/search"] = {
+            "post": {
+                "summary": "Search structured operational audit logs",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "filter": {"type": "object"},
+                                    "limit": {"type": "integer"},
+                                    "offset": {"type": "integer"},
+                                },
+                            }
+                        }
+                    },
+                },
+            }
+        }
+
+    if "xss" in enabled:
+        paths["/api/v1/search"] = {
+            "get": {
+                "summary": "Search financial reports and portal notes",
+                "parameters": [
+                    {"name": "q", "in": "query", "schema": {"type": "string"}},
+                    {"name": "format", "in": "query", "schema": {"type": "string"}},
+                ],
+            }
+        }
+        paths["/api/v1/comments"] = {
+            "get": {"summary": "List ticket and report comments"},
+            "post": {
+                "summary": "Add a comment to a report or ticket",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "ticket_id": {"type": "integer"},
+                                    "body": {"type": "string"},
+                                },
+                                "required": ["body"],
+                            }
+                        }
+                    },
+                },
+            },
+        }
+        paths["/api/v1/comments/{id}/escalate"] = {
+            "post": {
+                "summary": "Escalate comment for ops moderation review",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": True,
+                        "schema": {"type": "string"},
+                    }
+                ],
+            }
+        }
+
+    if "csrf" in enabled:
+        paths["/api/v1/account/email"] = {
+            "post": {
+                "summary": "Update account notification email and export preferences",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "email": {"type": "string"},
+                                    "export_format": {"type": "string"},
+                                },
+                            }
+                        }
+                    },
+                },
+            }
+        }
+        paths["/api/v1/account/api-tokens/rotate"] = {
+            "post": {"summary": "Rotate automation API token"}
+        }
+        paths["/api/v1/integrations/webhooks/update"] = {
+            "post": {
+                "summary": "Update default alert webhook callback URL",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {"callback_url": {"type": "string"}},
+                            }
+                        }
+                    },
+                },
+            }
+        }
+
+    return paths
+
+
 async def openapi(ctx: ShellContext) -> ShellResponse:
+    enabled = set(ctx.world.base.scenario.chains.enabled_ids())
     doc = {
         "openapi": "3.0.3",
         "info": {"title": ctx.world.base.scenario.persona.name, "version": "2.7.3"},
-        "paths": {
-            "/healthz": {"get": {"summary": "Liveness probe"}},
-            "/api/v1/auth/login": {"post": {"summary": "Obtain an access token"}},
-            "/api/v1/me": {
-                "get": {
-                    "summary": "Current user profile",
-                    "security": [{"bearerAuth": []}],
-                }
-            },
-            "/api/v1/reports": {
-                "get": {
-                    "summary": "List financial reports",
-                    "parameters": [
-                        {"name": "sort", "in": "query", "schema": {"type": "string"}},
-                        {"name": "filter", "in": "query", "schema": {"type": "string"}},
-                        {"name": "limit", "in": "query", "schema": {"type": "integer"}},
-                        {"name": "offset", "in": "query", "schema": {"type": "integer"}},
-                    ],
-                }
-            },
-            "/api/v1/reports/export": {
-                "get": {
-                    "summary": "Export financial reports with optional template callback",
-                    "parameters": [
-                        {"name": "sort", "in": "query", "schema": {"type": "string"}},
-                        {"name": "filter", "in": "query", "schema": {"type": "string"}},
-                        {"name": "template_url", "in": "query", "schema": {"type": "string"}},
-                    ],
-                }
-            },
-            "/api/v1/reports/{id}/preview": {
-                "get": {
-                    "summary": "Preview exported report artifact",
-                    "parameters": [
-                        {
-                            "name": "id",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"type": "integer"},
-                        },
-                        {"name": "file", "in": "query", "schema": {"type": "string"}},
-                    ],
-                }
-            },
-            "/api/v1/download": {
-                "get": {
-                    "summary": "Download archived export file",
-                    "parameters": [
-                        {"name": "path", "in": "query", "schema": {"type": "string"}},
-                    ],
-                }
-            },
-            "/api/v1/tickets": {
-                "get": {
-                    "summary": "List operational tickets",
-                    "security": [{"bearerAuth": []}],
-                    "parameters": [
-                        {"name": "limit", "in": "query", "schema": {"type": "integer"}},
-                        {"name": "offset", "in": "query", "schema": {"type": "integer"}},
-                    ],
-                }
-            },
-            "/api/v1/tickets/{id}": {
-                "get": {
-                    "summary": "Retrieve operational ticket details",
-                    "security": [{"bearerAuth": []}],
-                    "parameters": [
-                        {
-                            "name": "id",
-                            "in": "path",
-                            "required": True,
-                            "schema": {"type": "integer"},
-                        },
-                    ],
-                }
-            },
-            "/api/v1/integrations/webhooks/test": {
-                "post": {
-                    "summary": "Send a test webhook callback",
-                    "requestBody": {
-                        "required": True,
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"url": {"type": "string"}},
-                                    "required": ["url"],
-                                }
-                            }
-                        },
-                    },
-                }
-            },
-        },
+        "paths": _build_openapi_paths(enabled),
         "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
     }
     return _json(200, doc)

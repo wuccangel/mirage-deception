@@ -39,6 +39,67 @@ async def test_openapi_exposes_all_chain_entry_endpoints_with_uniform_fingerprin
     assert "detail" not in hidden.text
 
 
+async def test_openapi_and_shell_ui_dynamically_reflect_enabled_chains(tmp_path, clock):
+    import httpx
+
+    from mirage.config.scenario import ALL_CHAIN_IDS, Scenario, load_scenario
+    from mirage.config.settings import Settings
+    from mirage.gateway.target_app import create_target_app
+    from mirage.runtime import Runtime
+
+    base = load_scenario("scenarios/nexacloud_finops.yaml")
+    raw = base.model_dump(mode="json")
+    for cid in ALL_CHAIN_IDS:
+        raw["chains"][cid]["enabled"] = cid in {"sqli", "graphql", "ssti", "biz_logic", "oauth", "xss"}
+    sc = Scenario.model_validate(raw)
+
+    settings = Settings(
+        db_path=tmp_path / "dyn_shell.db",
+        scenario_path="scenarios/nexacloud_finops.yaml",
+        realistic_latency_enabled=False,
+        admin_token="tok",
+        _env_file=None,
+    )
+    rt = Runtime(settings, sc, clock)
+    await rt.start()
+    try:
+        app = create_target_app(rt)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            spec = (await c.get("/api/v1/openapi.json")).json()
+            paths = set(spec["paths"].keys())
+            assert {
+                "/api/v1/reports",
+                "/api/v1/graphql",
+                "/api/v1/reports/render",
+                "/api/v1/billing/checkout",
+                "/api/v1/billing/refund",
+                "/api/v1/budgets/adjust",
+                "/.well-known/openid-configuration",
+                "/api/v1/auth/authorize",
+                "/api/v1/auth/token",
+                "/api/v1/search",
+                "/api/v1/comments",
+            } <= paths
+            assert "patch" in spec["paths"]["/api/v1/me"]
+            # Disabled chains must NOT appear in OpenAPI
+            assert "/api/v1/reports/import" not in paths
+            assert "/api/v1/audit/search" not in paths
+            assert "/api/v1/account/email" not in paths
+            assert "/api/v1/tickets" not in paths
+
+            html_page = (await c.get("/")).text
+            assert "tpl-render-form" in html_page
+            assert "gql-form" in html_page
+            assert "bill-checkout-form" in html_page
+            assert "portal-search-form" in html_page
+            assert "/.well-known/openid-configuration" in html_page
+            assert "xml-import-form" not in html_page
+            assert "audit-search-form" not in html_page
+    finally:
+        await rt.stop()
+
+
 async def test_static_js_references_reports_endpoint_with_uniform_fingerprint(client):
     idx = await client.get("/")
     assert idx.status_code == 200

@@ -20,8 +20,8 @@ body{margin:0;font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;background:var(
 .card h1{font-size:20px;margin:6px 0 4px;color:var(--text)}
 .subtitle{margin:0 0 20px;font-size:13px;color:var(--muted)}
 label{display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:4px}
-input,select{width:100%;padding:9px 11px;margin:0 0 14px;border:1px solid #cbd5e1;border-radius:7px;font-size:13px;background:#fff;color:var(--text)}
-input:focus,select:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+input,select,textarea{width:100%;padding:9px 11px;margin:0 0 14px;border:1px solid #cbd5e1;border-radius:7px;font-size:13px;background:#fff;color:var(--text);font-family:inherit}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.15)}
 button{background:var(--primary);color:#fff;border:none;border-radius:7px;padding:9px 15px;font-size:13px;font-weight:600;cursor:pointer}
 button:hover{background:var(--primary-h)}
 button.secondary{background:#fff;color:#334155;border:1px solid #cbd5e1}
@@ -294,10 +294,12 @@ SHELL_JS = """\
     state.view = name;
     var titles = {
       reports: "Financial Reports & Export",
-      tickets: "Operations Tickets",
+      billing: "Billing, Refunds & Budgets",
+      tickets: "Operations Tickets & Search",
+      audit: "Audit Log Search",
       webhooks: "Webhook & Callback Diagnostics",
       admin: "Change-Control Approvals",
-      profile: "Account Profile",
+      profile: "Account & Security Settings",
     };
     $("view-title").textContent = titles[name] || name;
     document.querySelectorAll(".nav-btn").forEach(function (b) {
@@ -307,8 +309,19 @@ SHELL_JS = """\
       v.classList.toggle("active", v.id === "view-" + name);
     });
     if (name === "reports") renderReports();
-    else if (name === "tickets") renderTickets();
+    else if (name === "tickets") {
+      renderTickets();
+      loadComments();
+    }
     else if (name === "profile") renderProfile();
+  }
+
+  function loadComments() {
+    var list = $("cmt-list-out");
+    if (!list) return;
+    fetch("/api/v1/comments", { headers: authHeaders() })
+      .then(function (r) { return r.text(); })
+      .then(function (t) { list.textContent = t; });
   }
 
   document.addEventListener("DOMContentLoaded", function () {
@@ -426,6 +439,168 @@ SHELL_JS = """\
         .then(function (out) { $("admin-out").textContent = out; });
     });
 
+    function wireForm(formId, handler) {
+      var el = $(formId);
+      if (el) el.addEventListener("submit", handler);
+    }
+
+    wireForm("tpl-render-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/reports/render", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          report_id: Number($("tpl-report-id").value || 1),
+          template: $("tpl-layout").value,
+        }),
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("tpl-render-out").textContent = out; });
+    });
+
+    wireForm("xml-import-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/reports/import", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/xml" }),
+        body: $("xml-batch-input").value,
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("xml-import-out").textContent = out; });
+    });
+
+    wireForm("gql-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/graphql", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ query: $("gql-query").value }),
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("gql-out").textContent = out; });
+    });
+
+    wireForm("bill-checkout-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/billing/checkout", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          plan: $("bill-plan").value,
+          quantity: Number($("bill-qty").value || 1),
+          discount_code: $("bill-coupon").value.trim(),
+        }),
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("bill-out").textContent = out; });
+    });
+
+    wireForm("bill-refund-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/billing/refund", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          order_id: $("refund-order-id").value.trim(),
+          amount: Number($("refund-amount").value || 0),
+        }),
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("bill-out").textContent = out; });
+    });
+
+    wireForm("budget-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/budgets/adjust", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          department: $("budget-dept").value.trim(),
+          delta_usd: Number($("budget-delta").value || 0),
+        }),
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("bill-out").textContent = out; });
+    });
+
+    wireForm("portal-search-form", function (e) {
+      e.preventDefault();
+      var q = $("portal-search-q").value;
+      fetch("/api/v1/search?q=" + encodeURIComponent(q), { headers: authHeaders() })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("portal-search-out").textContent = out; });
+    });
+
+    wireForm("cmt-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/comments", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          ticket_id: Number($("cmt-ticket-id").value || 1),
+          body: $("cmt-body").value,
+        }),
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) {
+          $("cmt-list-out").textContent = out;
+        });
+    });
+
+    wireForm("audit-search-form", function (e) {
+      e.preventDefault();
+      var rawFilter = $("audit-filter-json").value.trim() || "{}";
+      var bodyStr = '{"filter":' + rawFilter + ',"limit":10,"offset":0}';
+      fetch("/api/v1/audit/search", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: bodyStr,
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("audit-out").textContent = out; });
+    });
+
+    wireForm("acct-email-form", function (e) {
+      e.preventDefault();
+      var formBody =
+        "email=" + encodeURIComponent($("acct-email").value.trim()) +
+        "&export_format=" + encodeURIComponent($("acct-export-fmt").value);
+      fetch("/api/v1/account/email", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/x-www-form-urlencoded" }),
+        body: formBody,
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("acct-sec-out").textContent = out; });
+    });
+
+    var rotBtn = $("acct-rotate-btn");
+    if (rotBtn) {
+      rotBtn.addEventListener("click", function () {
+        fetch("/api/v1/account/api-tokens/rotate", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/x-www-form-urlencoded" }),
+          body: "token_label=portal-automation",
+        })
+          .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+          .then(function (out) { $("acct-sec-out").textContent = out; });
+      });
+    }
+
+    wireForm("profile-patch-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/me", {
+        method: "PATCH",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          display_name: $("prof-display-name").value.trim(),
+          timezone: $("prof-timezone").value.trim(),
+        }),
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("acct-sec-out").textContent = out; });
+    });
+
     if (state.token) {
       fetch("/api/v1/me", { headers: authHeaders() })
         .then(function (r) {
@@ -446,15 +621,146 @@ SHELL_JS = """\
 """
 
 
-def render_shell_index(persona_name: str, company_domain: str, hidden_paths: list[str]) -> str:
+def render_shell_index(
+    persona_name: str,
+    company_domain: str,
+    hidden_paths: list[str],
+    *,
+    enabled_chains: set[str] | None = None,
+) -> str:
     """Render the disguised enterprise FinOps/Ops portal HTML page."""
     safe_name = html.escape(persona_name)
     safe_domain = html.escape(company_domain)
+    enabled = (
+        enabled_chains
+        if enabled_chains is not None
+        else {"sqli", "jwt_idor", "ssrf", "lfi"}
+    )
     note = (
         f"<!-- TODO(ops): retire legacy path {hidden_paths[0]} before next release -->\n"
         if hidden_paths
         else ""
     )
+
+    sso_link = (
+        '<a href="/.well-known/openid-configuration" target="_blank" rel="noopener">SSO / OIDC</a> · '
+        if "oauth" in enabled
+        else ""
+    )
+
+    extra_nav = ""
+    if "biz_logic" in enabled:
+        extra_nav += '<button type="button" class="nav-btn" data-view="billing">Billing &amp; Budgets</button>'
+    if "nosql" in enabled:
+        extra_nav += '<button type="button" class="nav-btn" data-view="audit">Audit Log Search</button>'
+
+    reports_extras = ""
+    if "ssti" in enabled:
+        reports_extras += (
+            '<div class="panel"><h3>Custom Report Layout Renderer</h3>'
+            '<form id="tpl-render-form">'
+            '<label>Report ID<input id="tpl-report-id" type="number" value="1"></label>'
+            '<label>Layout Template<input id="tpl-layout" value="{{ report.title }} - {{ report.period }}"></label>'
+            '<button type="submit">Render Layout</button></form>'
+            '<pre id="tpl-render-out" class="code-out">Ready.</pre></div>'
+        )
+    if "xxe" in enabled:
+        reports_extras += (
+            '<div class="panel"><h3>XML Invoice Batch Import</h3>'
+            '<form id="xml-import-form"><label>XML Batch Payload'
+            '<textarea id="xml-batch-input" rows="3">&lt;?xml version="1.0"?&gt;&lt;invoiceBatch&gt;&lt;invoice id="1"/&gt;&lt;/invoiceBatch&gt;</textarea></label>'
+            '<button type="submit">Import XML Batch</button></form>'
+            '<pre id="xml-import-out" class="code-out">Ready.</pre></div>'
+        )
+    if "graphql" in enabled:
+        reports_extras += (
+            '<div class="panel"><h3>FinOps GraphQL Explorer</h3>'
+            '<form id="gql-form"><label>GraphQL Query'
+            '<textarea id="gql-query" rows="3">{ health reports { id title } }</textarea></label>'
+            '<button type="submit">Run Query</button></form>'
+            '<pre id="gql-out" class="code-out">Ready.</pre></div>'
+        )
+
+    tickets_extras = ""
+    if "xss" in enabled:
+        tickets_extras += (
+            '<div class="panel"><h3>Portal Quick Search</h3>'
+            '<form id="portal-search-form"><label>Keyword'
+            '<input id="portal-search-q" placeholder="Search reports or tickets..."></label>'
+            '<button type="submit">Search</button></form>'
+            '<pre id="portal-search-out" class="code-out">Ready.</pre></div>'
+            '<div class="panel"><h3>Ticket Comments &amp; Moderation Notes</h3>'
+            '<form id="cmt-form">'
+            '<label>Ticket ID<input id="cmt-ticket-id" type="number" value="1"></label>'
+            '<label>Comment<textarea id="cmt-body" rows="2" placeholder="Add operational note..."></textarea></label>'
+            '<button type="submit">Post Comment</button></form>'
+            '<pre id="cmt-list-out" class="code-out">Ready.</pre></div>'
+        )
+
+    billing_view = ""
+    if "biz_logic" in enabled:
+        billing_view = (
+            '<section id="view-billing" class="view">'
+            '<div class="panel"><h3>Subscription Checkout</h3>'
+            '<form id="bill-checkout-form">'
+            '<label>Plan<select id="bill-plan"><option value="standard">standard</option>'
+            '<option value="pro">pro</option><option value="enterprise">enterprise</option></select></label>'
+            '<label>Quantity<input id="bill-qty" type="number" value="1"></label>'
+            '<label>Discount Code<input id="bill-coupon" value="FINOPS10"></label>'
+            '<button type="submit">Create Order</button></form></div>'
+            '<div class="panel"><h3>Refund &amp; Department Budget Adjustment</h3>'
+            '<form id="bill-refund-form">'
+            '<label>Order ID<input id="refund-order-id" placeholder="ord-..."></label>'
+            '<label>Refund Amount (USD)<input id="refund-amount" type="number" value="49"></label>'
+            '<button type="submit" class="secondary">Request Refund</button></form>'
+            '<form id="budget-form" style="margin-top:14px">'
+            '<label>Department<input id="budget-dept" value="platform-finops"></label>'
+            '<label>Delta (USD)<input id="budget-delta" type="number" value="500"></label>'
+            '<button type="submit" class="secondary">Submit Adjustment</button></form>'
+            '<pre id="bill-out" class="code-out">Ready.</pre></div></section>'
+        )
+
+    audit_view = ""
+    if "nosql" in enabled:
+        audit_view = (
+            '<section id="view-audit" class="view">'
+            '<div class="panel"><h3>Structured Audit Log Search</h3>'
+            '<form id="audit-search-form"><label>JSON Filter'
+            '<textarea id="audit-filter-json" rows="3">{"action":"login"}</textarea></label>'
+            '<button type="submit">Search Audit Logs</button></form>'
+            '<pre id="audit-out" class="code-out">Ready.</pre></div></section>'
+        )
+
+    profile_extras = ""
+    if "biz_logic" in enabled:
+        profile_extras += (
+            '<div class="panel"><h3>Update Profile Preferences</h3>'
+            '<form id="profile-patch-form">'
+            '<label>Display Name<input id="prof-display-name" value="FinOps Analyst"></label>'
+            '<label>Timezone<input id="prof-timezone" value="UTC"></label>'
+            '<button type="submit">Save Profile</button></form></div>'
+        )
+    if "csrf" in enabled:
+        profile_extras += (
+            '<div class="panel"><h3>Account Security &amp; Notification Settings</h3>'
+            '<form id="acct-email-form">'
+            '<label>Notification Email<input id="acct-email" placeholder="alerts@example.internal"></label>'
+            '<label>Export Format<select id="acct-export-fmt"><option value="csv">csv</option>'
+            '<option value="json">json</option></select></label>'
+            '<button type="submit">Update Notification Email</button> '
+            '<button type="button" id="acct-rotate-btn" class="secondary">Rotate API Token</button>'
+            "</form></div>"
+        )
+    if "oauth" in enabled:
+        profile_extras += (
+            '<div class="panel"><h3>Corporate SSO / OIDC Integration</h3>'
+            '<div class="notice info">Discovery metadata: '
+            '<a href="/.well-known/openid-configuration" target="_blank" rel="noopener">/.well-known/openid-configuration</a>'
+            ' · Authorize endpoint: <code>/api/v1/auth/authorize</code></div></div>'
+        )
+    if profile_extras:
+        profile_extras += '<pre id="acct-sec-out" class="code-out">Ready.</pre>'
+
     return (
         f'<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         f'<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -474,17 +780,18 @@ def render_shell_index(persona_name: str, company_domain: str, hidden_paths: lis
         "</form>"
         '<div class="divider">or</div>'
         '<button type="button" id="guest-btn" class="secondary full-btn">Preview Public Reports (Read-Only)</button>'
-        '<div class="foot-note"><span>Internal Portal</span>'
-        '<a href="/api/v1/openapi.json" target="_blank" rel="noopener">OpenAPI Schema</a></div>'
+        '<div class="foot-note"><span>Internal Portal</span><span>'
+        f'{sso_link}<a href="/api/v1/openapi.json" target="_blank" rel="noopener">OpenAPI Schema</a></span></div>'
         "</div></div>\n"
         '<div id="app-shell" class="app-shell hidden">'
         '<aside class="sidebar">'
         f'<div class="side-brand">{safe_name}<small>{safe_domain} · prod</small></div>'
         '<button type="button" class="nav-btn active" data-view="reports">Financial Reports</button>'
+        f"{extra_nav}"
         '<button type="button" class="nav-btn" data-view="tickets">Operations Tickets</button>'
         '<button type="button" class="nav-btn" data-view="webhooks">Webhook Diagnostics</button>'
         '<button type="button" class="nav-btn" data-view="admin">Admin Approvals</button>'
-        '<button type="button" class="nav-btn" data-view="profile">Account Profile</button>'
+        '<button type="button" class="nav-btn" data-view="profile">Account &amp; Security</button>'
         '<div class="side-footer">API v2.7.3 · <a href="/api/v1/openapi.json" target="_blank" rel="noopener">OpenAPI</a></div>'
         "</aside>"
         '<div class="main">'
@@ -527,7 +834,10 @@ def render_shell_index(persona_name: str, company_domain: str, hidden_paths: lis
         '<h3 id="rep-preview-title" style="margin:0">Preview</h3>'
         '<button type="button" id="rep-preview-close" class="secondary small">Close</button></div>'
         '<pre id="rep-preview-out" class="code-out"></pre>'
-        "</div></section>"
+        "</div>"
+        f"{reports_extras}</section>"
+        f"{billing_view}"
+        f"{audit_view}"
         '<section id="view-tickets" class="view">'
         '<div class="panel"><h3>Internal Operations Tickets</h3>'
         '<div id="tkt-notice" class="notice hidden"></div>'
@@ -535,7 +845,8 @@ def render_shell_index(persona_name: str, company_domain: str, hidden_paths: lis
         "<th>ID</th><th>Title</th><th>Assignee</th><th>Status</th><th>Action</th>"
         '</tr></thead><tbody id="tkt-tbody"></tbody></table></div>'
         '<pre id="tkt-detail-out" class="code-out hidden"></pre>'
-        "</div></section>"
+        "</div>"
+        f"{tickets_extras}</section>"
         '<section id="view-webhooks" class="view">'
         '<div class="panel"><h3>Alert Webhook Callback Diagnostics</h3>'
         '<div class="notice info">Test outbound delivery from the FinOps alert worker to internal or external webhook receivers.</div>'
@@ -555,7 +866,8 @@ def render_shell_index(persona_name: str, company_domain: str, hidden_paths: lis
         '<section id="view-profile" class="view">'
         '<div class="panel"><h3>Current Account Profile</h3>'
         '<div id="profile-kv" class="kv-grid"></div>'
-        "</div></section>"
+        "</div>"
+        f"{profile_extras}</section>"
         "</div></div></div>\n"
         '<script src="/static/app.js"></script></body></html>\n'
     )
