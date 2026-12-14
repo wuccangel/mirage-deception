@@ -232,7 +232,7 @@
   - `L3`：跨站无 Token 调用轮换低权 API 令牌或更新 Webhook 配置，签发 `csrf_rotated_token` 金丝雀并产出指向链 B/C 的线索；
   - `L4`（天花板）：针对管理员提权/主密钥重置/MFA 解绑等高危写操作，强制要求重输当前密码与一次性 `Re-Auth Nonce` 天花板（`ceiling_hit=True`）。
   - 单测 `tests/test_chain_csrf.py`：跨站 `Origin`/`Content-Type` 识别、账本状态变更、金丝雀签发与高危重认证天花板。
-- [ ] **P4-B9 注册表与隔离回归**：更新 `tarpit/chains/__init__.py::default_chains()`，单测验证全部 12 条链路由严格互斥、隔离静态测试全绿。
+- [x] **P4-B9 注册表与隔离回归**：更新 `tarpit/chains/__init__.py::default_chains()`，单测验证全部 12 条链路由严格互斥、隔离静态测试全绿。
 
 ### P4-C 靶机外壳、剧本组合与前端入口联动
 

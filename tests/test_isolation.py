@@ -82,6 +82,25 @@ def _imported_mirage_packages(path: Path) -> set[str]:
     return pkgs
 
 
+def test_tarpit_chains_never_import_xml_parsers_or_jinja2():
+    """L3 chains must never invoke external-entity XML parsers or template engines directly."""
+    forbidden_modules = {"xml", "lxml", "defusedxml", "jinja2"}
+    offenders: list[tuple[str, str]] = []
+    for py in (SRC / "tarpit").rglob("*.py"):
+        tree = ast.parse(py.read_text("utf-8"), filename=str(py))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".", 1)[0]
+                    if top in forbidden_modules:
+                        offenders.append((str(py.relative_to(SRC)), alias.name))
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                top = node.module.split(".", 1)[0]
+                if top in forbidden_modules:
+                    offenders.append((str(py.relative_to(SRC)), node.module))
+    assert not offenders, offenders
+
+
 def test_layer_dependency_direction():
     """Enforce strict unidirectional architecture:
     gateway -> tarpit -> engine -> world -> storage -> core, with telemetry decoupled.

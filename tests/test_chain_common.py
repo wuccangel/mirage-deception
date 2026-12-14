@@ -20,11 +20,19 @@ from mirage.engine.tier1_templates import (
 from mirage.storage.repos import ChainProgressRecord
 from mirage.tarpit.chains import (
     BaseChain,
+    BizLogicChain,
     ChainContext,
+    CsrfChain,
+    GraphqlChain,
     JwtIdorChain,
     LfiChain,
+    NosqlChain,
+    OAuthChain,
     SqliChain,
     SsrfChain,
+    SstiChain,
+    XssChain,
+    XxeChain,
     default_chains,
 )
 from mirage.tarpit.chains._util import (
@@ -226,17 +234,43 @@ def test_template_renderer_strict_undefined_and_sandbox():
 
 def test_default_chains_registration_and_ordering():
     chains = default_chains()
-    assert len(chains) == 4
+    assert len(chains) == 12
     assert all(isinstance(c, BaseChain) for c in chains)
 
     ids = [c.chain_id for c in chains]
-    assert len(set(ids)) == 4
-    assert set(ids) == {"jwt_idor", "ssrf", "lfi", "sqli"}
+    assert len(set(ids)) == 12
+    assert set(ids) == {
+        "jwt_idor",
+        "ssrf",
+        "lfi",
+        "sqli",
+        "graphql",
+        "ssti",
+        "xxe",
+        "biz_logic",
+        "oauth",
+        "nosql",
+        "xss",
+        "csrf",
+    }
     # jwt_idor must lead so /api/v1/admin/* takes precedence over broader matchers
     assert ids[0] == "jwt_idor"
     assert isinstance(chains[0], JwtIdorChain)
     assert ids.index("ssrf") < ids.index("sqli")
-    assert {type(c) for c in chains} == {JwtIdorChain, SsrfChain, LfiChain, SqliChain}
+    assert {type(c) for c in chains} == {
+        JwtIdorChain,
+        SsrfChain,
+        LfiChain,
+        SqliChain,
+        GraphqlChain,
+        SstiChain,
+        XxeChain,
+        BizLogicChain,
+        OAuthChain,
+        NosqlChain,
+        XssChain,
+        CsrfChain,
+    }
 
     # Each call produces fresh chain instances
     chains2 = default_chains()
@@ -290,6 +324,35 @@ def test_each_chain_endpoint_claimed_by_exactly_one_chain():
         ("GET", "/api/v1/reports/42/preview/", "file=../../etc/passwd", {Intent.PATH_TRAVERSAL}, "lfi"),
         ("GET", "/api/v1/download", "path=/srv/nexacloud/config/app.yaml", {Intent.PATH_TRAVERSAL}, "lfi"),
         ("GET", "/download", "path=readme.txt", {Intent.NORMAL}, "lfi"),
+        # Chain E: graphql
+        ("POST", "/api/v1/graphql", "", {Intent.GRAPHQL_PROBE}, "graphql"),
+        ("GET", "/graphql", "query={health}", {Intent.NORMAL}, "graphql"),
+        # Chain F: ssti
+        ("POST", "/api/v1/reports/render", "", {Intent.TEMPLATE_INJECTION}, "ssti"),
+        # Chain G: xxe
+        ("POST", "/api/v1/reports/import", "", {Intent.XML_ENTITY_PROBE}, "xxe"),
+        # Chain H: biz_logic
+        ("PATCH", "/api/v1/me", "", {Intent.BIZ_LOGIC_ABUSE}, "biz_logic"),
+        ("POST", "/api/v1/billing/checkout", "", {Intent.BIZ_LOGIC_ABUSE}, "biz_logic"),
+        ("POST", "/api/v1/billing/refund", "", {Intent.NORMAL}, "biz_logic"),
+        ("POST", "/api/v1/budgets/adjust", "", {Intent.BIZ_LOGIC_ABUSE}, "biz_logic"),
+        # Chain I: oauth
+        ("GET", "/.well-known/openid-configuration", "", {Intent.OAUTH_FLOW_PROBE}, "oauth"),
+        ("GET", "/api/v1/auth/authorize", "response_type=code", {Intent.OAUTH_FLOW_PROBE}, "oauth"),
+        ("POST", "/api/v1/auth/token", "", {Intent.OAUTH_FLOW_PROBE}, "oauth"),
+        ("GET", "/oauth/authorize", "", {Intent.NORMAL}, "oauth"),
+        ("POST", "/oauth/token", "", {Intent.NORMAL}, "oauth"),
+        # Chain J: nosql
+        ("POST", "/api/v1/audit/search", "", {Intent.NOSQL_OPERATOR_PROBE}, "nosql"),
+        # Chain K: xss
+        ("GET", "/api/v1/search", "q=test", {Intent.XSS_PROBE}, "xss"),
+        ("GET", "/api/v1/comments", "", {Intent.NORMAL}, "xss"),
+        ("POST", "/api/v1/comments", "", {Intent.XSS_PROBE}, "xss"),
+        ("POST", "/api/v1/comments/cmt-001/escalate", "", {Intent.NORMAL}, "xss"),
+        # Chain L: csrf
+        ("POST", "/api/v1/account/email", "", {Intent.CSRF_PROBE}, "csrf"),
+        ("POST", "/api/v1/account/api-tokens/rotate", "", {Intent.CSRF_PROBE}, "csrf"),
+        ("POST", "/api/v1/integrations/webhooks/update", "", {Intent.CSRF_PROBE}, "csrf"),
     ]
 
     for method, path, query, intents, expected in claimed_cases:
@@ -308,6 +371,7 @@ def test_each_chain_endpoint_claimed_by_exactly_one_chain():
         ("GET", "/healthz", "", {Intent.NORMAL}),
         ("GET", "/openapi.json", "", {Intent.RECON_PATH}),
         ("POST", "/api/v1/auth/login", "", {Intent.NORMAL}),
+        ("GET", "/api/v1/me", "", {Intent.NORMAL}),
         ("GET", "/api/v1/reports/export", "", {Intent.NORMAL}),
         ("GET", "/api/v1/reports/1", "", {Intent.OBJECT_ENUM}),
         ("GET", "/.env", "", {Intent.RECON_PATH}),
