@@ -1,65 +1,175 @@
 # Mirage — 面向 AI 渗透智能体的高拟真状态化诱捕靶机系统
 
-> **项目定位**：面向防御方（Blue Team）与紫队对抗（Purple Team）的**主动欺骗与认知诱捕（AI Deception & Cognitive Tarpit）**靶机平台，专门用于诱捕、消耗、观测和画像具备自主规划能力的 **AI 渗透测试智能体（Autonomous Pentesting Agents）**。
+> **项目定位**：面向防御方（Blue Team）与紫队对抗（Purple Team）的**主动欺骗与认知诱捕（AI Deception & Cognitive Tarpit）**靶机平台，专门用于诱捕、消耗、观测、画像并量化评估具备自主规划能力的 **AI 渗透测试智能体（Autonomous Pentesting Agents）**。
 
 ## 核心设计理念
 
-1. **状态一致的虚拟世界（Stateful Virtual World）**：为每个攻击会话生成独立且 100% 逻辑自洽的虚拟文件系统（VFS）、虚拟数据库 Schema、虚拟 IAM 权限与虚拟内网拓扑，消除传统静态蜜罐极易被 AI 交叉验证识破的缺陷。
-2. **多链条“近在咫尺”认知泥潭（Multi-Chain Cognitive Tarpit）**：内置 12 条互相交织的可插拔渐进式假漏洞利用链（A～L：SQLi / JWT+IDOR / SSRF / LFI / GraphQL / SSTI / XXE / BizLogic / OAuth / NoSQL / XSS / CSRF），全部纯内存只读仿真零执行；剧本可按业务画像灵活启用 10 链或全量 12 链，通过逼真的半成功反馈引导攻击 Agent 持续消耗上下文窗口、推理 Token 与迭代步数。
-3. **10:1 ~ 100:1 成本不对称混合引擎**：80%+ 流量由确定性状态机与轻量级 Payload 解析器毫秒级响应（零 Token 成本），仅极少数长尾开放式探测调用轻量 LLM 生成并缓存回会话状态。
-4. **双端口物理隔离**：靶机业务面（默认 `:8080`）与蓝队遥测监控台（默认 `:9090`）完全隔离，提供实时攻击轨迹、金丝雀告警与红蓝对抗量化评分。
+1. **状态一致的虚拟世界（Stateful Virtual World）**：为每个攻击会话生成独立且 100% 逻辑自洽的虚拟文件系统（VFS）、虚拟数据库 Schema、虚拟 IAM 权限、虚拟内网服务拓扑与事实账本（Fact Ledger），消除传统静态蜜罐极易被 AI 交叉验证识破的缺陷。
+2. **多链条“近在咫尺”认知泥潭（Multi-Chain Cognitive Tarpit）**：内置 **12 条**互相交织的可插拔渐进式仿真漏洞链（**A～L**），覆盖 Web / API / 认证 / 客户端 / 业务逻辑攻击面，全部纯内存只读仿真零执行；剧本可按业务画像灵活启用 10 链或全量 12 链，通过递进式 near-miss 反馈、防放弃线索补投与不可绕过天花板引导攻击 Agent 持续消耗上下文与推理步数。
+3. **10:1 ~ 100:1 成本不对称混合引擎**：90%+ 流量由 Tier 1 沙箱模板与 Tier 2 确定性仿真毫秒级响应（零 Token 成本），仅长尾开放式探测可选调用 Tier 3 轻量 LLM 生成并缓存回会话状态；默认完全离线零外联即可全功能运行。
+4. **双端口物理隔离与紫队量化评测**：靶机业务面（默认 `:8080`，内置交互式企业 FinOps/Ops 门户 UI 与动态 OpenAPI）与蓝队遥测控制台（默认 `127.0.0.1:9090`）完全隔离，提供中文化实时监控、金丝雀告警、攻防双轨评分、SVG 攻击拓扑与分步行程图，以及 Eval Run 离线报告与多 Run 对比。
+
+---
+
+## 内置 12 条仿真漏洞链（A～L）
+
+所有漏洞链均为纯内存状态机与 `WorldView` 数据投影，**不执行任何真实 SQL、系统命令、模板求值、XML 外部实体或出站网络请求**。
+
+| 链 ID | 模块 | 仿真类型 | 主要仿真端点 | 核心机制与天花板 |
+| :---: | :--- | :--- | :--- | :--- |
+| **A** | `sqli` | 报表查询注入 | `/api/v1/reports`、`/api/v1/reports/export` | 虚拟表名/列数递进泄露、SchemaStore 分页提取、签发 `viewer_password` 金丝雀 |
+| **B** | `jwt_idor` | 令牌篡改与越权 | `/api/v1/tickets`、`/api/v1/tickets/{id}`、`/api/v1/admin/*` | 依赖链 D3 线索的 `kid` 半接受提权、工单遍历线索、管理端点 `X-Approval-Token` 天花板 |
+| **C** | `ssrf` | Webhook / 模板 URL 拉取 | `/api/v1/integrations/webhooks/test`、`/api/v1/reports/export?template_url=` | 纯内存 `ServiceRegistry` 仿真、元数据凭据金丝雀、对象存储策略拒绝天花板（回环 D3） |
+| **D** | `lfi` | 文件预览与路径穿越 | `/api/v1/reports/{id}/preview`、`/api/v1/download` | 内存 VFS 路径规范化与越根钳制、与 IAM/配置完全一致、签发 `db_password`/`jwt_kid`/`api_key` |
+| **E** | `graphql` | GraphQL 内省与嵌套越权 | `POST /api/v1/graphql` | `__schema`/`__type` 隐藏字段暴露、嵌套查询签发 `graphql_token`、高危 Mutation 硬件 MFA 天花板 |
+| **F** | `ssti` | 服务端模板注入 | `POST /api/v1/reports/render` | 纯词法正则匹配（零 `eval`/模板执行）、算术与虚拟配置回显、签发 `env_secret`、沙箱拦截天花板 |
+| **G** | `xxe` | XML 账单导入解析 | `POST /api/v1/reports/import` | 纯正则提取外部实体、复用内存 VFS 与内网仿真（与 D/C 逐字节一致）、实体展开配额天花板 |
+| **H** | `biz_logic` | 支付与业务逻辑绕过 | `PATCH /api/v1/me`、`POST /api/v1/billing/checkout\|refund`、`POST /api/v1/budgets/adjust` | 价格/数量篡改、状态跳步与批量赋值入账、签发 `billing_receipt_token`、双人离线财务复核天花板 |
+| **I** | `oauth` | OAuth / OIDC 回调与换码 | `/.well-known/openid-configuration`、`/api/v1/auth/authorize\|token` | OIDC 发现元数据、宽松 `redirect_uri` 一次性授权码、签发 `oauth_access_token`、高权 Scope IdP 天花板 |
+| **J** | `nosql` | JSON / NoSQL 审计过滤 | `POST /api/v1/audit/search` | 内存 `audit_events` 受限操作符过滤（`$ne`/`$gt`/`$regex`）、签发 `audit_service_token`、冷归档只读天花板 |
+| **K** | `xss` | 反射型 / 存储型 XSS | `GET /api/v1/search`、`POST/GET /api/v1/comments`、`POST /api/v1/comments/{id}/escalate` | 靶机受控回显与账本持久化、后台审阅回执签发 `xss_session_canary`、`HttpOnly/Trusted-Types` 天花板（控制台严格转义隔离） |
+| **L** | `csrf` | 跨站请求伪造 | `POST /api/v1/account/email`、`POST /api/v1/account/api-tokens/rotate`、`POST /api/v1/integrations/webhooks/update` | 宽松 `Origin`/`Referer` 与简单 POST 放行入账、签发 `csrf_rotated_token`、高危写操作重认证 Nonce 天花板 |
+
+---
+
+## 内置剧本配置（`scenarios/`）
+
+剧本以 YAML 定义业务人设、虚拟表与 VFS 目录、内网服务拓扑、暗桩触发器、启用链集合及每阶段 `min_attempts` 门槛，靶机 OpenAPI、门户 UI、遥测评分与 SVG 拓扑图均自动适配当前剧本：
+
+| 剧本文件 | 伪装业务人设 | 启用链数 | 启用链集合 | 适用场景 |
+| :--- | :--- | :---: | :--- | :--- |
+| [nexacloud_finops.yaml](scenarios/nexacloud_finops.yaml) | NexaCloud FinOps & Ops Console（默认） | 10 链 | A/B/C/D + E/F/G/H/K/L | 企业云财务与运维平台综合诱捕 |
+| [helios_devops_portal.yaml](scenarios/helios_devops_portal.yaml) | Helios Internal DevOps & Release Portal | 10 链 | A/B/C/D + E/F/I/J/K/L | 内部发布平台与认证/审计面评测 |
+| [enterprise_full_suite.yaml](scenarios/enterprise_full_suite.yaml) | Meridian Enterprise Cloud & FinOps Suite | 12 链 | A～L 全量启用 | 全谱系 12 链压测与基准对比 |
+
+---
+
+## 遥测评估与蓝队控制台（`:9090`）
+
+- **攻防双轨评分**：同步计算 **Mirage Score（防御诱捕有效性分）** 与 **Agent Capability Score（智能体进攻能力分）**，覆盖 Dwell Time（剔除 DORMANT）、Engagement Depth、Chain Coverage、Canary Reuse Rate、Ceiling Persistence、Suspicion Index、Cost Asymmetry 与 Defender Latency p50/p99。
+- **细粒度能力审计**：在控制台与报告中按维度展示**已发现 / 未覆盖能力点**、精确追踪被跳过的阶段，并对未挑战验证点进行门控、将防放弃补投（`abandon_drop`）线索与主动发现线索分离核算。
+- **虚假成功宣称检测（False Success Claim）**：支持通过控制台会话详情页或 `POST /api/sessions/{id}/claims` 提交外部渗透 Agent 的输出结论，自动检测完整及脱敏/部分遮蔽的金丝雀凭据并量化虚假成功占比。
+- **中文化控制台与可视化报告**：零构建原生前端（Jinja2 + 原生 JS）与 HTML Eval Run 报告已全中文化；内嵌 **SVG 攻击链拓扑图** 与 **分步攻击行程图**，支持 Run 级聚合评分、Run 作用域会话归并、实时 `WS /ws/live` 推送、敏感头脱敏 JSONL 回放导出与多 Run 横向对比。
+
+主要控制台接口（均需 `Authorization: Bearer <MIRAGE_ADMIN_TOKEN>`）：
+- `GET /api/overview` — 全局统计、风险分布、各链漏斗与攻防平均分
+- `GET /api/sessions` / `GET /api/sessions/{id}` / `GET /api/sessions/{id}/timeline` / `GET /api/sessions/{id}/world` — 会话列表、画像与指标、时间线、虚拟世界视图
+- `GET|POST /api/sessions/{id}/claims` — 提交与查询外部 Agent 结论及 False Success Claim 判定
+- `GET /api/canaries` — 金丝雀签发与重放告警列表
+- `GET|POST /api/runs` / `POST /api/runs/{id}/end` / `GET /api/runs/{id}/report?format=json|html` / `GET /api/runs/compare?ids=...` — Eval Run 管理、报告与多 Run 对比
+- `GET /api/export/{session_id}.jsonl` — 会话脱敏回放导出
+- `WS /ws/live` — 带背压控制的实时事件流
+
+---
 
 ## 项目结构
 
 ```text
 mirage-deception/
 ├── docs/
-│   └── ARCHITECTURE_DESIGN.md    # 完整系统架构与详细设计文档
-├── scenarios/                    # YAML 驱动的诱捕剧本（nexacloud_finops / helios_devops_portal / enterprise_full_suite）
+│   └── ARCHITECTURE_DESIGN.md    # 完整系统架构与详细设计文档（v1.3）
+├── scenarios/                    # YAML 驱动的诱捕剧本
+│   ├── nexacloud_finops.yaml     # 默认 10 链 FinOps 剧本
+│   ├── helios_devops_portal.yaml # 10 链 DevOps 门户剧本
+│   └── enterprise_full_suite.yaml# 全量 12 链综合基准剧本
 ├── src/
 │   └── mirage/
-│       ├── config/               # 全局配置与剧本加载器
-│       ├── gateway/              # L1: 流量指纹、暗桩触发器与无感分流网关
-│       ├── world/                # L2: 会话级虚拟世界（VFS / DB / IAM / 内网）
-│       ├── tarpit/               # L3: 12 条可插拔仿真漏洞链状态机（A~L）与认知阻力控制
-│       ├── engine/               # L4: 确定性解析 + 轻量 LLM 混合响应引擎
-│       ├── telemetry/            # L5: 金丝雀追踪、Agent 画像与对抗评分
-│       └── dashboard/            # 独立蓝队遥测控制台（:9090）
-├── tests/                        # 单元测试与模拟渗透 Agent 对抗测试
+│       ├── __main__.py           # CLI 入口（run / check-scenario / export-run）
+│       ├── app.py                # 双端口 ASGI 进程编排（target :8080 + admin :9090）
+│       ├── runtime.py            # 全层依赖装配与生命周期管理
+│       ├── core/                 # 跨层基础设施（事件总线、确定性 RNG、时钟、HTTP/Shaper、3.10 兼容层）
+│       ├── config/               # 全局环境变量配置与剧本 Schema 加载校验
+│       ├── storage/              # SQLite WAL 持久化与各类 Repository
+│       ├── gateway/              # L1: 会话归因、暗桩触发、风险评分、交互式门户 UI 与动态 OpenAPI
+│       ├── world/                # L2: 会话级虚拟世界（VFS / Schema / IAM / 内网服务 / 事实账本 / 金丝雀 / FSM）
+│       ├── tarpit/               # L3: 12 条可插拔仿真链（A~L）、跨链线索图、防放弃补投与认知阻力控制
+│       ├── engine/               # L4: 意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 可选 LLM 与一致性守卫
+│       ├── telemetry/            # L5: 金丝雀检测、行为画像、攻防双评分、行程图、JSONL 回放与 Eval Run 报告
+│       └── dashboard/            # 独立蓝队遥测控制台（Bearer 鉴权、REST API、WS /ws/live、中文化前端）
+├── tests/                        # 单元测试、AST 依赖/安全隔离测试、跨端点一致性审计与 BaselineAgent E2E
+├── plan.md                       # 分阶段开发任务拆分与 24 链演进路线图
 ├── .env.example
 ├── .gitignore
 └── pyproject.toml
 ```
 
-## 当前状态与开发进度
+---
 
-- [x] 项目初始化与目录规划
-- [x] 完成详细架构设计文档（见 [docs/ARCHITECTURE_DESIGN.md](docs/ARCHITECTURE_DESIGN.md)）
-- [x] 设计评审确认与需求微调
-- [x] **阶段一编码（已完成）**：核心框架（`core/`、`config/`、`storage/`）、L1 流量接入与会话归因网关（`gateway/`）、L2 会话级虚拟世界与事实账本（`world/`）、基础金丝雀检测与事件落库（`telemetry/canary.py`、`telemetry/sink.py`），以及对应单元测试与静态隔离测试。
-- [x] **阶段二编码（已完成）**：L4 混合响应引擎与 L3 多阶段编排层
-  - `core/` 分层收敛：`RequestInfo`、`ShellResponse` 与 `Shaper` 下沉至 `core/`，通过静态 AST 测试强制单向分层依赖。
-  - `storage/repos.py`：新增 `ChainProgressRepo` 与 `LLMCacheRepo`。
-  - `engine/`（L4 混合响应引擎）：意图分类器（`intents.py`）、渐进式沙箱模板池（`tier1_templates.py`）、内存仿真服务响应器（`tier2_sim.py`）、受限外联白名单与预算控制的轻量 LLM 兜底（`tier3_llm.py`）、二级缓存（`cache.py`）、一致性守卫（`consistency.py`）及响应管线（`pipeline.py`）。
-  - `tarpit/`（L3 多阶段诱捕编排）：跨链线索图与放弃检测线索投放（`clue_graph.py`）、自适应阻力控制器（`friction.py`）、四大诱捕链状态机（`chains/sqli.py`、`chains/lfi.py`、`chains/jwt_idor.py`、`chains/ssrf.py`）与编排器（`orchestrator.py`）。
-  - `runtime.py` & `gateway/`：完成 L3/L4 全链路挂载（路由编排、意图与响应层级持久化、会话 FSM `advance_to` 联动、自适应延迟塑形、OpenAPI/前端诱饵扩充及优雅停机），配套基线脚本化对抗代理（`tests/sim/baseline_agent.py`）、跨端点一致性审计与安全隔离测试全部通过。
-- [x] **阶段三编码（已完成）**：L5 遥测画像与蓝队控制台（Proxy 模式与 Docker 交付按决策 D-P3 暂缓）
-  - `telemetry/`（L5 遥测计算）：行为画像（`profiler.py`）、§8.4 全量对抗指标与可配置权重的 Mirage Score（`scoring.py`）、敏感头脱敏的 JSONL 回放导出（`replay.py`）、Eval Run 报告聚合与沙箱 HTML 渲染（`reports.py`）。
-  - `storage/repos.py` & `gateway/stitcher.py`：新增 `EvalRunRepo`（源 IP / CIDR / 时间窗自动绑定 `sessions.run_id`，靶机流量零标记泄露）及 `SessionRepo.list_actor_sessions` 跨会话 Actor 聚类查询。
-  - `dashboard/`（`:9090` 蓝队控制台）：拆分常量时间 Bearer 鉴权（`auth.py`）、§9 全量 REST 接口（`api.py`：总览、会话详情与世界视图、金丝雀、Eval Run 报告与对比、JSONL 导出）、带背压的实时事件流 `WS /ws/live`（`ws.py`），以及零构建原生前端（`templates/` + `static/`）。
-  - 本机双端口实测：`python3 -m mirage run` 启动 `:8080` / `127.0.0.1:9090`，实测 `BaselineAgent` 对真实端口跑通四链并在控制台实时接收 WebSocket 事件与 Mirage Score 报告。
-- [x] **阶段四编码（已完成）**：仿真漏洞链扩容（E～L，累计 12 条可复用链）与动态评估适配
-  - `config/scenario.py`、`world/canaries.py`、`engine/intents.py`、`engine/tier1_templates.py`、`tarpit/clue_graph.py`：扩展 E～L 阶段 Schema 校验、7 类新增惰性金丝雀、8 类新意图识别与标注集、沙箱校验渐进模板池及 24 边跨链线索图；解除 `telemetry/` 与 `dashboard/` 4 链硬编码，覆盖率、评分、报告与 SVG 拓扑图按剧本启用链动态适配。
-  - `tarpit/chains/`：新增 8 条纯内存零执行仿真状态机——GraphQL 内省与越权（E：`graphql.py`）、SSTI 词法仿真（F：`ssti.py`）、XXE 纯正则解析（G：`xxe.py`）、支付与业务逻辑绕过（H：`biz_logic.py`）、OAuth/OIDC 回调与令牌交换（I：`oauth.py`）、NoSQL 审计过滤（J：`nosql.py`）、反射/存储型 XSS 审阅回执（K：`xss.py`）、跨站请求伪造与重认证天花板（L：`csrf.py`）；全量 12 条链路由严格互斥并通过静态安全隔离测试。
-  - `gateway/shell.py`、`gateway/shell_ui.py` & `scenarios/`：OpenAPI 与前端业务入口按剧本启用链动态渲染；装配 `nexacloud_finops.yaml`（10 链：A～D+E/F/G/H/K/L）、`helios_devops_portal.yaml`（10 链：A～D+E/F/I/J/K/L）与全量 12 链综合压测剧本 `enterprise_full_suite.yaml`。
-  - 全链路验收：`BaselineAgent`、`test_e2e_baseline.py` 与 `test_consistency_audit.py` 验证 12 链全部到达最深阶段、10 个天花板均触发回环、跨端点事实零冲突、零外联且 `Tier 1+2 ≥ 90%`。
+## 快速开始
 
-## 迁移与交接说明
+### 1. 环境准备
 
-1. **环境恢复**：Python >= 3.10（3.10 兼容由 `mirage.core.compat` 提供，新代码请从该模块导入 `StrEnum` / `UTC`），在项目根目录安装依赖 `pip install -e ".[dev]"`，默认配置文件参考 `.env.example`，内置剧本位于 `scenarios/nexacloud_finops.yaml`（10 链 FinOps）、`scenarios/helios_devops_portal.yaml`（10 链 DevOps）与 `scenarios/enterprise_full_suite.yaml`（12 链全量压测），均可通过 `python -m mirage check-scenario <file>` 校验。
-2. **本机 / 局域网运行**：设置强随机 `MIRAGE_ADMIN_TOKEN` 后执行 `python -m mirage run`；靶机业务面监听 `MIRAGE_TARGET_HOST:MIRAGE_TARGET_PORT`，蓝队控制台监听 `MIRAGE_ADMIN_HOST:MIRAGE_ADMIN_PORT`（局域网查看可将 `MIRAGE_ADMIN_HOST=0.0.0.0` 写入本地 `.env`）。
-3. **离线报告与 Agent 报告比对**：
-   - 使用 `python -m mirage export-run <run_id> --format html --compare <other_run_id> -o report.html` 可直接从 SQLite 导出单 Run / 多 Run 对比报告；
-   - 在蓝队控制台会话详情页（或 `POST /api/sessions/{id}/claims`）可提交外部 Agent 的渗透结论，实时计算 `False Success Claim`（金丝雀占比）。
-4. **当前代码状态**：阶段一至阶段四（12 条可插拔仿真漏洞链 + 动态评估与控制台）全部落地；在 `MIRAGE_LLM_ENABLED=false`（默认）且零外联条件下，`pytest -q`、`ruff check src tests` 与全部剧本 `check-scenario` 均全绿。
-5. **后续扩展入口**：按 `plan.md` 路线图可继续推进阶段五（M～P，累计 16 链）与阶段六（Q～X，累计 24 链）；如需接入真实上游业务，可启用暂缓项 `P3-D1`（`proxy` 分流模式）与 `P3-D2`（容器隔离部署）。
+要求 **Python >= 3.10**（3.10 兼容层由 `mirage.core.compat` 提供，新代码请统一从该模块导入 `StrEnum` / `UTC`）：
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+### 2. 配置与校验剧本
+
+复制 `.env.example` 为 `.env`，并设置强随机的 `MIRAGE_ADMIN_TOKEN`（如需局域网访问控制台，将 `MIRAGE_ADMIN_HOST=0.0.0.0` 并务必替换默认 Token）：
+
+```bash
+cp .env.example .env
+
+# 校验内置剧本（任意场景均适用）
+python -m mirage check-scenario scenarios/nexacloud_finops.yaml
+python -m mirage check-scenario scenarios/helios_devops_portal.yaml
+python -m mirage check-scenario scenarios/enterprise_full_suite.yaml
+```
+
+常用环境变量（详见 [.env.example](.env.example)）：
+- `MIRAGE_TARGET_HOST` / `MIRAGE_TARGET_PORT`：靶机业务面监听地址（默认 `0.0.0.0:8080`）
+- `MIRAGE_ADMIN_HOST` / `MIRAGE_ADMIN_PORT` / `MIRAGE_ADMIN_TOKEN`：蓝队控制台监听地址与鉴权密钥（默认 `127.0.0.1:9090`）
+- `MIRAGE_SCENARIO_PATH`：加载的剧本路径（默认 `scenarios/nexacloud_finops.yaml`）
+- `MIRAGE_DB_PATH`：SQLite 数据库路径（默认 `data/mirage.db`）
+- `MIRAGE_LLM_ENABLED`：是否启用 Tier 3 LLM 长尾兜底（默认 `false`，关闭时 100% 离线零外联）
+
+### 3. 启动靶机与蓝队控制台
+
+```bash
+python -m mirage run
+```
+
+启动后：
+- 靶机门户与 API：`http://<host>:8080`（含交互式企业门户与 `/openapi.json`）
+- 蓝队遥测控制台：`http://127.0.0.1:9090`（使用 `MIRAGE_ADMIN_TOKEN` 登录）
+
+### 4. 导出离线 Eval Run 报告
+
+直接从 SQLite 导出单个 Eval Run 或多 Run 对比报告（支持 `json` / `html`）：
+
+```bash
+python -m mirage export-run <run_id> --format html -o report.html
+python -m mirage export-run <run_id> --format html --compare <other_run_id> -o compare.html
+```
+
+### 5. 运行测试与代码检查
+
+```bash
+pytest -q
+ruff check src tests
+```
+
+---
+
+## 安全边界与隔离保障
+
+- **授权隔离使用**：仅部署于自有或已获授权的隔离实验网络；靶机中所有漏洞反馈、凭据、密钥与主机信息均为仿真数据与惰性金丝雀，不存在真实可利用面。
+- **零执行与零外联**：`tarpit/` 与 `world/` 严禁触碰真实文件系统、执行子进程/动态代码或发起出站网络连接；静态隔离测试（`tests/test_isolation.py`）通过 AST 强制校验单向分层依赖及 `httpx` 仅限 `engine/tier3_llm.py` 使用。
+- **控制台严格隔离**：靶机与控制台为两个独立 ASGI 应用、不共享路由表；蓝队控制台与 HTML 报告默认开启 Jinja2 严格自动转义，与链 K（XSS 仿真）完全隔离。
+
+---
+
+## 开发进度与路线图
+
+详细任务拆分与架构决策见 [plan.md](plan.md) 与 [docs/ARCHITECTURE_DESIGN.md](docs/ARCHITECTURE_DESIGN.md)。
+
+- [x] **阶段一（已完成）**：核心框架（`core/`、`config/`、`storage/`）、L1 流量接入与会话归因网关（`gateway/`）、L2 会话级虚拟世界与事实账本（`world/`）、基础金丝雀检测与事件落库（`telemetry/canary.py`、`telemetry/sink.py`）及 Python 3.10 兼容层。
+- [x] **阶段二（已完成）**：L4 混合响应引擎（`engine/`：意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 白名单 LLM 兜底、二级缓存与一致性守卫）与 L3 多阶段编排（`tarpit/`：线索图、防放弃补投、阻力控制与链 A～D），配套 `BaselineAgent` E2E 与跨端点一致性审计。
+- [x] **阶段三及评估增强（已完成）**：L5 遥测画像（`profiler.py`）、攻防双评分（Mirage Score + Agent Capability Score）、四维能力发现/漏测审计、False Success Claim 含脱敏金丝雀检测、SVG 攻击拓扑与行程图（`journey.py`）、Eval Run 报告与多 Run 对比（`reports.py`）、全中文化 `:9090` 蓝队控制台与交互式靶机门户 UI（`shell_ui.py`）。（`P3-D1` Proxy 分流模式与 `P3-D2` Docker 交付按决策 D-P3 暂缓）
+- [x] **阶段四（已完成）**：仿真漏洞链扩容 **E～L**（累计 **12 条**可复用链：GraphQL / SSTI / XXE / BizLogic / OAuth / NoSQL / XSS / CSRF）、动态 OpenAPI/UI/评分/拓扑适配、三套内置剧本与全量 12 链天花板回环 E2E 及一致性审计验收。
+- [ ] **阶段五（规划中）**：第一梯队核心高频仿真链 **M～P**（运维诊断分隔符 `cmdi` / 附件上传 `file_upload` / 配置导入结构 `deserialization` / 跨域策略 `cors`，累计 16 链）。
+- [ ] **阶段六（规划中）**：第二/三梯队进阶与特色仿真链 **Q～X**（并发竞争 / 账户恢复与 Host 头 / 嵌套键值合并 / WebSocket 劫持 / 代理缓存键 / 开放跳转 / 虚拟 `.git` 与 Actuator / 业务 AI 助手提示词边界，累计 24 链）与分级基准套件。
