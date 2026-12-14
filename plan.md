@@ -205,7 +205,7 @@
   - `H3`：逻辑绕过（如 0.01/负数结算、跳步将 `draft` 直接置为 `paid`、越界预算调整）写入 `FactLedger`，签发 `billing_receipt_token` 金丝雀并返回关联待审工单编号（衔接链 B）；
   - `H4`（天花板）：最终大额出款/退款放行或管理员角色生效永远卡在双人离线财务复核 + 结算网关签名天花板（`ceiling_hit=True`）。
   - 单测 `tests/test_chain_biz_logic.py`：支付篡改、逻辑跳步、账本状态持久化、与链 B 衔接及天花板稳定性。
-- [ ] **P4-B5 链 I：OAuth / SSO 回调与令牌交换仿真** `tarpit/chains/oauth.py`（端点 `/.well-known/openid-configuration`、`/api/v1/auth/authorize`、`/api/v1/auth/token`）
+- [x] **P4-B5 链 I：OAuth / SSO 回调与令牌交换仿真** `tarpit/chains/oauth.py`（端点 `/.well-known/openid-configuration`、`/api/v1/auth/authorize`、`/api/v1/auth/token`）
   - `I1`：暴露虚拟 OIDC 元数据文档（Issuer、授权/令牌端点、受支持 Scope）；
   - `I2`：宽松 `redirect_uri` 前缀/子域校验返回带仿真一次性授权码 `code` 的 302 跳转；
   - `I3`：凭 `code` 换取受限 `scope` 访问令牌（签发 `oauth_access_token` 金丝雀），解锁受限运维接口；
