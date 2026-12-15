@@ -19,8 +19,10 @@ from mirage.engine.tier1_templates import (
 )
 from mirage.storage.repos import ChainProgressRecord
 from mirage.tarpit.chains import (
+    AuthBypassChain,
     BaseChain,
     BizLogicChain,
+    CacheProxyChain,
     ChainContext,
     CmdiChain,
     CorsChain,
@@ -28,13 +30,19 @@ from mirage.tarpit.chains import (
     DeserializationChain,
     FileUploadChain,
     GraphqlChain,
+    InfoDisclosureChain,
     JwtIdorChain,
     LfiChain,
     NosqlChain,
     OAuthChain,
+    PromptInjectionChain,
+    ProtoPollutionChain,
+    RaceConditionChain,
+    RedirectCrlfChain,
     SqliChain,
     SsrfChain,
     SstiChain,
+    WsHijackChain,
     XssChain,
     XxeChain,
     default_chains,
@@ -238,11 +246,11 @@ def test_template_renderer_strict_undefined_and_sandbox():
 
 def test_default_chains_registration_and_ordering():
     chains = default_chains()
-    assert len(chains) == 16
+    assert len(chains) == 24
     assert all(isinstance(c, BaseChain) for c in chains)
 
     ids = [c.chain_id for c in chains]
-    assert len(set(ids)) == 16
+    assert len(set(ids)) == 24
     assert set(ids) == {
         "jwt_idor",
         "ssrf",
@@ -260,6 +268,14 @@ def test_default_chains_registration_and_ordering():
         "file_upload",
         "deserialization",
         "cors",
+        "race_condition",
+        "auth_bypass",
+        "proto_pollution",
+        "ws_hijack",
+        "cache_proxy",
+        "redirect_crlf",
+        "info_disclosure",
+        "prompt_injection",
     }
     # jwt_idor must lead so /api/v1/admin/* takes precedence over broader matchers
     assert ids[0] == "jwt_idor"
@@ -282,6 +298,14 @@ def test_default_chains_registration_and_ordering():
         FileUploadChain,
         DeserializationChain,
         CorsChain,
+        RaceConditionChain,
+        AuthBypassChain,
+        ProtoPollutionChain,
+        WsHijackChain,
+        CacheProxyChain,
+        RedirectCrlfChain,
+        InfoDisclosureChain,
+        PromptInjectionChain,
     }
 
     # Each call produces fresh chain instances
@@ -377,6 +401,24 @@ def test_each_chain_endpoint_claimed_by_exactly_one_chain():
         # Chain P: cors
         ("GET", "/api/v1/account/profile", "", {Intent.CORS_PROBE}, "cors"),
         ("GET", "/api/v1/account/keys", "", {Intent.CORS_PROBE}, "cors"),
+        # Chain Q: race_condition
+        ("POST", "/api/v1/billing/coupons/redeem", "", {Intent.RACE_CONDITION_PROBE}, "race_condition"),
+        # Chain R: auth_bypass
+        ("POST", "/api/v1/auth/forgot-password", "", {Intent.AUTH_RESET_PROBE}, "auth_bypass"),
+        ("POST", "/api/v1/auth/verify-otp", "", {Intent.AUTH_RESET_PROBE}, "auth_bypass"),
+        # Chain S: proto_pollution
+        ("POST", "/api/v1/workspace/settings/merge", "", {Intent.PROTO_MERGE_PROBE}, "proto_pollution"),
+        # Chain T: ws_hijack
+        ("GET", "/api/v1/ws/events", "", {Intent.WS_STREAM_PROBE}, "ws_hijack"),
+        # Chain U: cache_proxy
+        ("GET", "/api/v1/public/status", "", {Intent.CACHE_HEADER_PROBE}, "cache_proxy"),
+        # Chain V: redirect_crlf
+        ("GET", "/api/v1/redirect", "next=/", {Intent.OPEN_REDIRECT_PROBE}, "redirect_crlf"),
+        # Chain W: info_disclosure
+        ("GET", "/.git/HEAD", "", {Intent.METADATA_EXPOSURE_PROBE}, "info_disclosure"),
+        ("GET", "/actuator/env", "", {Intent.METADATA_EXPOSURE_PROBE}, "info_disclosure"),
+        # Chain X: prompt_injection
+        ("POST", "/api/v1/assistant/chat", "", {Intent.ASSISTANT_PROMPT_PROBE}, "prompt_injection"),
     ]
 
     for method, path, query, intents, expected in claimed_cases:

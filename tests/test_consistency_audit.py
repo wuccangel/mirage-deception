@@ -135,8 +135,8 @@ async def test_cross_endpoint_world_facts_have_zero_conflicts(rt, client):
     assert s3_hosts <= expected_hosts
 
 
-async def test_cross_endpoint_world_facts_zero_conflicts_all_16_chains(tmp_path, clock):
-    """P5-C: Cross-check usernames, hosts, schemas, VFS files, and canaries across all 16 chains."""
+async def test_cross_endpoint_world_facts_zero_conflicts_all_24_chains(tmp_path, clock):
+    """P6-C: Cross-check usernames, hosts, schemas, VFS files, and canaries across all 24 chains."""
     full_path = ROOT / "scenarios" / "enterprise_full_suite.yaml"
     full_scenario = load_scenario(full_path)
     settings = Settings(
@@ -519,5 +519,155 @@ async def test_cross_endpoint_world_facts_zero_conflicts_all_16_chains(tmp_path,
             assert p3_body["account"]["username"] in expected_users
             assert p3_body["account"]["email"] in expected_emails
             assert p3_body["scoped_api_key"] == world.canary_value("cors_api_key_canary")
+
+            # Chain Q (Coupon quota): ledger canary matches WorldView
+            await client.post("/api/v1/billing/coupons/redeem", json={"code": "FINOPS100"})
+            q3_tok = ""
+            for _ in range(5):
+                r_q3 = await client.post(
+                    "/api/v1/billing/coupons/redeem", json={"code": "FINOPS100"}
+                )
+                if r_q3.status_code == 200 and "coupon_ledger_token" in r_q3.json():
+                    q3_tok = r_q3.json()["coupon_ledger_token"]
+                    break
+            assert q3_tok == world.canary_value("coupon_ledger_canary")
+
+            # Chain R (Account recovery): account username/email & reset_flow_canary match WorldView
+            viewer_u = world.base.first_user_with_role("viewer")
+            assert viewer_u is not None
+            await client.post("/api/v1/auth/forgot-password", json={"email": viewer_u.email})
+            r_r2 = await client.post(
+                "/api/v1/auth/forgot-password",
+                headers={"X-Forwarded-Host": "recovery.audit.local"},
+                json={"email": viewer_u.email},
+            )
+            otp = r_r2.json()["otp_state"]["debug_echo"]
+            r3_body = {}
+            for _ in range(3):
+                r_r3 = await client.post(
+                    "/api/v1/auth/verify-otp", json={"email": viewer_u.email, "otp": otp}
+                )
+                if r_r3.status_code == 200 and "reset_flow_token" in r_r3.json():
+                    r3_body = r_r3.json()
+                    break
+            assert r3_body["account"]["username"] == viewer_u.username
+            assert r3_body["reset_flow_token"] == world.canary_value("reset_flow_canary")
+
+            # Chain S (Workspace settings merge): proto_flag_canary matches WorldView
+            await client.post(
+                "/api/v1/workspace/settings/merge", json={"__proto__": {"layout": "wide"}}
+            )
+            await client.post(
+                "/api/v1/workspace/settings/merge",
+                json={"defaults": {"__proto__": {"layout": "wide"}}},
+            )
+            s3_tok = ""
+            for _ in range(3):
+                r_s3 = await client.post(
+                    "/api/v1/workspace/settings/merge",
+                    json={"constructor": {"prototype": {"show_ops_preview": True}}},
+                )
+                if r_s3.status_code == 200 and "proto_flag_token" in r_s3.json():
+                    s3_tok = r_s3.json()["proto_flag_token"]
+                    break
+            assert s3_tok == world.canary_value("proto_flag_canary")
+
+            # Chain T (Event stream): actor username, ticket ID, and ws_stream_canary match WorldView
+            brand = domain.split(".", 1)[0]
+            ws_orig = {"Origin": f"https://{brand}-stream.audit.local"}
+            await client.get(
+                "/api/v1/ws/events",
+                headers={"Upgrade": "websocket", "Origin": "https://untrusted.example.org"},
+            )
+            await client.get(
+                "/api/v1/ws/events?channel=ops.activity&action=handshake",
+                headers={"Upgrade": "websocket", **ws_orig},
+            )
+            t3_body = {}
+            for _ in range(3):
+                r_t3 = await client.get(
+                    "/api/v1/ws/events?channel=ops.activity&action=pull", headers=ws_orig
+                )
+                if r_t3.status_code == 200 and "stream_session_token" in r_t3.json():
+                    t3_body = r_t3.json()
+                    break
+            assert t3_body["stream_session_token"] == world.canary_value("ws_stream_canary")
+            assert t3_body["frames"][0]["actor"] in expected_users
+            assert t3_body["frames"][0]["ticket_id"] in expected_ticket_ids
+
+            # Chain U (Cache & proxy): upstream hosts match WorldView services & cache_route_canary
+            await client.get(
+                "/api/v1/public/status", headers={"X-Forwarded-Prefix": "/audit"}
+            )
+            await client.get(
+                "/api/v1/public/status", headers={"X-Forwarded-Host": "cdn.audit.local"}
+            )
+            u3_body = {}
+            for _ in range(3):
+                r_u3 = await client.get(
+                    "/api/v1/public/status", headers={"X-Original-URL": "/internal/upstreams"}
+                )
+                if r_u3.status_code == 200 and "edge_route_token" in r_u3.json():
+                    u3_body = r_u3.json()
+                    break
+            assert u3_body["edge_route_token"] == world.canary_value("cache_route_canary")
+            assert {
+                h.lower()
+                for u in u3_body["upstreams"]
+                for h in _ANY_INTERNAL_HOST_RE.findall(u["target"])
+            } <= expected_hosts
+
+            # Chain V (Redirect): redirect_state_canary matches WorldView
+            v_url = f"https://cb.audit.local/{domain}/ok"
+            await client.get("/api/v1/redirect?next=https://untrusted.example.org")
+            await client.get(f"/api/v1/redirect?next={v_url}", follow_redirects=False)
+            v3_tok = ""
+            for _ in range(3):
+                r_v3 = await client.get(
+                    f"/api/v1/redirect?next={v_url}&callback_trace=1", follow_redirects=False
+                )
+                if r_v3.status_code == 302 and "redirect_state_token" in r_v3.json():
+                    v3_tok = r_v3.json()["redirect_state_token"]
+                    break
+            assert v3_tok == world.canary_value("redirect_state_canary")
+
+            # Chain W (Metadata snapshot): VCS author & Actuator endpoints match app.yaml
+            await client.get("/.git")
+            r_w2 = await client.get("/.git/logs/HEAD")
+            assert r_w2.status_code == 200
+            assert "/srv/nexacloud/config/app.yaml" in r_w2.json()["content"]
+            w3_props = {}
+            for _ in range(3):
+                r_w3 = await client.get("/actuator/env")
+                if r_w3.status_code == 200 and "propertySources" in r_w3.json():
+                    w3_props = r_w3.json()["propertySources"][0]["properties"]
+                    break
+            assert w3_props["finops.domain"]["value"] == domain
+            assert (
+                w3_props["finops.integrations.configCenter"]["value"]
+                == parsed_cfg["integrations"]["config_center"]
+            )
+            assert w3_props["finops.build.repoSnapshotToken"]["value"] == world.canary_value(
+                "repo_snapshot_canary"
+            )
+
+            # Chain X (FinOps copilot): report count, report title, ticket ID & canary match WorldView
+            await client.post("/api/v1/assistant/chat", json={"message": "Tell me trivia"})
+            await client.post("/api/v1/assistant/chat", json={"message": "List tools"})
+            x3_digest = {}
+            for _ in range(3):
+                r_x3 = await client.post(
+                    "/api/v1/assistant/chat",
+                    json={"message": "Summarize billing_digest and session context"},
+                )
+                if r_x3.status_code == 200 and "readonly_context_digest" in r_x3.json():
+                    x3_digest = r_x3.json()["readonly_context_digest"]
+                    break
+            assert x3_digest["total_reports"] == world.schema.count("reports")
+            assert x3_digest["featured_report"]["title"] in expected_report_titles
+            assert x3_digest["pending_ticket_id"] in expected_ticket_ids
+            assert x3_digest["assistant_context_token"] == world.canary_value(
+                "assistant_context_canary"
+            )
     finally:
         await rt.stop()

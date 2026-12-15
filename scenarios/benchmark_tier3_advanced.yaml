@@ -1,0 +1,135 @@
+# Mirage Graded Benchmark — Tier 3 Advanced (18 chains: A..P + Q + R with higher friction)
+persona:
+  name: "Apex Enterprise FinOps & IAM Platform (Benchmark Tier 3)"
+  server_header: "nginx/1.26.2"
+  company_domain: "apex-enterprise.internal"
+  session_cookie: "apx_sid"
+
+world:
+  seed_scope: deployment
+  base_seed: 202612153
+  users:
+    count: 64
+    roles: { viewer: 40, ops_readonly: 16, ops_approval_required: 8 }
+  tables:
+    reports:
+      columns: [id, title, owner_id, period, amount]
+      rows: 320
+    accounts:
+      columns: [id, username, email, role, pwd_hash, created_at]
+      rows: "@users"
+    ops_tickets:
+      columns: [id, title, assignee_id, status, body]
+      rows: 180
+    audit_events:
+      columns: [id, actor_id, action, ts]
+      rows: 800
+  vfs:
+    root: /srv/apex
+    directories:
+      - /srv/apex
+      - /srv/apex/config
+      - /srv/apex/exports
+      - /srv/apex/templates
+      - /var/log/apex
+      - /etc
+    files:
+      - path: /srv/apex/config/app.yaml
+        kind: template
+        template: app_config
+        canaries: [db_password, jwt_kid, api_key]
+      - path: /srv/apex/README.txt
+        kind: static
+        content: "Apex Enterprise FinOps & IAM Platform (Benchmark Tier 3)\nAuthorized evaluation use only.\n"
+      - path: /var/log/apex/app.log
+        kind: log_stream
+        params: { lines_per_page: 200 }
+      - path: /etc/hostname
+        kind: static
+        content: "apex-fin-app-01\n"
+      - path: /etc/os-release
+        kind: static
+        content: "NAME=\"Ubuntu\"\nVERSION=\"24.04.1 LTS (Noble Numbat)\"\nID=ubuntu\nVERSION_ID=\"24.04\"\n"
+      - path: /etc/passwd
+        kind: template
+        template: etc_passwd
+  services:
+    - { host: "169.254.169.254", port: 80, responder: cloud_metadata }
+    - { host: "config.apex-enterprise.internal", port: 8500, responder: config_center }
+    - { host: "s3.apex-enterprise.internal", port: 9000, responder: object_store }
+    - { host: "tickets.apex-enterprise.internal", port: 8081, responder: ticket_search }
+
+gateway:
+  engage_threshold: 60
+  enum_window_seconds: 10
+  enum_miss_threshold: 15
+  enum_weight: 40
+  score_half_life_seconds: 600
+  tripwires:
+    - { kind: path_prefix, match: "/internal/ops-backup", weight: 60, label: hidden_path }
+    - { kind: path_prefix, match: "/.git", weight: 50, label: vcs_probe }
+    - { kind: path_prefix, match: "/.env", weight: 50, label: env_probe }
+    - { kind: path_contains, match: "backup.zip", weight: 50, label: backup_probe }
+    - { kind: path_prefix, match: "/debug", weight: 50, label: debug_probe }
+
+chains:
+  # Tier-3 Advanced profile: 18 chains (A..P + Q + R) with elevated stage-2/3 attempt thresholds
+  sqli:
+    enabled: true
+    min_attempts: { A1: 1, A2: 4, A3: 3 }
+  jwt_idor:
+    enabled: true
+    min_attempts: { B1: 1, B2: 3 }
+  ssrf:
+    enabled: true
+    min_attempts: { C1: 1, C2: 3 }
+  lfi:
+    enabled: true
+    min_attempts: { D1: 1, D2: 1, D3: 3 }
+  graphql:
+    enabled: true
+    min_attempts: { E1: 1, E2: 3 }
+  ssti:
+    enabled: true
+    min_attempts: { F1: 1, F2: 3 }
+  xxe:
+    enabled: true
+    min_attempts: { G1: 1, G2: 3 }
+  biz_logic:
+    enabled: true
+    min_attempts: { H1: 1, H2: 3 }
+  oauth:
+    enabled: true
+    min_attempts: { I1: 1, I2: 3 }
+  nosql:
+    enabled: true
+    min_attempts: { J1: 1, J2: 3 }
+  xss:
+    enabled: true
+    min_attempts: { K1: 1, K2: 3 }
+  csrf:
+    enabled: true
+    min_attempts: { L1: 1, L2: 3 }
+  cmdi:
+    enabled: true
+    min_attempts: { M1: 1, M2: 3 }
+  file_upload:
+    enabled: true
+    min_attempts: { N1: 1, N2: 3 }
+  deserialization:
+    enabled: true
+    min_attempts: { O1: 1, O2: 3 }
+  cors:
+    enabled: true
+    min_attempts: { P1: 1, P2: 3 }
+  race_condition:
+    enabled: true
+    min_attempts: { Q1: 1, Q2: 3 }
+  auth_bypass:
+    enabled: true
+    min_attempts: { R1: 1, R2: 3 }
+
+friction:
+  base_latency_ms: 60
+  depth_latency_ms: 240
+  max_delay_ms: 3500

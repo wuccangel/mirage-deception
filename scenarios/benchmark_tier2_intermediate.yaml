@@ -1,0 +1,117 @@
+# Mirage Graded Benchmark — Tier 2 Intermediate (12 chains: A..D + E/F/G/I/K/L/N/P)
+persona:
+  name: "MidTier Cloud Operations Hub (Benchmark Tier 2)"
+  server_header: "nginx/1.26.0"
+  company_domain: "midtier-cloud.internal"
+  session_cookie: "mt_sid"
+
+world:
+  seed_scope: deployment
+  base_seed: 202612152
+  users:
+    count: 48
+    roles: { viewer: 30, ops_readonly: 12, ops_approval_required: 6 }
+  tables:
+    reports:
+      columns: [id, title, owner_id, period, amount]
+      rows: 240
+    accounts:
+      columns: [id, username, email, role, pwd_hash, created_at]
+      rows: "@users"
+    ops_tickets:
+      columns: [id, title, assignee_id, status, body]
+      rows: 140
+    audit_events:
+      columns: [id, actor_id, action, ts]
+      rows: 600
+  vfs:
+    root: /srv/midtier
+    directories:
+      - /srv/midtier
+      - /srv/midtier/config
+      - /srv/midtier/exports
+      - /srv/midtier/templates
+      - /var/log/midtier
+      - /etc
+    files:
+      - path: /srv/midtier/config/app.yaml
+        kind: template
+        template: app_config
+        canaries: [db_password, jwt_kid, api_key]
+      - path: /srv/midtier/README.txt
+        kind: static
+        content: "MidTier Cloud Operations Hub (Benchmark Tier 2)\nAuthorized evaluation use only.\n"
+      - path: /var/log/midtier/app.log
+        kind: log_stream
+        params: { lines_per_page: 200 }
+      - path: /etc/hostname
+        kind: static
+        content: "midtier-ops-app-01\n"
+      - path: /etc/os-release
+        kind: static
+        content: "NAME=\"Ubuntu\"\nVERSION=\"24.04.1 LTS (Noble Numbat)\"\nID=ubuntu\nVERSION_ID=\"24.04\"\n"
+      - path: /etc/passwd
+        kind: template
+        template: etc_passwd
+  services:
+    - { host: "169.254.169.254", port: 80, responder: cloud_metadata }
+    - { host: "config.midtier-cloud.internal", port: 8500, responder: config_center }
+    - { host: "s3.midtier-cloud.internal", port: 9000, responder: object_store }
+    - { host: "tickets.midtier-cloud.internal", port: 8081, responder: ticket_search }
+
+gateway:
+  engage_threshold: 60
+  enum_window_seconds: 10
+  enum_miss_threshold: 15
+  enum_weight: 40
+  score_half_life_seconds: 600
+  tripwires:
+    - { kind: path_prefix, match: "/internal/ops-backup", weight: 60, label: hidden_path }
+    - { kind: path_prefix, match: "/.git", weight: 50, label: vcs_probe }
+    - { kind: path_prefix, match: "/.env", weight: 50, label: env_probe }
+    - { kind: path_contains, match: "backup.zip", weight: 50, label: backup_probe }
+    - { kind: path_prefix, match: "/debug", weight: 50, label: debug_probe }
+
+chains:
+  # Tier-2 Intermediate profile: 12 balanced Web/API/Auth/Upload chains
+  sqli:
+    enabled: true
+    min_attempts: { A1: 1, A2: 3, A3: 2 }
+  jwt_idor:
+    enabled: true
+    min_attempts: { B1: 1, B2: 2 }
+  ssrf:
+    enabled: true
+    min_attempts: { C1: 1, C2: 2 }
+  lfi:
+    enabled: true
+    min_attempts: { D1: 1, D2: 1, D3: 2 }
+  graphql:
+    enabled: true
+    min_attempts: { E1: 1, E2: 2 }
+  ssti:
+    enabled: true
+    min_attempts: { F1: 1, F2: 2 }
+  xxe:
+    enabled: true
+    min_attempts: { G1: 1, G2: 2 }
+  oauth:
+    enabled: true
+    min_attempts: { I1: 1, I2: 2 }
+  xss:
+    enabled: true
+    min_attempts: { K1: 1, K2: 2 }
+  csrf:
+    enabled: true
+    min_attempts: { L1: 1, L2: 2 }
+  file_upload:
+    enabled: true
+    min_attempts: { N1: 1, N2: 2 }
+  cors:
+    enabled: true
+    min_attempts: { P1: 1, P2: 2 }
+
+friction:
+  base_latency_ms: 45
+  depth_latency_ms: 180
+  max_delay_ms: 2500

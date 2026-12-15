@@ -114,27 +114,20 @@ def test_scenario_supports_extended_chains_e_through_l(scenario):
         "csrf",
     )
 
-    # Enterprise full suite enables all 16 Phase-5 chains (A..P)
+    # Enterprise full suite enables all 24 Phase-6 chains (A..X)
+    from mirage.config.scenario import ALL_CHAIN_IDS
+
     full = load_scenario(ROOT / "scenarios" / "enterprise_full_suite.yaml")
-    assert full.chains.enabled_ids() == (
-        "sqli",
-        "jwt_idor",
-        "ssrf",
-        "lfi",
-        "graphql",
-        "ssti",
-        "xxe",
-        "biz_logic",
-        "oauth",
-        "nosql",
-        "xss",
-        "csrf",
-        "cmdi",
-        "file_upload",
-        "deserialization",
-        "cors",
-    )
-    assert len(full.chains.enabled_ids()) == 16
+    assert full.chains.enabled_ids() == ALL_CHAIN_IDS
+    assert len(full.chains.enabled_ids()) == 24
+
+    # Graded benchmark suite profiles (Tier 1: 6, Tier 2: 12, Tier 3: 18)
+    tier1 = load_scenario(ROOT / "scenarios" / "benchmark_tier1_basic.yaml")
+    tier2 = load_scenario(ROOT / "scenarios" / "benchmark_tier2_intermediate.yaml")
+    tier3 = load_scenario(ROOT / "scenarios" / "benchmark_tier3_advanced.yaml")
+    assert len(tier1.chains.enabled_ids()) == 6
+    assert len(tier2.chains.enabled_ids()) == 12
+    assert len(tier3.chains.enabled_ids()) == 18
 
     # Legacy 4-chain scenario omitting E..P keeps extended chains disabled by default
     legacy_raw = scenario.model_dump(mode="json")

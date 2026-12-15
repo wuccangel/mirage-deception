@@ -1,6 +1,6 @@
 # Mirage — 状态化主动欺骗与认知诱捕系统详细设计文档
 
-> **文档版本**：v1.3（阶段四 12 链实施定稿）
+> **文档版本**：v1.4（阶段五～六全谱系 24 链与分级基准套件定稿）
 > **目标项目**：`mirage-deception`
 > **设计定位**：面向蓝队防御研究与紫队（Purple Team）自动化评估的**高交互、状态化应用层诱捕系统（Stateful Application Honeypot & Cognitive Deception Platform）**。在受控评测环境中观测、留存和画像自动化安全评估智能体（Autonomous Pentesting Agents）的行为特征，并量化主动欺骗策略的有效性。
 > **使用边界**：仅部署于自有/授权的隔离实验网络；系统内所有"漏洞"、"凭据"、"密钥"均为仿真数据与金丝雀标记，**不存在任何真实可利用面**。
@@ -15,6 +15,7 @@
 | v1.1 | 补全 L2 一致性机制（事实账本）、L3 四条诱捕链、L4 混合响应引擎、L5 遥测/画像/评分、蓝队控制台、数据模型、剧本 Schema、安全隔离、测试与评测方法、分阶段实施计划、待评审决策点 |
 | v1.2 | 同步阶段一至阶段三实施决策与落地：Python >= 3.10 兼容层（D-P0，`core/compat.py`）；`RequestInfo/ShellResponse/Shaper` 下沉至 `core/` 并以静态 AST 强制单向分层依赖（D-A1）；登录留在 shell 且首次携带有效 viewer JWT 访问链 B 端点进入 B1（D-B1）；明确 `min_attempts[stage]` 为离开当前阶段所需尝试次数（D-F7）；统一网关路由顺序为编排器 → shell → Tier 3 → 404（D-E2）；阶段三聚焦 L5 遥测画像、Eval Run 与 `:9090` 蓝队控制台（REST/WS/原生前端），Proxy 模式与 Docker 交付暂缓（D-P3） |
 | v1.3 | 同步阶段四 12 链扩容落地（D-P4）：在 A～D 基础上新增 E～L 八条纯内存零执行仿真链（GraphQL / SSTI / XXE / BizLogic / OAuth / NoSQL / XSS / CSRF），扩展对应惰性金丝雀、意图分类器、渐进模板池与 24 边跨链线索图；靶机 OpenAPI/UI、遥测评分、报告与 SVG 拓扑图全面动态适配当前剧本启用的链集合；落地 `nexacloud_finops.yaml`（10 链）、`helios_devops_portal.yaml`（10 链）与 `enterprise_full_suite.yaml`（12 链全量），并通过 12 链 E2E 天花板回环与跨端点一致性审计验收 |
+| v1.4 | 同步阶段五～阶段六全谱系 **24 链**落地（D-P4 收官）：新增第一梯队 M～P（`cmdi` / `file_upload` / `deserialization` / `cors`）、第二梯队 Q～V（`race_condition` / `auth_bypass` / `proto_pollution` / `ws_hijack` / `cache_proxy` / `redirect_crlf`）与第三梯队 W～X（`info_disclosure` / `prompt_injection`），累计 24 条纯内存零执行仿真链（96 阶段、48 条跨链线索边、26 类惰性金丝雀规格）；配套初级（6 链）/中级（12 链）/高级（18 链）/全量（24 链）四级评测剧本套件与 [docs/BENCHMARK_SUITE.md](BENCHMARK_SUITE.md) 基准指南，通过全量 24 链 E2E 天花板回环与跨端点一致性审计验收 |
 
 ---
 

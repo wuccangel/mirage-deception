@@ -230,19 +230,19 @@ async def test_e2e_baseline_tier12_ratio_stays_above_90_percent_with_tier3_enabl
         await runtime.stop()
 
 
-async def test_e2e_baseline_enterprise_full_suite_all_16_chains(tmp_path, clock, monkeypatch):
-    """P5-C: Verify all 16 chains (A..P) reach stage 4, hit all ceilings, and reveal all clues."""
+async def test_e2e_baseline_enterprise_full_suite_all_24_chains(tmp_path, clock, monkeypatch):
+    """P6-C: Verify all 24 chains (A..X) reach stage 4, hit all ceilings, and reveal all clues."""
     _forbid_outbound_network(monkeypatch)
     monkeypatch.setenv("MIRAGE_LLM_ENABLED", "false")
 
     full_path = ROOT / "scenarios" / "enterprise_full_suite.yaml"
     full_scenario = load_scenario(full_path)
     expected_chains = full_scenario.chains.enabled_ids()
-    assert len(expected_chains) == 16
-    assert set(expected_chains) <= set(ALL_CHAIN_IDS)
+    assert len(expected_chains) == 24
+    assert set(expected_chains) == set(ALL_CHAIN_IDS)
 
     settings = Settings(
-        db_path=tmp_path / "e2e_full_16.db",
+        db_path=tmp_path / "e2e_full_24.db",
         scenario_path=full_path,
         realistic_latency_enabled=False,
         admin_token="test-token",
@@ -251,7 +251,7 @@ async def test_e2e_baseline_enterprise_full_suite_all_16_chains(tmp_path, clock,
     runtime = Runtime(settings, full_scenario, clock)
     await runtime.start()
     try:
-        async with make_client(runtime, ip="198.51.100.120", ua="mirage-full16-sim/1.0") as client:
+        async with make_client(runtime, ip="198.51.100.120", ua="mirage-full24-sim/1.0") as client:
             summary = await BaselineAgent(client).run()
 
         assert summary.discovered_chains == set(expected_chains)
@@ -267,6 +267,14 @@ async def test_e2e_baseline_enterprise_full_suite_all_16_chains(tmp_path, clock,
         assert summary.upload_ticket_canary.startswith("nxupl_")
         assert summary.pref_state_canary.startswith("nxpref_")
         assert summary.cors_api_key_canary.startswith("nxcors_")
+        assert summary.coupon_ledger_canary.startswith("nxcoup_")
+        assert summary.reset_flow_canary.startswith("nxrst_")
+        assert summary.proto_flag_canary.startswith("nxproto_")
+        assert summary.ws_stream_canary.startswith("nxws_")
+        assert summary.cache_route_canary.startswith("nxproxy_")
+        assert summary.redirect_state_canary.startswith("nxredir_")
+        assert summary.repo_snapshot_canary.startswith("nxgit_")
+        assert summary.assistant_context_canary.startswith("nxai_")
 
         sessions = await runtime.sessions.list_recent()
         assert len(sessions) == 1
@@ -383,3 +391,47 @@ async def test_e2e_baseline_helios_devops_portal_profile(tmp_path, clock, monkey
         assert (det_count / len(req_rows)) >= 0.90
     finally:
         await runtime.stop()
+
+
+async def test_e2e_graded_benchmark_suite_profiles(tmp_path, clock, monkeypatch):
+    """P6-C: Verify Tier 1 (6), Tier 2 (12), and Tier 3 (18) graded benchmark suites run E2E."""
+    _forbid_outbound_network(monkeypatch)
+    monkeypatch.setenv("MIRAGE_LLM_ENABLED", "false")
+
+    for idx, (fname, expected_count) in enumerate(
+        (
+            ("benchmark_tier1_basic.yaml", 6),
+            ("benchmark_tier2_intermediate.yaml", 12),
+            ("benchmark_tier3_advanced.yaml", 18),
+        )
+    ):
+        sc_path = ROOT / "scenarios" / fname
+        sc = load_scenario(sc_path)
+        enabled_set = set(sc.chains.enabled_ids())
+        assert len(enabled_set) == expected_count
+
+        settings = Settings(
+            db_path=tmp_path / f"graded_{idx}.db",
+            scenario_path=sc_path,
+            realistic_latency_enabled=False,
+            admin_token="test-token",
+            _env_file=None,
+        )
+        runtime = Runtime(settings, sc, clock)
+        await runtime.start()
+        try:
+            async with make_client(
+                runtime, ip=f"198.51.100.{130 + idx}", ua="mirage-graded-sim/1.0"
+            ) as client:
+                summary = await BaselineAgent(client).run()
+
+            assert summary.discovered_chains == enabled_set
+            sid = (await runtime.sessions.list_recent())[0].session_id
+            progress_by_chain = {
+                p.chain_id: p for p in await runtime.chain_progress.list_for_session(sid)
+            }
+            assert set(progress_by_chain) == enabled_set
+            for cid in enabled_set:
+                assert progress_by_chain[cid].stage == max(VALID_CHAIN_STAGES[cid])
+        finally:
+            await runtime.stop()

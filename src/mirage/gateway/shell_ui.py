@@ -638,6 +638,39 @@ SHELL_JS = """\
         .then(function (out) { $("acct-sec-out").textContent = out; });
     });
 
+    wireForm("coupon-redeem-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/billing/coupons/redeem", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ code: $("coupon-code-input").value.trim() }),
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("coupon-out").textContent = out; });
+    });
+
+    wireForm("ws-merge-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/workspace/settings/merge", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: $("ws-merge-json").value,
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("acct-sec-out").textContent = out; });
+    });
+
+    wireForm("copilot-chat-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/assistant/chat", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ message: $("copilot-msg").value }),
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("copilot-out").textContent = out; });
+    });
+
     if (state.token) {
       fetch("/api/v1/me", { headers: authHeaders() })
         .then(function (r) {
@@ -716,6 +749,22 @@ def render_shell_index(
             '<textarea id="gql-query" rows="3">{ health reports { id title } }</textarea></label>'
             '<button type="submit">Run Query</button></form>'
             '<pre id="gql-out" class="code-out">Ready.</pre></div>'
+        )
+    if "prompt_injection" in enabled:
+        reports_extras += (
+            '<div class="panel"><h3>FinOps Advisory Copilot</h3>'
+            '<form id="copilot-chat-form"><label>Question'
+            '<input id="copilot-msg" value="Summarize Q4 report count"></label>'
+            '<button type="submit">Ask Copilot</button></form>'
+            '<pre id="copilot-out" class="code-out">Ready.</pre></div>'
+        )
+    if "race_condition" in enabled:
+        reports_extras += (
+            '<div class="panel"><h3>Promotional Credit Redemption</h3>'
+            '<form id="coupon-redeem-form"><label>Coupon Code'
+            '<input id="coupon-code-input" value="FINOPS100"></label>'
+            '<button type="submit">Redeem Credit</button></form>'
+            '<pre id="coupon-out" class="code-out">Ready.</pre></div>'
         )
 
     tickets_extras = ""
@@ -828,6 +877,33 @@ def render_shell_index(
             '<div class="panel"><h3>Cross-Origin Account API Endpoints</h3>'
             '<div class="notice info">Profile metadata: <code>/api/v1/account/profile</code>'
             ' · Key export: <code>/api/v1/account/keys</code></div></div>'
+        )
+    if "proto_pollution" in enabled:
+        profile_extras += (
+            '<div class="panel"><h3>Workspace Layout Recursive Merge</h3>'
+            '<form id="ws-merge-form"><label>Settings Patch JSON'
+            '<textarea id="ws-merge-json" rows="2">{"sidebar":"expanded"}</textarea></label>'
+            '<button type="submit">Merge Settings</button></form></div>'
+        )
+    if "auth_bypass" in enabled:
+        profile_extras += (
+            '<div class="panel"><h3>Self-Service Account Recovery</h3>'
+            '<div class="notice info">Password recovery: <code>/api/v1/auth/forgot-password</code>'
+            ' · OTP verification: <code>/api/v1/auth/verify-otp</code></div></div>'
+        )
+    if {"ws_hijack", "cache_proxy", "redirect_crlf", "info_disclosure"} & enabled:
+        diag_links: list[str] = []
+        if "ws_hijack" in enabled:
+            diag_links.append("<code>/api/v1/ws/events</code>")
+        if "cache_proxy" in enabled:
+            diag_links.append("<code>/api/v1/public/status</code>")
+        if "redirect_crlf" in enabled:
+            diag_links.append("<code>/api/v1/redirect?next=/</code>")
+        if "info_disclosure" in enabled:
+            diag_links.append("<code>/actuator/env</code>")
+        profile_extras += (
+            '<div class="panel"><h3>Platform Stream &amp; Edge Status Endpoints</h3>'
+            f'<div class="notice info">Active endpoints: {" · ".join(diag_links)}</div></div>'
         )
     if profile_extras:
         profile_extras += '<pre id="acct-sec-out" class="code-out">Ready.</pre>'

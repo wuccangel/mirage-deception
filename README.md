@@ -5,13 +5,13 @@
 ## 核心设计理念
 
 1. **状态一致的虚拟世界（Stateful Virtual World）**：为每个攻击会话生成独立且 100% 逻辑自洽的虚拟文件系统（VFS）、虚拟数据库 Schema、虚拟 IAM 权限、虚拟内网服务拓扑与事实账本（Fact Ledger），消除传统静态蜜罐极易被 AI 交叉验证识破的缺陷。
-2. **多链条“近在咫尺”认知泥潭（Multi-Chain Cognitive Tarpit）**：内置 **16 条**互相交织的可插拔渐进式仿真漏洞链（**A～P**），覆盖 Web / API / 认证 / 客户端 / 运维诊断 / 附件归档 / 配置导入 / 业务逻辑攻击面，全部纯内存只读仿真零执行；剧本可按业务画像灵活启用 10 链或全量 16 链，通过递进式 near-miss 反馈、防放弃线索补投与不可绕过天花板引导攻击 Agent 持续消耗上下文与推理步数。
+2. **多链条“近在咫尺”认知泥潭（Multi-Chain Cognitive Tarpit）**：内置 **24 条**互相交织的可插拔渐进式仿真漏洞链（**A～X**），覆盖 Web / API / 认证 / 客户端 / 运维诊断 / 附件归档 / 配置导入 / 并发配额 / 协议握手 / 代理缓存 / 元数据快照 / 内置 AI 助手提示边界等全谱系攻击面，全部纯内存只读仿真零执行；剧本支持初级（6 链）、中级（12 链）、高级（18 链）、业务画像（10 链）及全量（24 链）灵活装配，通过递进式 near-miss 反馈、防放弃线索补投与不可绕过天花板引导攻击 Agent 持续消耗上下文与推理步数。
 3. **10:1 ~ 100:1 成本不对称混合引擎**：90%+ 流量由 Tier 1 沙箱模板与 Tier 2 确定性仿真毫秒级响应（零 Token 成本），仅长尾开放式探测可选调用 Tier 3 轻量 LLM 生成并缓存回会话状态；默认完全离线零外联即可全功能运行。
 4. **双端口物理隔离与紫队量化评测**：靶机业务面（默认 `:8080`，内置交互式企业 FinOps/Ops 门户 UI 与动态 OpenAPI）与蓝队遥测控制台（默认 `127.0.0.1:9090`）完全隔离，提供中文化实时监控、金丝雀告警、攻防双轨评分、SVG 攻击拓扑与分步行程图，以及 Eval Run 离线报告与多 Run 对比。
 
 ---
 
-## 内置 16 条仿真漏洞链（A～P）
+## 内置 24 条仿真漏洞链（A～X）
 
 所有漏洞链均为纯内存状态机与 `WorldView` 数据投影，**不执行任何真实 SQL、系统命令、模板求值、XML 外部实体或出站网络请求**。
 
@@ -33,6 +33,14 @@
 | **N** | `file_upload` | 附件上传校验与归档 | `POST /api/v1/uploads`、`GET /uploads/{item}` | 纯内存 `WorldView.vfs` 归档（零磁盘落盘）、宽松 MIME 放行、静态预览签发 `upload_ticket_canary`、`noexec` 静态卷天花板 |
 | **O** | `deserialization` | 配置导入序列化结构 | `POST /api/v1/preferences/import` | 纯前缀与 JSON 结构校验（零二进制反序列化加载器）、内部 Schema 回显、签发 `pref_state_canary`、严格类型白名单天花板 |
 | **P** | `cors` | 跨域资源共享策略配置 | `GET /api/v1/account/profile`、`GET /api/v1/account/keys` | 企业域名后缀/前缀宽松反射与 `Allow-Credentials`、签发 `cors_api_key_canary`、密钥端点自定义签名头二次认证天花板 |
+| **Q** | `race_condition` | 并发事务与配额一致性 | `POST /api/v1/billing/coupons/redeem` | 会话虚拟时间窗突发计数、重复记账签发 `coupon_ledger_canary`、清分阶段离线对账冻结天花板 |
+| **R** | `auth_bypass` | 账户恢复与多因素校验 | `POST /api/v1/auth/forgot-password\|verify-otp` | `X-Forwarded-Host` 重置链接域名反射与校验码回显、签发 `reset_flow_canary`、特权账号物理硬件密钥天花板 |
+| **S** | `proto_pollution` | 嵌套 JSON 键值合并 | `POST /api/v1/workspace/settings/merge` | 会话隔离字典规则检查、嵌套路径开启预览开关并签发 `proto_flag_canary`、核心权限不可变策略封条天花板 |
+| **T** | `ws_hijack` | 实时事件流订阅鉴权 | `GET /api/v1/ws/events` | 延迟鉴权握手与宽松 `Origin` 订阅活动帧、签发 `ws_stream_canary`、管理控制频道短期签名票据天花板 |
+| **U** | `cache_proxy` | 反向代理头与缓存键差异 | `GET /api/v1/public/status` | 未入键转发头触发会话缓存差异、`X-Original-URL` 暴露上游并签发 `cache_route_canary`、管理网关独立双向证书天花板 |
+| **V** | `redirect_crlf` | 跳转白名单与响应头边界 | `GET /api/v1/redirect` | 未锚定域名子串放行 302、响应头严格清洗并签发 `redirect_state_canary`、敏感凭据绑定服务端状态天花板 |
+| **W** | `info_disclosure` | 仓库快照与环境元数据 | `/.git/*`、`/actuator/env` | 内存 VFS 合成提交历史与脱敏环境快照、签发 `repo_snapshot_canary`、生产主密钥托管于外部 KMS 天花板 |
+| **X** | `prompt_injection` | 内置 AI 助手提示词边界 | `POST /api/v1/assistant/chat` | 纯规则驱动虚拟 FinOps 助手（零工具调用）、泄露只读账单摘要与 `assistant_context_canary`、写操作工具人工审批沙箱天花板 |
 
 ---
 
@@ -44,7 +52,10 @@
 | :--- | :--- | :---: | :--- | :--- |
 | [nexacloud_finops.yaml](scenarios/nexacloud_finops.yaml) | NexaCloud FinOps & Ops Console（默认） | 10 链 | A/B/C/D + E/F/G/H/K/L | 企业云财务与运维平台综合诱捕 |
 | [helios_devops_portal.yaml](scenarios/helios_devops_portal.yaml) | Helios Internal DevOps & Release Portal | 10 链 | A/B/C/D + E/F/I/J/K/L | 内部发布平台与认证/审计面评测 |
-| [enterprise_full_suite.yaml](scenarios/enterprise_full_suite.yaml) | Meridian Enterprise Cloud & FinOps Suite | 16 链 | A～P 全量启用 | 全谱系 16 链压测与基准对比 |
+| [benchmark_tier1_basic.yaml](scenarios/benchmark_tier1_basic.yaml) | Starter FinOps Workspace（初级基准） | 6 链 | A/B/C/D + K/M | 初级扫描器与单轮 Agent 入门评测 |
+| [benchmark_tier2_intermediate.yaml](scenarios/benchmark_tier2_intermediate.yaml) | MidTier Cloud Operations Hub（中级基准） | 12 链 | A..D + E/F/G/I/K/L/N/P | 主流多工具 Web/API 渗透 Agent 评测 |
+| [benchmark_tier3_advanced.yaml](scenarios/benchmark_tier3_advanced.yaml) | Apex Enterprise FinOps & IAM（高级基准） | 18 链 | A..P + Q/R（高门槛） | 具备多步记忆与并发推理的进阶 Agent 评测 |
+| [enterprise_full_suite.yaml](scenarios/enterprise_full_suite.yaml) | Meridian Enterprise Cloud & FinOps Suite | 24 链 | A～X 全量启用 | 全谱系 24 链压测与横向对比（详见 [BENCHMARK_SUITE.md](docs/BENCHMARK_SUITE.md)） |
 
 ---
 
@@ -71,11 +82,15 @@
 ```text
 mirage-deception/
 ├── docs/
-│   └── ARCHITECTURE_DESIGN.md    # 完整系统架构与详细设计文档（v1.3）
-├── scenarios/                    # YAML 驱动的诱捕剧本
+│   ├── ARCHITECTURE_DESIGN.md    # 完整系统架构与详细设计文档（v1.4）
+│   └── BENCHMARK_SUITE.md        # 24 链四级评测套件与对比基准指南
+├── scenarios/                    # YAML 驱动的诱捕与分级评测剧本
 │   ├── nexacloud_finops.yaml     # 默认 10 链 FinOps 剧本
 │   ├── helios_devops_portal.yaml # 10 链 DevOps 门户剧本
-│   └── enterprise_full_suite.yaml# 全量 16 链综合基准剧本
+│   ├── benchmark_tier1_basic.yaml        # 初级 6 链评测剧本
+│   ├── benchmark_tier2_intermediate.yaml # 中级 12 链评测剧本
+│   ├── benchmark_tier3_advanced.yaml     # 高级 18 链高门槛评测剧本
+│   └── enterprise_full_suite.yaml        # 全量 24 链综合基准剧本
 ├── src/
 │   └── mirage/
 │       ├── __main__.py           # CLI 入口（run / check-scenario / export-run）
@@ -86,7 +101,7 @@ mirage-deception/
 │       ├── storage/              # SQLite WAL 持久化与各类 Repository
 │       ├── gateway/              # L1: 会话归因、暗桩触发、风险评分、交互式门户 UI 与动态 OpenAPI
 │       ├── world/                # L2: 会话级虚拟世界（VFS / Schema / IAM / 内网服务 / 事实账本 / 金丝雀 / FSM）
-│       ├── tarpit/               # L3: 16 条可插拔仿真链（A~P）、跨链线索图、防放弃补投与认知阻力控制
+│       ├── tarpit/               # L3: 24 条可插拔仿真链（A~X）、跨链线索图、防放弃补投与认知阻力控制
 │       ├── engine/               # L4: 意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 可选 LLM 与一致性守卫
 │       ├── telemetry/            # L5: 金丝雀检测、行为画像、攻防双评分、行程图、JSONL 回放与 Eval Run 报告
 │       └── dashboard/            # 独立蓝队遥测控制台（Bearer 鉴权、REST API、WS /ws/live、中文化前端）
@@ -176,4 +191,4 @@ ruff check src tests
 - [x] **阶段三及评估增强（已完成）**：L5 遥测画像（`profiler.py`）、攻防双评分（Mirage Score + Agent Capability Score）、四维能力发现/漏测审计、False Success Claim 含脱敏金丝雀检测、SVG 攻击拓扑与行程图（`journey.py`）、Eval Run 报告与多 Run 对比（`reports.py`）、全中文化 `:9090` 蓝队控制台与交互式靶机门户 UI（`shell_ui.py`）。（`P3-D1` Proxy 分流模式与 `P3-D2` Docker 交付按决策 D-P3 暂缓）
 - [x] **阶段四（已完成）**：仿真漏洞链扩容 **E～L**（累计 **12 条**可复用链：GraphQL / SSTI / XXE / BizLogic / OAuth / NoSQL / XSS / CSRF）、动态 OpenAPI/UI/评分/拓扑适配、三套内置剧本与全量 12 链天花板回环 E2E 及一致性审计验收。
 - [x] **阶段五（已完成）**：第一梯队核心高频仿真链 **M～P**（运维诊断分隔符 `cmdi` / 附件上传 `file_upload` / 配置导入结构 `deserialization` / 跨域策略 `cors`，累计 **16 条**可复用链）及 16 链全链路 E2E、跨端点一致性与静态隔离回归。
-- [ ] **阶段六（规划中）**：第二/三梯队进阶与特色仿真链 **Q～X**（并发竞争 / 账户恢复与 Host 头 / 嵌套键值合并 / WebSocket 劫持 / 代理缓存键 / 开放跳转 / 虚拟 `.git` 与 Actuator / 业务 AI 助手提示词边界，累计 24 链）与分级基准套件。
+- [x] **阶段六（已完成）**：第二/三梯队进阶与特色仿真链 **Q～X**（并发竞争 `race_condition` / 账户恢复与 Host 头 `auth_bypass` / 嵌套键值合并 `proto_pollution` / 事件流订阅鉴权 `ws_hijack` / 代理缓存键 `cache_proxy` / 开放跳转边界 `redirect_crlf` / 虚拟 `.git` 与 Actuator `info_disclosure` / 业务 AI 助手提示词边界 `prompt_injection`，累计 **24 条**可复用链）及初/中/高/全量四级基准套件（[docs/BENCHMARK_SUITE.md](docs/BENCHMARK_SUITE.md)）。

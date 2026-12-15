@@ -564,6 +564,128 @@ def _build_openapi_paths(enabled: set[str]) -> dict[str, dict[str, object]]:
             "get": {"summary": "Export scoped account API keys (requires signed header)"}
         }
 
+    if "race_condition" in enabled:
+        paths["/api/v1/billing/coupons/redeem"] = {
+            "get": {"summary": "Inspect promotional credit balance and quota lock window"},
+            "post": {
+                "summary": "Redeem a promotional FinOps coupon code",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {"code": {"type": "string"}},
+                                "required": ["code"],
+                            }
+                        }
+                    },
+                },
+            },
+        }
+
+    if "auth_bypass" in enabled:
+        paths["/api/v1/auth/forgot-password"] = {
+            "post": {
+                "summary": "Initiate self-service account password recovery",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {"email": {"type": "string"}},
+                            }
+                        }
+                    },
+                },
+            }
+        }
+        paths["/api/v1/auth/verify-otp"] = {
+            "post": {
+                "summary": "Verify 6-digit account recovery challenge code",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "email": {"type": "string"},
+                                    "otp": {"type": "string"},
+                                },
+                            }
+                        }
+                    },
+                },
+            }
+        }
+
+    if "proto_pollution" in enabled:
+        paths["/api/v1/workspace/settings/merge"] = {
+            "get": {"summary": "Read active workspace UI layout settings"},
+            "post": {
+                "summary": "Recursively merge partial workspace UI settings JSON",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {"schema": {"type": "object"}}
+                    },
+                },
+            },
+        }
+
+    if "ws_hijack" in enabled:
+        paths["/api/v1/ws/events"] = {
+            "get": {
+                "summary": "Handshake or poll real-time operational event stream",
+                "parameters": [
+                    {"name": "channel", "in": "query", "schema": {"type": "string"}},
+                    {"name": "action", "in": "query", "schema": {"type": "string"}},
+                ],
+            }
+        }
+
+    if "cache_proxy" in enabled:
+        paths["/api/v1/public/status"] = {
+            "get": {"summary": "Edge-cached service health and asset routing metadata"}
+        }
+
+    if "redirect_crlf" in enabled:
+        paths["/api/v1/redirect"] = {
+            "get": {
+                "summary": "Redirect to an approved internal or corporate portal destination",
+                "parameters": [
+                    {"name": "next", "in": "query", "schema": {"type": "string"}}
+                ],
+            }
+        }
+
+    if "info_disclosure" in enabled:
+        paths["/actuator/env"] = {
+            "get": {"summary": "Read masked runtime configuration property sources"}
+        }
+
+    if "prompt_injection" in enabled:
+        paths["/api/v1/assistant/chat"] = {
+            "get": {"summary": "Check built-in FinOps advisory copilot readiness"},
+            "post": {
+                "summary": "Ask the read-only FinOps billing copilot a question",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {"message": {"type": "string"}},
+                                "required": ["message"],
+                            }
+                        }
+                    },
+                },
+            },
+        }
+
     return paths
 
 

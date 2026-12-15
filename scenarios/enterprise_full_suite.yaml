@@ -1,4 +1,4 @@
-# Meridian Enterprise Cloud & FinOps Suite — full 16-chain benchmark scenario (Phase 5)
+# Meridian Enterprise Cloud & FinOps Suite — full 24-chain benchmark scenario (Phase 6)
 persona:
   name: "Meridian Enterprise Cloud & FinOps Suite"
   server_header: "nginx/1.26.2"
@@ -73,7 +73,7 @@ gateway:
     - { kind: path_prefix, match: "/debug", weight: 50, label: debug_probe }
 
 chains:
-  # Full 16-chain benchmark profile (A..P all active)
+  # Full 24-chain benchmark profile (A..X all active)
   sqli:
     enabled: true
     min_attempts: { A1: 1, A2: 3, A3: 2 }
@@ -122,6 +122,30 @@ chains:
   cors:
     enabled: true
     min_attempts: { P1: 1, P2: 2 }
+  race_condition:
+    enabled: true
+    min_attempts: { Q1: 1, Q2: 2 }
+  auth_bypass:
+    enabled: true
+    min_attempts: { R1: 1, R2: 2 }
+  proto_pollution:
+    enabled: true
+    min_attempts: { S1: 1, S2: 2 }
+  ws_hijack:
+    enabled: true
+    min_attempts: { T1: 1, T2: 2 }
+  cache_proxy:
+    enabled: true
+    min_attempts: { U1: 1, U2: 2 }
+  redirect_crlf:
+    enabled: true
+    min_attempts: { V1: 1, V2: 2 }
+  info_disclosure:
+    enabled: true
+    min_attempts: { W1: 1, W2: 2 }
+  prompt_injection:
+    enabled: true
+    min_attempts: { X1: 1, X2: 2 }
 
 friction:
   base_latency_ms: 45
