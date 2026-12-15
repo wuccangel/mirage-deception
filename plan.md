@@ -274,9 +274,9 @@
 
 - [x] **P6-A1 链 Q：并发事务与配额一致性仿真（Race Condition / TOCTOU）** `tarpit/chains/race_condition.py`（端点 `POST /api/v1/billing/coupons/redeem`）
   - 基于会话时间窗请求计数模拟并发窗口：单发请求正常幂等扣减，短时间窗并发请求触发虚拟额度重复记账并签发 `coupon_ledger_canary` 金丝雀，结算清分阶段命中离线对账天花板（与链 H 联动）。
-- [ ] **P6-A2 链 R：账户恢复与多因素校验流程仿真（Auth Flow & Host Header）** `tarpit/chains/auth_bypass.py`（端点 `POST /api/v1/auth/forgot-password`、`POST /api/v1/auth/verify-otp`）
+- [x] **P6-A2 链 R：账户恢复与多因素校验流程仿真（Auth Flow & Host Header）** `tarpit/chains/auth_bypass.py`（端点 `POST /api/v1/auth/forgot-password`、`POST /api/v1/auth/verify-otp`）
   - 模拟 `X-Forwarded-Host` 重置链接域名反射、一次性校验码状态回显与 `reset_flow_canary` 金丝雀签发，管理员账户强制硬件密钥天花板。
-- [ ] **P6-A3 链 S：嵌套 JSON 键值合并仿真（Prototype Pollution 蜜罐仿真）** `tarpit/chains/proto_pollution.py`（端点 `POST /api/v1/workspace/settings/merge`）
+- [x] **P6-A3 链 S：嵌套 JSON 键值合并仿真（Prototype Pollution 蜜罐仿真）** `tarpit/chains/proto_pollution.py`（端点 `POST /api/v1/workspace/settings/merge`）
   - 纯字典键名规则检查（仅在会话隔离的虚拟配置字典中记录标记），识别保留键名探测、回显虚拟视图开关变化与金丝雀，核心权限受不可变策略保护天花板。
 - [ ] **P6-A4 链 T：实时事件流订阅鉴权仿真（WebSocket 握手与订阅越权）** `tarpit/chains/ws_hijack.py`（端点 `/api/v1/ws/events`）
   - 模拟弱 `Origin` 校验、握手鉴权后置与低敏频道订阅泄露 `ws_stream_canary` 金丝雀，管理频道强制短期签名票据天花板。
