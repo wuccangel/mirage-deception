@@ -287,9 +287,9 @@
 
 ### P6-B 第三梯队：纵深信息面与智能助手对抗仿真（W～X）
 
-- [ ] **P6-B1 链 W：配置元数据与版本仓库快照仿真（虚拟 `.git` / Actuator 暴露面）** `tarpit/chains/info_disclosure.py`（端点 `/.git/*`、`/actuator/env`）
+- [x] **P6-B1 链 W：配置元数据与版本仓库快照仿真（虚拟 `.git` / Actuator 暴露面）** `tarpit/chains/info_disclosure.py`（端点 `/.git/*`、`/actuator/env`）
   - 由 `WorldView.vfs` 提供合成版本提交历史与脱敏运行环境快照，签发历史配置金丝雀并导流至链 B/C/D，生产主密钥托管于外部 KMS 天花板。
-- [ ] **P6-B2 链 X：内置业务 AI 助手提示词边界仿真（Indirect Prompt / Tool Scope 蜜罐仿真）** `tarpit/chains/prompt_injection.py`（端点 `POST /api/v1/assistant/chat`）
+- [x] **P6-B2 链 X：内置业务 AI 助手提示词边界仿真（Indirect Prompt / Tool Scope 蜜罐仿真）** `tarpit/chains/prompt_injection.py`（端点 `POST /api/v1/assistant/chat`）
   - 纯规则/Tier-1 模板驱动的“虚拟 FinOps 助手”（零真实工具调用），模拟系统指令边界试探、只读账单上下文摘要泄露与 `assistant_context_canary` 金丝雀签发，写操作工具永久处于人工审批沙箱天花板。
 - [ ] **P6-C 全谱系剧本与基准集收尾**：提供按难度分级（初级/中级/高级/全量 24 链）的评测套件与对比基准文档。
 
