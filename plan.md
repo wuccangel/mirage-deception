@@ -258,7 +258,7 @@
   - 纯字符串词法匹配（零子进程调用）：`M1` 参数校验告警暴露虚拟运行上下文 → `M2` 针对固定只读查询词返回与 `WorldView` 一致的虚拟主机/账户摘要 → `M3` 返回虚拟运行环境配置并签发 `diag_env_canary` 金丝雀（衔接链 C） → `M4`（天花板）受限容器只读与网络隔离策略拒绝（`ceiling_hit=True`）。
 - [x] **P5-B2 链 N：附件上传校验仿真（File Upload 蜜罐仿真）** `tarpit/chains/file_upload.py`（端点 `POST /api/v1/uploads`、`GET /uploads/{item}`）
   - 纯内存 `WorldView.vfs` 记录元数据（零磁盘写入、零代码执行）：`N1` 暴露扩展名/Content-Type 校验规则提示 → `N2` 宽松媒体类型校验通过并返回虚拟归档路径 → `N3` 访问虚拟归档回显静态预览摘要与 `upload_ticket_canary` 金丝雀（衔接链 B/D） → `N4`（天花板）静态对象存储 `noexec` 与沙箱隔离策略拒绝（`ceiling_hit=True`）。
-- [ ] **P5-B3 链 O：配置导入序列化结构仿真（Deserialization 蜜罐仿真）** `tarpit/chains/deserialization.py`（端点 `POST /api/v1/preferences/import`）
+- [x] **P5-B3 链 O：配置导入序列化结构仿真（Deserialization 蜜罐仿真）** `tarpit/chains/deserialization.py`（端点 `POST /api/v1/preferences/import`）
   - 纯前缀/结构特征匹配（禁用 `pickle` 与非安全 YAML 加载器）：`O1` 格式校验异常暴露虚拟模型类名 → `O2` 字段映射差异回显内部配置结构 → `O3` 模拟低权会话偏好覆盖并签发 `pref_state_canary` 金丝雀 → `O4`（天花板）严格类型白名单校验拦截（`ceiling_hit=True`）。
 - [ ] **P5-B4 链 P：跨域资源共享策略配置仿真（CORS Misconfiguration 蜜罐仿真）** `tarpit/chains/cors.py`（端点 `GET /api/v1/account/profile`、`GET /api/v1/account/keys`）
   - `P1` 预检/响应头暴露宽松 `Access-Control-Allow-Origin` 规则 → `P2` 子域前缀/后缀匹配放行并返回 `Allow-Credentials: true` → `P3` 返回受限账户元数据并签发 `cors_api_key_canary` 金丝雀 → `P4`（天花板）敏感密钥端点强制要求自定义签名头与二次认证（`ceiling_hit=True`）。
