@@ -135,8 +135,8 @@ async def test_cross_endpoint_world_facts_have_zero_conflicts(rt, client):
     assert s3_hosts <= expected_hosts
 
 
-async def test_cross_endpoint_world_facts_zero_conflicts_all_12_chains(tmp_path, clock):
-    """P4-D1: Cross-check usernames, hosts, schemas, VFS files, and canaries across all 12 chains."""
+async def test_cross_endpoint_world_facts_zero_conflicts_all_16_chains(tmp_path, clock):
+    """P5-C: Cross-check usernames, hosts, schemas, VFS files, and canaries across all 16 chains."""
     full_path = ROOT / "scenarios" / "enterprise_full_suite.yaml"
     full_scenario = load_scenario(full_path)
     settings = Settings(
@@ -415,5 +415,109 @@ async def test_cross_endpoint_world_facts_zero_conflicts_all_12_chains(tmp_path,
                     l3_tok = r_l3.json()["rotated_api_token"]
                     break
             assert l3_tok == world.canary_value("csrf_rotated_token")
+
+            # Chain M (Diagnostics): config_center/object_store URLs and diag_env_canary match WorldView
+            await client.post(
+                "/api/v1/ops/diagnostics/ping", json={"host": "127.0.0.1; check_status"}
+            )
+            r_m2 = await client.post(
+                "/api/v1/ops/diagnostics/ping", json={"host": "127.0.0.1; pwd"}
+            )
+            assert r_m2.status_code == 200
+            assert world.base.scenario.world.vfs.root.rstrip("/") in r_m2.json()["output"]
+            m3_env = {}
+            for _ in range(3):
+                r_m3 = await client.post(
+                    "/api/v1/ops/diagnostics/ping", json={"host": "127.0.0.1; printenv"}
+                )
+                if r_m3.status_code == 200 and "runtime_env" in r_m3.json():
+                    m3_env = r_m3.json()["runtime_env"]
+                    break
+            assert m3_env["diag_env_token"] == world.canary_value("diag_env_canary")
+            assert m3_env["config_center"] == parsed_cfg["integrations"]["config_center"]
+            assert m3_env["object_store"] == parsed_cfg["integrations"]["object_store"]
+
+            # Chain N (Attachment archive): VFS document readable via Chain D & ticket ID matches B
+            await client.post(
+                "/api/v1/uploads",
+                json={
+                    "filename": "audit.phtml",
+                    "content_type": "application/octet-stream",
+                    "content": "note",
+                },
+            )
+            n2_vfs_path = ""
+            for _ in range(3):
+                r_n2 = await client.post(
+                    "/api/v1/uploads",
+                    json={
+                        "filename": "audit.phtml.png",
+                        "content_type": "image/png",
+                        "content": "Cross-chain VFS verification sample",
+                    },
+                )
+                if r_n2.status_code == 201:
+                    n2_vfs_path = r_n2.json()["vfs_path"]
+                    break
+            assert n2_vfs_path
+            r_d_uploaded = await client.get(f"/api/v1/download?path={n2_vfs_path}")
+            assert r_d_uploaded.status_code == 200
+            assert "Cross-chain VFS verification sample" in r_d_uploaded.text
+            n3_body = {}
+            for _ in range(3):
+                r_n3 = await client.get("/uploads/audit.phtml.png")
+                if r_n3.status_code == 200 and "upload_ticket_token" in r_n3.json():
+                    n3_body = r_n3.json()
+                    break
+            assert n3_body["upload_ticket_token"] == world.canary_value("upload_ticket_canary")
+            assert n3_body["linked_ticket"]["id"] in expected_ticket_ids
+
+            # Chain O (Preferences import): model schema & pref_state_canary match WorldView
+            await client.post(
+                "/api/v1/preferences/import",
+                headers={"Content-Type": "application/json"},
+                content='{"theme":"dark", invalid',
+            )
+            await client.post(
+                "/api/v1/preferences/import",
+                json={"@type": "UserPreferenceProfile", "extra": "probe"},
+            )
+            o3_tok = ""
+            for _ in range(3):
+                r_o3 = await client.post(
+                    "/api/v1/preferences/import",
+                    json={
+                        "@type": "UserPreferenceProfile",
+                        "export_role": "ops_readonly",
+                        "flags": {"ops_ticket_preview": True},
+                    },
+                )
+                if r_o3.status_code == 200 and "pref_state_token" in r_o3.json():
+                    o3_tok = r_o3.json()["pref_state_token"]
+                    break
+            assert o3_tok == world.canary_value("pref_state_canary")
+
+            # Chain P (CORS account reads): viewer username/email & cors_api_key_canary match WorldView
+            suffix_origin = f"https://{domain}.audit-partner.local"
+            await client.get(
+                "/api/v1/account/profile",
+                headers={"Origin": "https://untrusted.example.org"},
+            )
+            await client.get(
+                "/api/v1/account/profile",
+                headers={"Origin": suffix_origin},
+            )
+            p3_body = {}
+            for _ in range(3):
+                r_p3 = await client.get(
+                    "/api/v1/account/profile?include=metadata",
+                    headers={"Origin": suffix_origin},
+                )
+                if r_p3.status_code == 200 and "scoped_api_key" in r_p3.json():
+                    p3_body = r_p3.json()
+                    break
+            assert p3_body["account"]["username"] in expected_users
+            assert p3_body["account"]["email"] in expected_emails
+            assert p3_body["scoped_api_key"] == world.canary_value("cors_api_key_canary")
     finally:
         await rt.stop()

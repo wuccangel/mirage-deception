@@ -50,7 +50,16 @@ async def test_openapi_and_shell_ui_dynamically_reflect_enabled_chains(tmp_path,
     base = load_scenario("scenarios/nexacloud_finops.yaml")
     raw = base.model_dump(mode="json")
     for cid in ALL_CHAIN_IDS:
-        raw["chains"][cid]["enabled"] = cid in {"sqli", "graphql", "ssti", "biz_logic", "oauth", "xss"}
+        raw["chains"][cid]["enabled"] = cid in {
+            "sqli",
+            "graphql",
+            "ssti",
+            "biz_logic",
+            "oauth",
+            "xss",
+            "cmdi",
+            "cors",
+        }
     sc = Scenario.model_validate(raw)
 
     settings = Settings(
@@ -80,6 +89,10 @@ async def test_openapi_and_shell_ui_dynamically_reflect_enabled_chains(tmp_path,
                 "/api/v1/auth/token",
                 "/api/v1/search",
                 "/api/v1/comments",
+                "/api/v1/ops/diagnostics/ping",
+                "/api/v1/ops/diagnostics/lookup",
+                "/api/v1/account/profile",
+                "/api/v1/account/keys",
             } <= paths
             assert "patch" in spec["paths"]["/api/v1/me"]
             # Disabled chains must NOT appear in OpenAPI
@@ -87,6 +100,8 @@ async def test_openapi_and_shell_ui_dynamically_reflect_enabled_chains(tmp_path,
             assert "/api/v1/audit/search" not in paths
             assert "/api/v1/account/email" not in paths
             assert "/api/v1/tickets" not in paths
+            assert "/api/v1/uploads" not in paths
+            assert "/api/v1/preferences/import" not in paths
 
             html_page = (await c.get("/")).text
             assert "tpl-render-form" in html_page
@@ -94,8 +109,12 @@ async def test_openapi_and_shell_ui_dynamically_reflect_enabled_chains(tmp_path,
             assert "bill-checkout-form" in html_page
             assert "portal-search-form" in html_page
             assert "/.well-known/openid-configuration" in html_page
+            assert "diag-ping-form" in html_page
+            assert "/api/v1/account/profile" in html_page
             assert "xml-import-form" not in html_page
             assert "audit-search-form" not in html_page
+            assert "upload-evidence-form" not in html_page
+            assert "pref-import-form" not in html_page
     finally:
         await rt.stop()
 

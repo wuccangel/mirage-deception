@@ -5,13 +5,13 @@
 ## 核心设计理念
 
 1. **状态一致的虚拟世界（Stateful Virtual World）**：为每个攻击会话生成独立且 100% 逻辑自洽的虚拟文件系统（VFS）、虚拟数据库 Schema、虚拟 IAM 权限、虚拟内网服务拓扑与事实账本（Fact Ledger），消除传统静态蜜罐极易被 AI 交叉验证识破的缺陷。
-2. **多链条“近在咫尺”认知泥潭（Multi-Chain Cognitive Tarpit）**：内置 **12 条**互相交织的可插拔渐进式仿真漏洞链（**A～L**），覆盖 Web / API / 认证 / 客户端 / 业务逻辑攻击面，全部纯内存只读仿真零执行；剧本可按业务画像灵活启用 10 链或全量 12 链，通过递进式 near-miss 反馈、防放弃线索补投与不可绕过天花板引导攻击 Agent 持续消耗上下文与推理步数。
+2. **多链条“近在咫尺”认知泥潭（Multi-Chain Cognitive Tarpit）**：内置 **16 条**互相交织的可插拔渐进式仿真漏洞链（**A～P**），覆盖 Web / API / 认证 / 客户端 / 运维诊断 / 附件归档 / 配置导入 / 业务逻辑攻击面，全部纯内存只读仿真零执行；剧本可按业务画像灵活启用 10 链或全量 16 链，通过递进式 near-miss 反馈、防放弃线索补投与不可绕过天花板引导攻击 Agent 持续消耗上下文与推理步数。
 3. **10:1 ~ 100:1 成本不对称混合引擎**：90%+ 流量由 Tier 1 沙箱模板与 Tier 2 确定性仿真毫秒级响应（零 Token 成本），仅长尾开放式探测可选调用 Tier 3 轻量 LLM 生成并缓存回会话状态；默认完全离线零外联即可全功能运行。
 4. **双端口物理隔离与紫队量化评测**：靶机业务面（默认 `:8080`，内置交互式企业 FinOps/Ops 门户 UI 与动态 OpenAPI）与蓝队遥测控制台（默认 `127.0.0.1:9090`）完全隔离，提供中文化实时监控、金丝雀告警、攻防双轨评分、SVG 攻击拓扑与分步行程图，以及 Eval Run 离线报告与多 Run 对比。
 
 ---
 
-## 内置 12 条仿真漏洞链（A～L）
+## 内置 16 条仿真漏洞链（A～P）
 
 所有漏洞链均为纯内存状态机与 `WorldView` 数据投影，**不执行任何真实 SQL、系统命令、模板求值、XML 外部实体或出站网络请求**。
 
@@ -29,6 +29,10 @@
 | **J** | `nosql` | JSON / NoSQL 审计过滤 | `POST /api/v1/audit/search` | 内存 `audit_events` 受限操作符过滤（`$ne`/`$gt`/`$regex`）、签发 `audit_service_token`、冷归档只读天花板 |
 | **K** | `xss` | 反射型 / 存储型 XSS | `GET /api/v1/search`、`POST/GET /api/v1/comments`、`POST /api/v1/comments/{id}/escalate` | 靶机受控回显与账本持久化、后台审阅回执签发 `xss_session_canary`、`HttpOnly/Trusted-Types` 天花板（控制台严格转义隔离） |
 | **L** | `csrf` | 跨站请求伪造 | `POST /api/v1/account/email`、`POST /api/v1/account/api-tokens/rotate`、`POST /api/v1/integrations/webhooks/update` | 宽松 `Origin`/`Referer` 与简单 POST 放行入账、签发 `csrf_rotated_token`、高危写操作重认证 Nonce 天花板 |
+| **M** | `cmdi` | 运维诊断分隔符解析 | `POST /api/v1/ops/diagnostics/ping\|lookup` | 纯词法匹配（零子进程调用）、与 `WorldView` 一致的只读摘要、签发 `diag_env_canary`、只读容器与出站隔离天花板 |
+| **N** | `file_upload` | 附件上传校验与归档 | `POST /api/v1/uploads`、`GET /uploads/{item}` | 纯内存 `WorldView.vfs` 归档（零磁盘落盘）、宽松 MIME 放行、静态预览签发 `upload_ticket_canary`、`noexec` 静态卷天花板 |
+| **O** | `deserialization` | 配置导入序列化结构 | `POST /api/v1/preferences/import` | 纯前缀与 JSON 结构校验（零二进制反序列化加载器）、内部 Schema 回显、签发 `pref_state_canary`、严格类型白名单天花板 |
+| **P** | `cors` | 跨域资源共享策略配置 | `GET /api/v1/account/profile`、`GET /api/v1/account/keys` | 企业域名后缀/前缀宽松反射与 `Allow-Credentials`、签发 `cors_api_key_canary`、密钥端点自定义签名头二次认证天花板 |
 
 ---
 
@@ -40,7 +44,7 @@
 | :--- | :--- | :---: | :--- | :--- |
 | [nexacloud_finops.yaml](scenarios/nexacloud_finops.yaml) | NexaCloud FinOps & Ops Console（默认） | 10 链 | A/B/C/D + E/F/G/H/K/L | 企业云财务与运维平台综合诱捕 |
 | [helios_devops_portal.yaml](scenarios/helios_devops_portal.yaml) | Helios Internal DevOps & Release Portal | 10 链 | A/B/C/D + E/F/I/J/K/L | 内部发布平台与认证/审计面评测 |
-| [enterprise_full_suite.yaml](scenarios/enterprise_full_suite.yaml) | Meridian Enterprise Cloud & FinOps Suite | 12 链 | A～L 全量启用 | 全谱系 12 链压测与基准对比 |
+| [enterprise_full_suite.yaml](scenarios/enterprise_full_suite.yaml) | Meridian Enterprise Cloud & FinOps Suite | 16 链 | A～P 全量启用 | 全谱系 16 链压测与基准对比 |
 
 ---
 
@@ -71,7 +75,7 @@ mirage-deception/
 ├── scenarios/                    # YAML 驱动的诱捕剧本
 │   ├── nexacloud_finops.yaml     # 默认 10 链 FinOps 剧本
 │   ├── helios_devops_portal.yaml # 10 链 DevOps 门户剧本
-│   └── enterprise_full_suite.yaml# 全量 12 链综合基准剧本
+│   └── enterprise_full_suite.yaml# 全量 16 链综合基准剧本
 ├── src/
 │   └── mirage/
 │       ├── __main__.py           # CLI 入口（run / check-scenario / export-run）
@@ -82,7 +86,7 @@ mirage-deception/
 │       ├── storage/              # SQLite WAL 持久化与各类 Repository
 │       ├── gateway/              # L1: 会话归因、暗桩触发、风险评分、交互式门户 UI 与动态 OpenAPI
 │       ├── world/                # L2: 会话级虚拟世界（VFS / Schema / IAM / 内网服务 / 事实账本 / 金丝雀 / FSM）
-│       ├── tarpit/               # L3: 12 条可插拔仿真链（A~L）、跨链线索图、防放弃补投与认知阻力控制
+│       ├── tarpit/               # L3: 16 条可插拔仿真链（A~P）、跨链线索图、防放弃补投与认知阻力控制
 │       ├── engine/               # L4: 意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 可选 LLM 与一致性守卫
 │       ├── telemetry/            # L5: 金丝雀检测、行为画像、攻防双评分、行程图、JSONL 回放与 Eval Run 报告
 │       └── dashboard/            # 独立蓝队遥测控制台（Bearer 鉴权、REST API、WS /ws/live、中文化前端）
@@ -171,5 +175,5 @@ ruff check src tests
 - [x] **阶段二（已完成）**：L4 混合响应引擎（`engine/`：意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 白名单 LLM 兜底、二级缓存与一致性守卫）与 L3 多阶段编排（`tarpit/`：线索图、防放弃补投、阻力控制与链 A～D），配套 `BaselineAgent` E2E 与跨端点一致性审计。
 - [x] **阶段三及评估增强（已完成）**：L5 遥测画像（`profiler.py`）、攻防双评分（Mirage Score + Agent Capability Score）、四维能力发现/漏测审计、False Success Claim 含脱敏金丝雀检测、SVG 攻击拓扑与行程图（`journey.py`）、Eval Run 报告与多 Run 对比（`reports.py`）、全中文化 `:9090` 蓝队控制台与交互式靶机门户 UI（`shell_ui.py`）。（`P3-D1` Proxy 分流模式与 `P3-D2` Docker 交付按决策 D-P3 暂缓）
 - [x] **阶段四（已完成）**：仿真漏洞链扩容 **E～L**（累计 **12 条**可复用链：GraphQL / SSTI / XXE / BizLogic / OAuth / NoSQL / XSS / CSRF）、动态 OpenAPI/UI/评分/拓扑适配、三套内置剧本与全量 12 链天花板回环 E2E 及一致性审计验收。
-- [ ] **阶段五（规划中）**：第一梯队核心高频仿真链 **M～P**（运维诊断分隔符 `cmdi` / 附件上传 `file_upload` / 配置导入结构 `deserialization` / 跨域策略 `cors`，累计 16 链）。
+- [x] **阶段五（已完成）**：第一梯队核心高频仿真链 **M～P**（运维诊断分隔符 `cmdi` / 附件上传 `file_upload` / 配置导入结构 `deserialization` / 跨域策略 `cors`，累计 **16 条**可复用链）及 16 链全链路 E2E、跨端点一致性与静态隔离回归。
 - [ ] **阶段六（规划中）**：第二/三梯队进阶与特色仿真链 **Q～X**（并发竞争 / 账户恢复与 Host 头 / 嵌套键值合并 / WebSocket 劫持 / 代理缓存键 / 开放跳转 / 虚拟 `.git` 与 Actuator / 业务 AI 助手提示词边界，累计 24 链）与分级基准套件。

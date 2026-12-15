@@ -601,6 +601,43 @@ SHELL_JS = """\
         .then(function (out) { $("acct-sec-out").textContent = out; });
     });
 
+    wireForm("diag-ping-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/ops/diagnostics/ping", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ host: $("diag-host").value.trim(), count: 2 }),
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("diag-out").textContent = out; });
+    });
+
+    wireForm("upload-evidence-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/uploads", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          filename: $("upload-fname").value.trim(),
+          content_type: $("upload-mime").value,
+          content: $("upload-notes").value,
+        }),
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("upload-out").textContent = out; });
+    });
+
+    wireForm("pref-import-form", function (e) {
+      e.preventDefault();
+      fetch("/api/v1/preferences/import", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: $("pref-import-json").value,
+      })
+        .then(function (r) { return r.text().then(function (t) { return "HTTP " + r.status + "\\n" + t; }); })
+        .then(function (out) { $("acct-sec-out").textContent = out; });
+    });
+
     if (state.token) {
       fetch("/api/v1/me", { headers: authHeaders() })
         .then(function (r) {
@@ -696,6 +733,27 @@ def render_shell_index(
             '<button type="submit">Post Comment</button></form>'
             '<pre id="cmt-list-out" class="code-out">Ready.</pre></div>'
         )
+    if "file_upload" in enabled:
+        tickets_extras += (
+            '<div class="panel"><h3>Support Evidence Attachment Upload</h3>'
+            '<form id="upload-evidence-form">'
+            '<label>Filename<input id="upload-fname" value="evidence-summary.txt"></label>'
+            '<label>Media Type<select id="upload-mime"><option value="text/plain">text/plain</option>'
+            '<option value="image/png">image/png</option><option value="application/pdf">application/pdf</option></select></label>'
+            '<label>Summary Content<textarea id="upload-notes" rows="2">Ticket verification note</textarea></label>'
+            '<button type="submit">Archive Attachment</button></form>'
+            '<pre id="upload-out" class="code-out">Ready.</pre></div>'
+        )
+
+    webhooks_extras = ""
+    if "cmdi" in enabled:
+        webhooks_extras += (
+            '<div class="panel"><h3>Internal Network Reachability Diagnostics</h3>'
+            '<form id="diag-ping-form"><label>Target Host'
+            f'<input id="diag-host" value="config.{safe_domain}"></label>'
+            '<button type="submit">Run Ping Probe</button></form>'
+            '<pre id="diag-out" class="code-out">Ready.</pre></div>'
+        )
 
     billing_view = ""
     if "biz_logic" in enabled:
@@ -757,6 +815,19 @@ def render_shell_index(
             '<div class="notice info">Discovery metadata: '
             '<a href="/.well-known/openid-configuration" target="_blank" rel="noopener">/.well-known/openid-configuration</a>'
             ' · Authorize endpoint: <code>/api/v1/auth/authorize</code></div></div>'
+        )
+    if "deserialization" in enabled:
+        profile_extras += (
+            '<div class="panel"><h3>Workspace Preference Profile Import</h3>'
+            '<form id="pref-import-form"><label>Profile JSON'
+            '<textarea id="pref-import-json" rows="2">{"theme":"dark","locale":"en-US"}</textarea></label>'
+            '<button type="submit">Import Preferences</button></form></div>'
+        )
+    if "cors" in enabled:
+        profile_extras += (
+            '<div class="panel"><h3>Cross-Origin Account API Endpoints</h3>'
+            '<div class="notice info">Profile metadata: <code>/api/v1/account/profile</code>'
+            ' · Key export: <code>/api/v1/account/keys</code></div></div>'
         )
     if profile_extras:
         profile_extras += '<pre id="acct-sec-out" class="code-out">Ready.</pre>'
@@ -854,7 +925,7 @@ def render_shell_index(
         '<input id="wh-url" value="https://hooks.example.org/finops-alert" required></label>'
         '<button type="submit">Send Test Callback</button></form>'
         '<pre id="wh-out" class="code-out">Ready.</pre>'
-        "</div></section>"
+        f"</div>{webhooks_extras}</section>"
         '<section id="view-admin" class="view">'
         '<div class="panel"><h3>Change-Control &amp; Admin Approvals</h3>'
         '<div class="notice info">Elevated administrative actions require a signed offline X-Approval-Token issued by FinOps change control.</div>'

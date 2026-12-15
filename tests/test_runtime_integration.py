@@ -68,7 +68,7 @@ async def test_runtime_wiring_and_shutdown_order(tmp_path, clock, scenario, monk
     assert runtime.gateway._orchestrator is runtime.orchestrator
     assert runtime.gateway._engine is runtime.engine
     assert runtime.engine.llm is runtime.llm
-    assert len(runtime.orchestrator._chains) == 12
+    assert len(runtime.orchestrator._chains) == 16
 
     await runtime.start()
 

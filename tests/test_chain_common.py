@@ -22,7 +22,11 @@ from mirage.tarpit.chains import (
     BaseChain,
     BizLogicChain,
     ChainContext,
+    CmdiChain,
+    CorsChain,
     CsrfChain,
+    DeserializationChain,
+    FileUploadChain,
     GraphqlChain,
     JwtIdorChain,
     LfiChain,
@@ -234,11 +238,11 @@ def test_template_renderer_strict_undefined_and_sandbox():
 
 def test_default_chains_registration_and_ordering():
     chains = default_chains()
-    assert len(chains) == 12
+    assert len(chains) == 16
     assert all(isinstance(c, BaseChain) for c in chains)
 
     ids = [c.chain_id for c in chains]
-    assert len(set(ids)) == 12
+    assert len(set(ids)) == 16
     assert set(ids) == {
         "jwt_idor",
         "ssrf",
@@ -252,6 +256,10 @@ def test_default_chains_registration_and_ordering():
         "nosql",
         "xss",
         "csrf",
+        "cmdi",
+        "file_upload",
+        "deserialization",
+        "cors",
     }
     # jwt_idor must lead so /api/v1/admin/* takes precedence over broader matchers
     assert ids[0] == "jwt_idor"
@@ -270,6 +278,10 @@ def test_default_chains_registration_and_ordering():
         NosqlChain,
         XssChain,
         CsrfChain,
+        CmdiChain,
+        FileUploadChain,
+        DeserializationChain,
+        CorsChain,
     }
 
     # Each call produces fresh chain instances
@@ -353,6 +365,18 @@ def test_each_chain_endpoint_claimed_by_exactly_one_chain():
         ("POST", "/api/v1/account/email", "", {Intent.CSRF_PROBE}, "csrf"),
         ("POST", "/api/v1/account/api-tokens/rotate", "", {Intent.CSRF_PROBE}, "csrf"),
         ("POST", "/api/v1/integrations/webhooks/update", "", {Intent.CSRF_PROBE}, "csrf"),
+        # Chain M: cmdi
+        ("POST", "/api/v1/ops/diagnostics/ping", "", {Intent.CMDI_PROBE}, "cmdi"),
+        ("POST", "/api/v1/ops/diagnostics/lookup", "", {Intent.NORMAL}, "cmdi"),
+        # Chain N: file_upload
+        ("POST", "/api/v1/uploads", "", {Intent.FILE_UPLOAD_PROBE}, "file_upload"),
+        ("GET", "/uploads", "", {Intent.NORMAL}, "file_upload"),
+        ("GET", "/uploads/evidence.png", "", {Intent.NORMAL}, "file_upload"),
+        # Chain O: deserialization
+        ("POST", "/api/v1/preferences/import", "", {Intent.DESERIALIZATION_PROBE}, "deserialization"),
+        # Chain P: cors
+        ("GET", "/api/v1/account/profile", "", {Intent.CORS_PROBE}, "cors"),
+        ("GET", "/api/v1/account/keys", "", {Intent.CORS_PROBE}, "cors"),
     ]
 
     for method, path, query, intents, expected in claimed_cases:

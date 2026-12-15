@@ -114,7 +114,7 @@ def test_scenario_supports_extended_chains_e_through_l(scenario):
         "csrf",
     )
 
-    # Enterprise full suite enables all 12 Phase-4 chains (A..L)
+    # Enterprise full suite enables all 16 Phase-5 chains (A..P)
     full = load_scenario(ROOT / "scenarios" / "enterprise_full_suite.yaml")
     assert full.chains.enabled_ids() == (
         "sqli",
@@ -129,8 +129,12 @@ def test_scenario_supports_extended_chains_e_through_l(scenario):
         "nosql",
         "xss",
         "csrf",
+        "cmdi",
+        "file_upload",
+        "deserialization",
+        "cors",
     )
-    assert len(full.chains.enabled_ids()) == 12
+    assert len(full.chains.enabled_ids()) == 16
 
     # Legacy 4-chain scenario omitting E..P keeps extended chains disabled by default
     legacy_raw = scenario.model_dump(mode="json")

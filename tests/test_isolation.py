@@ -83,11 +83,25 @@ def _imported_mirage_packages(path: Path) -> set[str]:
 
 
 def test_tarpit_chains_never_import_xml_parsers_or_jinja2():
-    """L3 chains must never invoke external-entity XML parsers or template engines directly."""
-    forbidden_modules = {"xml", "lxml", "defusedxml", "jinja2"}
+    """L3 chains must never invoke external-entity XML parsers, template engines, or disk/binary loaders."""
+    forbidden_modules = {
+        "xml",
+        "lxml",
+        "defusedxml",
+        "jinja2",
+        "shutil",
+        "tempfile",
+        "marshal",
+        "shelve",
+        "dill",
+        "ctypes",
+    }
     offenders: list[tuple[str, str]] = []
     for py in (SRC / "tarpit").rglob("*.py"):
-        tree = ast.parse(py.read_text("utf-8"), filename=str(py))
+        text = py.read_text("utf-8")
+        if re.search(r"\byaml\.(?:unsafe_load|load\(|FullLoader|UnsafeLoader)", text):
+            offenders.append((str(py.relative_to(SRC)), "unsafe_yaml_loader"))
+        tree = ast.parse(text, filename=str(py))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:

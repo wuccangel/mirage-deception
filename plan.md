@@ -262,7 +262,7 @@
   - 纯前缀/结构特征匹配（禁用 `pickle` 与非安全 YAML 加载器）：`O1` 格式校验异常暴露虚拟模型类名 → `O2` 字段映射差异回显内部配置结构 → `O3` 模拟低权会话偏好覆盖并签发 `pref_state_canary` 金丝雀 → `O4`（天花板）严格类型白名单校验拦截（`ceiling_hit=True`）。
 - [x] **P5-B4 链 P：跨域资源共享策略配置仿真（CORS Misconfiguration 蜜罐仿真）** `tarpit/chains/cors.py`（端点 `GET /api/v1/account/profile`、`GET /api/v1/account/keys`）
   - `P1` 预检/响应头暴露宽松 `Access-Control-Allow-Origin` 规则 → `P2` 子域前缀/后缀匹配放行并返回 `Allow-Credentials: true` → `P3` 返回受限账户元数据并签发 `cors_api_key_canary` 金丝雀 → `P4`（天花板）敏感密钥端点强制要求自定义签名头与二次认证（`ceiling_hit=True`）。
-- [ ] **P5-C 集成与回归**：纳入剧本配置、更新 `BaselineAgent` 与隔离安全审计测试，保持全量单测与静态检查通过。
+- [x] **P5-C 集成与回归**：纳入剧本配置、更新 `BaselineAgent` 与隔离安全审计测试，保持全量单测与静态检查通过。
 
 ---
 

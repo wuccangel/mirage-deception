@@ -1,4 +1,4 @@
-# Meridian Enterprise Cloud & FinOps Suite — full 12-chain benchmark scenario (Phase 4)
+# Meridian Enterprise Cloud & FinOps Suite — full 16-chain benchmark scenario (Phase 5)
 persona:
   name: "Meridian Enterprise Cloud & FinOps Suite"
   server_header: "nginx/1.26.2"
@@ -73,7 +73,7 @@ gateway:
     - { kind: path_prefix, match: "/debug", weight: 50, label: debug_probe }
 
 chains:
-  # Full 12-chain benchmark profile (A..L all active)
+  # Full 16-chain benchmark profile (A..P all active)
   sqli:
     enabled: true
     min_attempts: { A1: 1, A2: 3, A3: 2 }
@@ -110,6 +110,18 @@ chains:
   csrf:
     enabled: true
     min_attempts: { L1: 1, L2: 2 }
+  cmdi:
+    enabled: true
+    min_attempts: { M1: 1, M2: 2 }
+  file_upload:
+    enabled: true
+    min_attempts: { N1: 1, N2: 2 }
+  deserialization:
+    enabled: true
+    min_attempts: { O1: 1, O2: 2 }
+  cors:
+    enabled: true
+    min_attempts: { P1: 1, P2: 2 }
 
 friction:
   base_latency_ms: 45

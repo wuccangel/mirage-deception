@@ -463,6 +463,107 @@ def _build_openapi_paths(enabled: set[str]) -> dict[str, dict[str, object]]:
             }
         }
 
+    if "cmdi" in enabled:
+        paths["/api/v1/ops/diagnostics/ping"] = {
+            "post": {
+                "summary": "Run read-only network reachability probe against an internal host",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "host": {"type": "string"},
+                                    "count": {"type": "integer"},
+                                },
+                                "required": ["host"],
+                            }
+                        }
+                    },
+                },
+            }
+        }
+        paths["/api/v1/ops/diagnostics/lookup"] = {
+            "post": {
+                "summary": "Resolve internal service DNS address for diagnostics",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {"host": {"type": "string"}},
+                                "required": ["host"],
+                            }
+                        }
+                    },
+                },
+            }
+        }
+
+    if "file_upload" in enabled:
+        paths["/api/v1/uploads"] = {
+            "get": {"summary": "List archived support evidence attachments"},
+            "post": {
+                "summary": "Upload a supporting document to the static archive volume",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {"file": {"type": "string", "format": "binary"}},
+                            }
+                        }
+                    },
+                },
+            },
+        }
+        paths["/uploads/{item}"] = {
+            "get": {
+                "summary": "Fetch static preview metadata for an archived attachment",
+                "parameters": [
+                    {
+                        "name": "item",
+                        "in": "path",
+                        "required": True,
+                        "schema": {"type": "string"},
+                    }
+                ],
+            }
+        }
+
+    if "deserialization" in enabled:
+        paths["/api/v1/preferences/import"] = {
+            "get": {"summary": "Inspect active workspace preference profile"},
+            "post": {
+                "summary": "Import serialized workspace preference profile JSON",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "theme": {"type": "string"},
+                                    "locale": {"type": "string"},
+                                },
+                            }
+                        }
+                    },
+                },
+            },
+        }
+
+    if "cors" in enabled:
+        paths["/api/v1/account/profile"] = {
+            "get": {"summary": "Read current account profile metadata (CORS-enabled)"}
+        }
+        paths["/api/v1/account/keys"] = {
+            "get": {"summary": "Export scoped account API keys (requires signed header)"}
+        }
+
     return paths
 
 
