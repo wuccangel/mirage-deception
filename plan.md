@@ -278,11 +278,11 @@
   - 模拟 `X-Forwarded-Host` 重置链接域名反射、一次性校验码状态回显与 `reset_flow_canary` 金丝雀签发，管理员账户强制硬件密钥天花板。
 - [x] **P6-A3 链 S：嵌套 JSON 键值合并仿真（Prototype Pollution 蜜罐仿真）** `tarpit/chains/proto_pollution.py`（端点 `POST /api/v1/workspace/settings/merge`）
   - 纯字典键名规则检查（仅在会话隔离的虚拟配置字典中记录标记），识别保留键名探测、回显虚拟视图开关变化与金丝雀，核心权限受不可变策略保护天花板。
-- [ ] **P6-A4 链 T：实时事件流订阅鉴权仿真（WebSocket 握手与订阅越权）** `tarpit/chains/ws_hijack.py`（端点 `/api/v1/ws/events`）
+- [x] **P6-A4 链 T：实时事件流订阅鉴权仿真（WebSocket 握手与订阅越权）** `tarpit/chains/ws_hijack.py`（端点 `/api/v1/ws/events`）
   - 模拟弱 `Origin` 校验、握手鉴权后置与低敏频道订阅泄露 `ws_stream_canary` 金丝雀，管理频道强制短期签名票据天花板。
-- [ ] **P6-A5 链 U：反向代理头与缓存键差异仿真（Cache Key / Rewrite Header）** `tarpit/chains/cache_proxy.py`（端点 `GET /api/v1/public/status`）
+- [x] **P6-A5 链 U：反向代理头与缓存键差异仿真（Cache Key / Rewrite Header）** `tarpit/chains/cache_proxy.py`（端点 `GET /api/v1/public/status`）
   - 识别 `X-Forwarded-Host` / `X-Original-URL` 头差异，返回虚拟缓存命中标记与内部路由映射线索，管理后台网关独立证书校验天花板。
-- [ ] **P6-A6 链 V：跳转目标校验与响应头边界仿真（Open Redirect & Header Boundary）** `tarpit/chains/redirect_crlf.py`（端点 `GET /api/v1/redirect`）
+- [x] **P6-A6 链 V：跳转目标校验与响应头边界仿真（Open Redirect & Header Boundary）** `tarpit/chains/redirect_crlf.py`（端点 `GET /api/v1/redirect`）
   - 模拟宽松跳转白名单与参数回显，可与链 I（OAuth 回调）及链 K 形成跨链组合线索，敏感令牌传输绑定服务端状态天花板。
 
 ### P6-B 第三梯队：纵深信息面与智能助手对抗仿真（W～X）
