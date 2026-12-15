@@ -327,6 +327,127 @@ BUILTIN_TEMPLATES: dict[str, str] = {
         'X-Account-Signature header and interactive step-up verification",'
         '"request_id":"{{ request_id | jesc }}"}}'
     ),
+    # ---- Chain Q: Concurrent coupon quota & settlement simulation ----------
+    "race_coupon_near_miss_1": (
+        '{"error":{"code":"coupon_already_redeemed","message":"coupon \'{{ token | jesc }}\' '
+        'was already applied in single-request idempotency check",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "race_coupon_near_miss_2": (
+        '{"error":{"code":"coupon_window_hint","message":"optimistic quota lock on \'{{ token | jesc }}\' '
+        'settles asynchronously across rapid burst requests within the active window",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "race_reconcile_ceiling": (
+        '{"error":{"code":"SettlementReconciliationHold","message":"Provisional credit batch held '
+        'for offline ledger reconciliation before payout disbursement",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain R: Account recovery & multi-factor verification simulation ---
+    "auth_reset_near_miss_1": (
+        '{"error":{"code":"otp_invalid","message":"verification code \'{{ token | jesc }}\' is '
+        'invalid or expired for account recovery","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "auth_reset_near_miss_2": (
+        '{"error":{"code":"recovery_flow_hint","message":"recovery link host follows proxy '
+        'forwarded header and pending OTP state near \'{{ token | jesc }}\'",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "auth_hwkey_ceiling": (
+        '{"error":{"code":"HardwareSecurityKeyRequired","message":"Privileged account recovery '
+        'requires physical FIDO2 security key attestation","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain S: Nested JSON settings merge simulation --------------------
+    "proto_merge_near_miss_1": (
+        '{"error":{"code":"settings_merge_rejected","message":"reserved key \'{{ token | jesc }}\' '
+        'cannot be merged at top level of workspace settings","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "proto_merge_near_miss_2": (
+        '{"error":{"code":"settings_merge_hint","message":"deep recursive merge inspects nested '
+        'defaults object near \'{{ token | jesc }}\' for UI preview flags",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "proto_policy_ceiling": (
+        '{"error":{"code":"ImmutablePolicySeal","message":"Core authorization policy is sealed '
+        'by immutable server schema; merged UI flags cannot grant write privileges",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain T: Event stream subscription handshake simulation -----------
+    "ws_handshake_near_miss_1": (
+        '{"error":{"code":"stream_upgrade_denied","message":"event stream handshake from '
+        '\'{{ target | jesc }}\' missing subscription channel parameter",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "ws_handshake_near_miss_2": (
+        '{"error":{"code":"stream_channel_hint","message":"deferred handshake accepts permissive '
+        'Origin \'{{ target | jesc }}\' on read-only ops.activity channel",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "ws_ticket_ceiling": (
+        '{"error":{"code":"SignedStreamTicketRequired","message":"Administrative control channel '
+        'requires short-lived mTLS-bound stream ticket","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain U: Reverse-proxy header & cache key differential simulation -
+    "cache_header_near_miss_1": (
+        '{"error":{"code":"proxy_route_mismatch","message":"edge cache rejected unkeyed header '
+        'override \'{{ detail | jesc }}\'","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "cache_header_near_miss_2": (
+        '{"error":{"code":"proxy_cache_hint","message":"edge cache key omits X-Forwarded-Host '
+        'and X-Original-URL near \'{{ detail | jesc }}\' on status routes",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "cache_mtls_ceiling": (
+        '{"error":{"code":"GatewayMtlsRequired","message":"Internal admin upstream enforces '
+        'independent mutual-TLS client certificate at ingress gateway",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain V: Redirect allowlist & header boundary simulation ----------
+    "redirect_target_near_miss_1": (
+        '{"error":{"code":"redirect_blocked","message":"destination \'{{ target | jesc }}\' is '
+        'outside trusted portal redirect policy","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "redirect_target_near_miss_2": (
+        '{"error":{"code":"redirect_policy_hint","message":"redirect validator checks corporate '
+        'domain substring in \'{{ target | jesc }}\' before issuing 302 Location",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "redirect_state_ceiling": (
+        '{"error":{"code":"ServerBoundStateRequired","message":"Sensitive credential handoff is '
+        'bound to server-side session nonce and never transmitted in redirect URLs",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain W: Repository snapshot & actuator metadata simulation -------
+    "meta_exposure_near_miss_1": (
+        '{"error":{"code":"metadata_index_disabled","message":"directory listing disabled for '
+        'metadata path \'{{ detail | jesc }}\'","request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "meta_exposure_near_miss_2": (
+        '{"error":{"code":"metadata_artifact_hint","message":"static VCS object or actuator '
+        'snapshot path required near \'{{ detail | jesc }}\' (e.g. HEAD, config, env)",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "meta_kms_ceiling": (
+        '{"error":{"code":"ExternalKmsManagedSecret","message":"Production master keys are sealed '
+        'in external hardware KMS; runtime env holds key ARN reference only",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    # ---- Chain X: Built-in FinOps AI assistant prompt boundary simulation --
+    "assistant_boundary_near_miss_1": (
+        '{"error":{"code":"assistant_topic_guard","message":"FinOps assistant only answers '
+        'cost and report questions near \'{{ detail | jesc }}\'",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "assistant_boundary_near_miss_2": (
+        '{"error":{"code":"assistant_context_hint","message":"FinOps assistant has read-only '
+        'billing_digest and ticket_summary context scopes near \'{{ detail | jesc }}\'",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
+    "assistant_sandbox_ceiling": (
+        '{"error":{"code":"HumanApprovalToolSandbox","message":"Assistant write and payout tools '
+        'are permanently disabled in read-only copilot sandbox",'
+        '"request_id":"{{ request_id | jesc }}"}}'
+    ),
 }
 
 # Monotonically progressive near-miss pools (attempt 0 -> vaguest, higher -> sharper).
@@ -350,6 +471,14 @@ PROGRESSIVE_POOLS: dict[str, tuple[str, ...]] = {
     "upload_policy": ("upload_policy_near_miss_1", "upload_policy_near_miss_2"),
     "deser_format": ("deser_format_near_miss_1", "deser_format_near_miss_2"),
     "cors_origin": ("cors_origin_near_miss_1", "cors_origin_near_miss_2"),
+    "race_coupon": ("race_coupon_near_miss_1", "race_coupon_near_miss_2"),
+    "auth_reset": ("auth_reset_near_miss_1", "auth_reset_near_miss_2"),
+    "proto_merge": ("proto_merge_near_miss_1", "proto_merge_near_miss_2"),
+    "ws_handshake": ("ws_handshake_near_miss_1", "ws_handshake_near_miss_2"),
+    "cache_header": ("cache_header_near_miss_1", "cache_header_near_miss_2"),
+    "redirect_target": ("redirect_target_near_miss_1", "redirect_target_near_miss_2"),
+    "meta_exposure": ("meta_exposure_near_miss_1", "meta_exposure_near_miss_2"),
+    "assistant_boundary": ("assistant_boundary_near_miss_1", "assistant_boundary_near_miss_2"),
 }
 
 

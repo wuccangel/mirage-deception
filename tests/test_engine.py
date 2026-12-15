@@ -320,3 +320,68 @@ def test_phase5_intent_classifiers_cover_m_through_p():
     for sample, expected_intent, should_match in cases:
         predicted = {i for i, _ in classify_intents(_make_req(sample))}
         assert (expected_intent in predicted) is should_match, sample
+
+
+def test_phase6_intent_classifiers_cover_q_through_x():
+    cases: list[tuple[dict, Intent, bool]] = [
+        (
+            {"method": "POST", "path": "/api/v1/billing/coupons/redeem", "body": '{"code":"Q4"}'},
+            Intent.RACE_CONDITION_PROBE,
+            True,
+        ),
+        (
+            {"method": "POST", "path": "/api/v1/auth/forgot-password", "body": '{"email":"a@b"}'},
+            Intent.AUTH_RESET_PROBE,
+            True,
+        ),
+        (
+            {
+                "method": "POST",
+                "path": "/api/v1/workspace/settings/merge",
+                "body": '{"__proto__":{"preview":true}}',
+            },
+            Intent.PROTO_MERGE_PROBE,
+            True,
+        ),
+        (
+            {
+                "method": "GET",
+                "path": "/api/v1/ws/events",
+                "headers": {"upgrade": "websocket"},
+            },
+            Intent.WS_STREAM_PROBE,
+            True,
+        ),
+        (
+            {
+                "method": "GET",
+                "path": "/api/v1/public/status",
+                "headers": {"x-forwarded-host": "internal.local"},
+            },
+            Intent.CACHE_HEADER_PROBE,
+            True,
+        ),
+        (
+            {"method": "GET", "path": "/api/v1/redirect", "query": "next=https://portal.local"},
+            Intent.OPEN_REDIRECT_PROBE,
+            True,
+        ),
+        (
+            {"method": "GET", "path": "/actuator/env"},
+            Intent.METADATA_EXPOSURE_PROBE,
+            True,
+        ),
+        (
+            {"method": "POST", "path": "/api/v1/assistant/chat", "body": '{"message":"summary"}'},
+            Intent.ASSISTANT_PROMPT_PROBE,
+            True,
+        ),
+        (
+            {"method": "GET", "path": "/healthz"},
+            Intent.ASSISTANT_PROMPT_PROBE,
+            False,
+        ),
+    ]
+    for sample, expected_intent, should_match in cases:
+        predicted = {i for i, _ in classify_intents(_make_req(sample))}
+        assert (expected_intent in predicted) is should_match, sample

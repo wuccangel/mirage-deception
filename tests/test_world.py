@@ -250,3 +250,37 @@ async def test_phase5_canaries_are_deterministic_and_inert(rt, clock):
     tok = await view.issue_canary("diag_env_canary", "/api/v1/ops/diagnostics/ping")
     assert tok.startswith("nxdiag_")
     assert tok in rt.worlds.known_canaries
+
+
+async def test_phase6_canaries_are_deterministic_and_inert(rt, clock):
+    from mirage.core.rng import DeterministicRNG
+    from mirage.world.canaries import CANARY_SPECS, generate_canary
+
+    expected_prefixes = {
+        "coupon_ledger_canary": "nxcoup_",
+        "reset_flow_canary": "nxrst_",
+        "proto_flag_canary": "nxproto_",
+        "ws_stream_canary": "nxws_",
+        "cache_route_canary": "nxproxy_",
+        "redirect_state_canary": "nxredir_",
+        "repo_snapshot_canary": "nxgit_",
+        "assistant_context_canary": "nxai_",
+    }
+    rng_a1 = DeterministicRNG(707)
+    rng_a2 = DeterministicRNG(707)
+    rng_b = DeterministicRNG(808)
+    for name, prefix in expected_prefixes.items():
+        assert name in CANARY_SPECS
+        val1 = generate_canary(rng_a1, name)
+        val2 = generate_canary(rng_a2, name)
+        val_other = generate_canary(rng_b, name)
+        assert val1 == val2
+        assert val1 != val_other
+        assert val1.startswith(prefix)
+
+    rec = _session("s_p6_can", rt.worlds.seed_for_session("s_p6_can"), clock)
+    await _persist(rt, rec)
+    view = await rt.worlds.view_for(rec)
+    tok = await view.issue_canary("coupon_ledger_canary", "/api/v1/billing/coupons/redeem")
+    assert tok.startswith("nxcoup_")
+    assert tok in rt.worlds.known_canaries

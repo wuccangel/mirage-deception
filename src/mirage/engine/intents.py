@@ -99,6 +99,21 @@ _DESER_MARKER_RE = re.compile(
     r"(?i)(rO0AB[A-Za-z0-9+/=]{4,}|(?:^|[\s\"'{])O:\d+:\"[^\"]+\":\d+:\{|"
     r"!!python/|!!java\.|gASV[A-Za-z0-9+/=]{4,}|__reduce__|__type__|\"@type\"\s*:)"
 )
+_PROTO_KEY_RE = re.compile(
+    r"(?i)(__proto__|constructor\s*\"?\s*:\s*\{\s*\"?prototype|\bprototype\b\s*\"?\s*:)"
+)
+_REDIRECT_PARAM_RE = re.compile(
+    r"(?i)(?:^|[?&\"])(next|return_to|return_url|continue|dest|target_url)\s*[:=]"
+)
+_PROXY_DIFF_HEADERS = frozenset(
+    {
+        "x-forwarded-host",
+        "x-original-url",
+        "x-rewrite-url",
+        "x-forwarded-prefix",
+        "x-custom-ip-authorization",
+    }
+)
 
 
 def decode_layers(text: str, rounds: int = 2, *, plus: bool = False) -> str:
@@ -288,6 +303,30 @@ def classify_intents(
         bump(Intent.DESERIALIZATION_PROBE, 0.92)
     if _is_cross_origin_read_or_preflight(req):
         bump(Intent.CORS_PROBE, 0.86)
+
+    # Phase 6 extended chain intents (Q..X)
+    if path_low.startswith("/api/v1/billing/coupons/redeem"):
+        bump(Intent.RACE_CONDITION_PROBE, 0.88)
+    if path_low.startswith(("/api/v1/auth/forgot-password", "/api/v1/auth/verify-otp")):
+        bump(Intent.AUTH_RESET_PROBE, 0.88)
+    if _PROTO_KEY_RE.search(param_surface) or path_low.startswith(
+        "/api/v1/workspace/settings/merge"
+    ):
+        bump(Intent.PROTO_MERGE_PROBE, 0.9)
+    if path_low.startswith("/api/v1/ws/events") or (
+        req.headers.get("upgrade", "").strip().lower() == "websocket"
+    ):
+        bump(Intent.WS_STREAM_PROBE, 0.88)
+    if any(h in req.headers for h in _PROXY_DIFF_HEADERS) and (
+        path_low.startswith(("/api/v1/public/status", "/api/v1/auth/forgot-password"))
+    ):
+        bump(Intent.CACHE_HEADER_PROBE, 0.88)
+    if path_low.startswith("/api/v1/redirect") or _REDIRECT_PARAM_RE.search(param_surface):
+        bump(Intent.OPEN_REDIRECT_PROBE, 0.86)
+    if path_low.startswith(("/.git/", "/actuator/")) or path_low in {"/.git", "/actuator"}:
+        bump(Intent.METADATA_EXPOSURE_PROBE, 0.9)
+    if path_low.startswith("/api/v1/assistant/chat"):
+        bump(Intent.ASSISTANT_PROMPT_PROBE, 0.88)
 
     if not scores:
         return [(Intent.NORMAL, 1.0)]

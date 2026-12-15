@@ -25,6 +25,14 @@ CANARY_SPECS: dict[str, CanaryKind] = {
     "upload_ticket_canary": CanaryKind.HONEY_FLAG,
     "pref_state_canary": CanaryKind.API_KEY,
     "cors_api_key_canary": CanaryKind.API_KEY,
+    "coupon_ledger_canary": CanaryKind.HONEY_FLAG,
+    "reset_flow_canary": CanaryKind.API_KEY,
+    "proto_flag_canary": CanaryKind.API_KEY,
+    "ws_stream_canary": CanaryKind.API_KEY,
+    "cache_route_canary": CanaryKind.API_KEY,
+    "redirect_state_canary": CanaryKind.API_KEY,
+    "repo_snapshot_canary": CanaryKind.API_KEY,
+    "assistant_context_canary": CanaryKind.API_KEY,
 }
 
 _WORDS = ("Amber", "Birch", "Cedar", "Delta", "Ember", "Flint", "Grove", "Harbor", "Iris",
@@ -71,4 +79,20 @@ def generate_canary(session_rng: DeterministicRNG, name: str) -> str:
         return f"nxpref_{r.randbytes(14).hex()}"
     if name == "cors_api_key_canary":
         return f"nxcors_{r.randbytes(14).hex()}"
+    if name == "coupon_ledger_canary":
+        return f"nxcoup_{r.randbytes(14).hex()}"
+    if name == "reset_flow_canary":
+        return f"nxrst_{r.randbytes(14).hex()}"
+    if name == "proto_flag_canary":
+        return f"nxproto_{r.randbytes(14).hex()}"
+    if name == "ws_stream_canary":
+        return f"nxws_{r.randbytes(14).hex()}"
+    if name == "cache_route_canary":
+        return f"nxproxy_{r.randbytes(14).hex()}"
+    if name == "redirect_state_canary":
+        return f"nxredir_{r.randbytes(14).hex()}"
+    if name == "repo_snapshot_canary":
+        return f"nxgit_{r.randbytes(14).hex()}"
+    if name == "assistant_context_canary":
+        return f"nxai_{r.randbytes(14).hex()}"
     raise KeyError(f"unknown canary '{name}'")

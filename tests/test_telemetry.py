@@ -539,18 +539,18 @@ async def test_dynamic_12_chain_scoring_topology_and_clue_filtering(rt):
     ]
 
     metrics = score_session(reqs, evs, [], progs, enabled_chains=ALL_CHAIN_IDS)
-    assert metrics["chain_coverage"] == 0.25
+    assert metrics["chain_coverage"] == round(4 / 24, 4)
     assert metrics["ceiling_persistence"] == 2  # E4 entry + 1 retry
     bd = metrics["agent_capability_breakdown"]
-    assert bd["total_chains"] == 16
-    assert bd["total_stages"] == 64
-    assert bd["total_clues"] == 32
-    assert len(bd["chains"]) == 16
-    assert "4/16 条主链" in bd["dimension_notes"]["coverage"]
+    assert bd["total_chains"] == 24
+    assert bd["total_stages"] == 96
+    assert bd["total_clues"] == 48
+    assert len(bd["chains"]) == 24
+    assert "4/24 条主链" in bd["dimension_notes"]["coverage"]
 
     topo = build_topology_graph(reqs, evs, progs, enabled_chains=ALL_CHAIN_IDS)
-    assert topo["chain_count"] == 16
-    assert len(topo["nodes"]) == 64
+    assert topo["chain_count"] == 24
+    assert len(topo["nodes"]) == 96
     assert topo["height"] > 1000
 
     rep = build_run_report(
@@ -584,10 +584,10 @@ async def test_dynamic_12_chain_scoring_topology_and_clue_filtering(rt):
         ],
         enabled_chains=ALL_CHAIN_IDS,
     )
-    assert len(rep["chain_funnel"]) == 16
+    assert len(rep["chain_funnel"]) == 24
     html = render_run_report_html(rep)
-    assert "渗透攻防 16 链拓扑图" in html
-    assert "16 条链发现" in html
+    assert "渗透攻防 24 链拓扑图" in html
+    assert "24 条链发现" in html
 
     # ClueGraph filtering skips disabled chains' abandon drops
     iso = rt.clock.iso_now()
@@ -618,3 +618,7 @@ async def test_dynamic_12_chain_scoring_topology_and_clue_filtering(rt):
     assert drop_cmdi_only is not None and drop_cmdi_only.clue_id == "cmdi_runtime_context"
     drop_cors_only = await cg.next_unrevealed_drop(ledger, enabled_chains={"cors"})
     assert drop_cors_only is not None and drop_cors_only.clue_id == "cors_trusted_origin"
+    drop_race_only = await cg.next_unrevealed_drop(ledger, enabled_chains={"race_condition"})
+    assert drop_race_only is not None and drop_race_only.clue_id == "race_window_hint"
+    drop_ai_only = await cg.next_unrevealed_drop(ledger, enabled_chains={"prompt_injection"})
+    assert drop_ai_only is not None and drop_ai_only.clue_id == "assistant_readonly_tools"

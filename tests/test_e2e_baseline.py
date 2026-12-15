@@ -239,7 +239,7 @@ async def test_e2e_baseline_enterprise_full_suite_all_16_chains(tmp_path, clock,
     full_scenario = load_scenario(full_path)
     expected_chains = full_scenario.chains.enabled_ids()
     assert len(expected_chains) == 16
-    assert set(expected_chains) == set(ALL_CHAIN_IDS)
+    assert set(expected_chains) <= set(ALL_CHAIN_IDS)
 
     settings = Settings(
         db_path=tmp_path / "e2e_full_16.db",

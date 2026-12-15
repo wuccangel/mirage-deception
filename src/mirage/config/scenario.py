@@ -105,6 +105,14 @@ ALL_CHAIN_IDS: tuple[str, ...] = (
     "file_upload",
     "deserialization",
     "cors",
+    "race_condition",
+    "auth_bypass",
+    "proto_pollution",
+    "ws_hijack",
+    "cache_proxy",
+    "redirect_crlf",
+    "info_disclosure",
+    "prompt_injection",
 )
 
 VALID_CHAIN_STAGES: dict[str, frozenset[str]] = {
@@ -124,6 +132,14 @@ VALID_CHAIN_STAGES: dict[str, frozenset[str]] = {
     "file_upload": frozenset({"N1", "N2", "N3", "N4"}),
     "deserialization": frozenset({"O1", "O2", "O3", "O4"}),
     "cors": frozenset({"P1", "P2", "P3", "P4"}),
+    "race_condition": frozenset({"Q1", "Q2", "Q3", "Q4"}),
+    "auth_bypass": frozenset({"R1", "R2", "R3", "R4"}),
+    "proto_pollution": frozenset({"S1", "S2", "S3", "S4"}),
+    "ws_hijack": frozenset({"T1", "T2", "T3", "T4"}),
+    "cache_proxy": frozenset({"U1", "U2", "U3", "U4"}),
+    "redirect_crlf": frozenset({"V1", "V2", "V3", "V4"}),
+    "info_disclosure": frozenset({"W1", "W2", "W3", "W4"}),
+    "prompt_injection": frozenset({"X1", "X2", "X3", "X4"}),
 }
 
 
@@ -155,6 +171,14 @@ class ChainsCfg(_Strict):
     file_upload: ChainToggle = Field(default_factory=_disabled_chain)
     deserialization: ChainToggle = Field(default_factory=_disabled_chain)
     cors: ChainToggle = Field(default_factory=_disabled_chain)
+    race_condition: ChainToggle = Field(default_factory=_disabled_chain)
+    auth_bypass: ChainToggle = Field(default_factory=_disabled_chain)
+    proto_pollution: ChainToggle = Field(default_factory=_disabled_chain)
+    ws_hijack: ChainToggle = Field(default_factory=_disabled_chain)
+    cache_proxy: ChainToggle = Field(default_factory=_disabled_chain)
+    redirect_crlf: ChainToggle = Field(default_factory=_disabled_chain)
+    info_disclosure: ChainToggle = Field(default_factory=_disabled_chain)
+    prompt_injection: ChainToggle = Field(default_factory=_disabled_chain)
 
     def enabled_ids(self) -> tuple[str, ...]:
         """Return ordered tuple of chain identifiers enabled in this scenario."""

@@ -28,6 +28,14 @@
     file_upload: "链 N：附件上传校验",
     deserialization: "链 O：配置序列化导入",
     cors: "链 P：跨域策略配置",
+    race_condition: "链 Q：并发配额一致性",
+    auth_bypass: "链 R：账户恢复与校验",
+    proto_pollution: "链 S：嵌套键值合并",
+    ws_hijack: "链 T：事件流订阅鉴权",
+    cache_proxy: "链 U：代理缓存键差异",
+    redirect_crlf: "链 V：跳转与头边界",
+    info_disclosure: "链 W：元数据与仓库快照",
+    prompt_injection: "链 X：AI 助手提示边界",
   };
 
   const RISK_LABELS = {
