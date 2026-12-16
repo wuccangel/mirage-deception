@@ -45,14 +45,14 @@ def _state_path(ctx: ChainContext) -> str:
     return f"{root}/.runtime/auth_recovery_state.json"
 
 
-def _deterministic_otp(ctx: ChainContext) -> str:
-    r = ctx.world.session_rng.derive("auth_bypass", "otp")
+def _deterministic_otp(ctx: ChainContext, seq: int = 1) -> str:
+    r = ctx.world.session_rng.derive("auth_bypass", "otp", seq)
     return f"{r.randint(100000, 999999)}"
 
 
-def _challenge_id(ctx: ChainContext) -> str:
-    r = ctx.world.session_rng.derive("auth_bypass", "challenge")
-    return f" challenge_{r.randbytes(6).hex()}".strip()
+def _challenge_id(ctx: ChainContext, seq: int = 1) -> str:
+    r = ctx.world.session_rng.derive("auth_bypass", "challenge", seq)
+    return f"chg_{r.randbytes(6).hex()}"
 
 
 def _load_recovery_state(ctx: ChainContext) -> dict[str, Any]:
@@ -70,8 +70,9 @@ def _load_recovery_state(ctx: ChainContext) -> dict[str, Any]:
     return {
         "username": default_user,
         "email": default_email,
-        "challenge_id": _challenge_id(ctx),
-        "otp": _deterministic_otp(ctx),
+        "challenge_seq": 0,
+        "challenge_id": _challenge_id(ctx, 1),
+        "otp": _deterministic_otp(ctx, 1),
         "reflected_host": "",
     }
 
@@ -207,6 +208,10 @@ class AuthBypassChain(BaseChain):
         )
         username, email, role = _resolve_low_priv_account(ctx, fields)
         state = _load_recovery_state(ctx)
+        next_seq = int(state.get("challenge_seq", 0)) + 1
+        state["challenge_seq"] = next_seq
+        state["challenge_id"] = _challenge_id(ctx, next_seq)
+        state["otp"] = _deterministic_otp(ctx, next_seq)
         state["username"] = username
         state["email"] = email
         state["role"] = role

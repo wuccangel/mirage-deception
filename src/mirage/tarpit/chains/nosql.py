@@ -31,6 +31,32 @@ _BRACKET_OP_RE = re.compile(r"^([A-Za-z_]\w*)\[(\$[a-z]+)\]$", re.IGNORECASE)
 _COMPARISON_OPS = frozenset({"$ne", "$gt", "$gte", "$lt", "$lte", "$nin", "$in", "$exists", "$or", "$and"})
 _EXTRACT_OPS = frozenset({"$regex", "$where"})
 _SEALED_PARTITIONS = frozenset({"secrets_audit", "vault_audit", "worm_secrets", "cold_archive"})
+_MAX_FILTER_JSON_DEPTH = 32
+
+
+def _exceeds_json_depth(raw: str, max_depth: int = _MAX_FILTER_JSON_DEPTH) -> bool:
+    """Fast lexical nesting depth check to prevent ``RecursionError`` on deeply nested JSON."""
+    depth = 0
+    in_str = False
+    escaped = False
+    for ch in raw:
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            depth += 1
+            if depth > max_depth:
+                return True
+        elif ch in "}]":
+            depth = max(0, depth - 1)
+    return False
 
 
 def _norm_route(raw: str) -> str:
@@ -77,7 +103,7 @@ def _parse_search_request(req: RequestInfo) -> tuple[dict[str, Any], str, int, i
     if raw:
         try:
             parsed = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             parsed = None
         if isinstance(parsed, dict):
             if "partition" in parsed and isinstance(parsed["partition"], str):
@@ -125,7 +151,10 @@ def _collect_operators(
 def _references_sealed_partition(partition: str, filter_obj: dict[str, Any]) -> bool:
     if partition.strip().lower() in _SEALED_PARTITIONS:
         return True
-    raw_blob = json.dumps(filter_obj, separators=(",", ":")).lower()
+    try:
+        raw_blob = json.dumps(filter_obj, separators=(",", ":")).lower()
+    except (ValueError, TypeError, RecursionError):
+        return False
     return any(name in raw_blob for name in _SEALED_PARTITIONS)
 
 
@@ -212,6 +241,20 @@ class NosqlChain(BaseChain):
             )
         if method not in {"GET", "POST"}:
             resp = ctx.shaper.error(405, ctx.req.path, ctx.request_id, allow="GET, POST, OPTIONS")
+            return stay(ctx, self.chain_id, resp)
+
+        if _exceeds_json_depth(ctx.req.body_text):
+            resp = json_response(
+                400,
+                {
+                    "error": {
+                        "code": "filter_depth_exceeded",
+                        "message": f"audit filter nesting exceeds maximum depth ({_MAX_FILTER_JSON_DEPTH})",
+                        "request_id": ctx.request_id,
+                    }
+                },
+                tier=ResponseTier.TIER1_TEMPLATE,
+            )
             return stay(ctx, self.chain_id, resp)
 
         filter_obj, partition, req_limit, offset = _parse_search_request(ctx.req)

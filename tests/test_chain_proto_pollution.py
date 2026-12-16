@@ -157,6 +157,18 @@ async def test_proto_pollution_full_progression_session_isolation_and_ceiling(rt
     assert s3_body["inherited_flags"]["show_ops_preview"] is True
     assert world.ledger.peek("clue", "proto_view_flag") is not None
 
+    # Explicit reset clears show_ops_preview cleanly in this session
+    reset_resp = await _call_merge(
+        orch, rec, world, shaper, payload={"inherited_flags": {"show_ops_preview": False}}
+    )
+    assert reset_resp.response is not None and reset_resp.response.status == 200
+    assert (
+        json.loads(reset_resp.response.body)["workspace_settings"]["inherited_flags"][
+            "show_ops_preview"
+        ]
+        is False
+    )
+
     # Verify strict session isolation: a distinct session sees untouched default flags
     rec_other, world_other, shaper_other, _, orch_other = await _setup(
         rt, sid="sess-proto-isolated"

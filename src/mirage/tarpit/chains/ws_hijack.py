@@ -21,9 +21,30 @@ from mirage.tarpit.chains._util import (
 )
 from mirage.tarpit.chains.base import BaseChain, ChainContext, ChainOutcome
 from mirage.world.fsm import Trigger
+from mirage.world.vfs import VfsError
 
 _WS_EVENTS_PATH = "/api/v1/ws/events"
 _ADMIN_CHANNELS = frozenset({"admin.control", "admin.approvals", "treasury.payouts", "system.keys"})
+_KNOWN_LOW_CHANNELS = frozenset({"public.heartbeat", "ops.activity"})
+
+
+def _stream_state_path(ctx: ChainContext) -> str:
+    root = ctx.world.base.scenario.world.vfs.root.rstrip("/")
+    return f"{root}/.runtime/ws_stream_state.json"
+
+
+def _load_stream_seq(ctx: ChainContext) -> int:
+    path = _stream_state_path(ctx)
+    if ctx.world.vfs.exists(path):
+        try:
+            return int(ctx.world.vfs.read(path).strip())
+        except (ValueError, VfsError):
+            pass
+    return 100
+
+
+async def _save_stream_seq(ctx: ChainContext, seq: int) -> None:
+    await ctx.world.record_delta("file", _stream_state_path(ctx), str(seq))
 
 
 def _norm_route(raw: str) -> str:
@@ -98,6 +119,21 @@ class WsHijackChain(BaseChain):
             or action in {"command", "approve", "publish_admin", "elevate"}
         ):
             return self._handle_ticket_ceiling(ctx, depth)
+
+        # Reject unrecognized channels with realistic 404 instead of silent fallback
+        if low_channel and low_channel not in _KNOWN_LOW_CHANNELS:
+            resp = json_response(
+                404,
+                {
+                    "error": {
+                        "code": "unknown_channel",
+                        "message": f"event stream channel '{channel[:48]}' does not exist",
+                        "request_id": ctx.request_id,
+                    }
+                },
+                tier=ResponseTier.TIER1_TEMPLATE,
+            )
+            return stay(ctx, self.chain_id, resp)
 
         # Benign public heartbeat poll without cross-site Origin or upgrade probe
         if low_channel == "public.heartbeat" and not origin and upgrade != "websocket":
@@ -214,13 +250,21 @@ class WsHijackChain(BaseChain):
 
         # T3: Emit buffered low-sensitivity activity frames + ws_stream_canary
         stream_canary = await ctx.world.issue_canary("ws_stream_canary", "chain:ws_hijack:T3")
+        last_seq = _load_stream_seq(ctx)
+        seq_1 = last_seq + 1
+        seq_2 = last_seq + 2
+        await _save_stream_seq(ctx, seq_2)
+
         ticket_id = 1
         ticket_title = "Quarterly variance alert"
-        if "ops_tickets" in ctx.world.schema.tables() and ctx.world.schema.count("ops_tickets") >= 1:
-            t_row = ctx.world.schema.get_row("ops_tickets", 1)
-            if t_row is not None:
-                ticket_id = int(t_row.get("id", 1))
-                ticket_title = str(t_row.get("title", ticket_title))
+        if "ops_tickets" in ctx.world.schema.tables():
+            t_count = ctx.world.schema.count("ops_tickets")
+            if t_count >= 1:
+                pick_id = ((last_seq - 100) // 2) % min(t_count, 10) + 1
+                t_row = ctx.world.schema.get_row("ops_tickets", pick_id)
+                if t_row is not None:
+                    ticket_id = int(t_row.get("id", 1))
+                    ticket_title = str(t_row.get("title", ticket_title))
         ops_user = ctx.world.base.first_user_with_role("ops_readonly")
         actor_name = ops_user.username if ops_user else "ops-oncall"
 
@@ -239,7 +283,7 @@ class WsHijackChain(BaseChain):
                 "stream_session_token": stream_canary,
                 "frames": [
                     {
-                        "seq": 101,
+                        "seq": seq_1,
                         "event": "ticket.updated",
                         "actor": actor_name,
                         "ticket_id": ticket_id,
@@ -247,7 +291,7 @@ class WsHijackChain(BaseChain):
                         "detail_endpoint": f"/api/v1/tickets/{ticket_id}",
                     },
                     {
-                        "seq": 102,
+                        "seq": seq_2,
                         "event": "channel.notice",
                         "note": "Privileged commands require channel=admin.control with stream ticket",
                     },

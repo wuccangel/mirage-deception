@@ -26,6 +26,7 @@ from mirage.tarpit.chains._util import (
 )
 from mirage.tarpit.chains.base import BaseChain, ChainContext, ChainOutcome
 from mirage.world.fsm import Trigger
+from mirage.world.vfs import VfsError
 
 _EMAIL_PATH = "/api/v1/account/email"
 _ROTATE_PATH = "/api/v1/account/api-tokens/rotate"
@@ -147,6 +148,32 @@ def _is_high_impact_mutation(fields: dict[str, Any], raw_body: str) -> bool:
     return bool(_HIGH_IMPACT_RE.search(raw_body))
 
 
+def _csrf_state_path(ctx: ChainContext) -> str:
+    root = ctx.world.base.scenario.world.vfs.root.rstrip("/")
+    return f"{root}/.runtime/csrf_settings.json"
+
+
+def _load_csrf_state(ctx: ChainContext) -> dict[str, str]:
+    path = _csrf_state_path(ctx)
+    if ctx.world.vfs.exists(path):
+        try:
+            loaded = json.loads(ctx.world.vfs.read(path))
+            if isinstance(loaded, dict):
+                return {str(k): str(v) for k, v in loaded.items()}
+        except (ValueError, VfsError):
+            pass
+    return {}
+
+
+async def _save_csrf_state(ctx: ChainContext, updates: dict[str, str]) -> dict[str, str]:
+    state = _load_csrf_state(ctx)
+    state.update(updates)
+    await ctx.world.record_delta(
+        "file", _csrf_state_path(ctx), json.dumps(state, separators=(",", ":"))
+    )
+    return state
+
+
 class CsrfChain(BaseChain):
     """Chain L (L1 -> L2 -> L3 -> L4 ceiling) on account email, token rotation, and webhook update."""
 
@@ -204,9 +231,34 @@ class CsrfChain(BaseChain):
         domain = ctx.world.base.domain
         user = ctx.world.base.first_user_with_role("viewer")
         default_email = user.email if user else f"viewer@{domain}"
-        current_email = await ctx.world.ledger.get("csrf", "notification_email") or default_email
+        saved = _load_csrf_state(ctx)
+
+        if same_origin_fields:
+            same_email = str(
+                same_origin_fields.get("email", same_origin_fields.get("notify_email", ""))
+            ).strip()
+            same_hook = str(
+                same_origin_fields.get(
+                    "url",
+                    same_origin_fields.get("callback_url", same_origin_fields.get("webhook_url", "")),
+                )
+            ).strip()
+            updates: dict[str, str] = {}
+            if path == _EMAIL_PATH and same_email:
+                updates["notification_email"] = same_email
+            if path == _WEBHOOK_UPDATE_PATH and same_hook:
+                updates["webhook_callback"] = same_hook
+            if updates:
+                saved = await _save_csrf_state(ctx, updates)
+
+        current_email = (
+            saved.get("notification_email")
+            or await ctx.world.ledger.get("csrf", "notification_email")
+            or default_email
+        )
         current_webhook = (
-            await ctx.world.ledger.get("csrf", "webhook_callback")
+            saved.get("webhook_callback")
+            or await ctx.world.ledger.get("csrf", "webhook_callback")
             or f"http://config.{domain}:8500/v1/hooks/finops"
         )
 
@@ -269,6 +321,7 @@ class CsrfChain(BaseChain):
             return near_miss(ctx, self.chain_id, template_response(400, body))
 
         target_email = email or f"export-{export_pref}@{ctx.world.base.domain}"
+        await _save_csrf_state(ctx, {"notification_email": target_email})
         await ctx.world.ledger.establish("csrf", "notification_email", target_email, "tarpit")
         await ctx.world.ledger.establish("csrf", "last_cross_origin", origin_label, "tarpit")
         await ctx.world.record_delta(
@@ -344,6 +397,7 @@ class CsrfChain(BaseChain):
             fields.get("url", fields.get("callback_url", fields.get("webhook_url", "")))
         ).strip() or f"http://config.{domain}:8500/v1/hooks/finops"
 
+        await _save_csrf_state(ctx, {"webhook_callback": callback_url})
         await ctx.world.ledger.establish("csrf", "webhook_callback", callback_url, "tarpit")
         await ctx.world.ledger.establish("csrf", "token_rotated", "true", "tarpit")
         await ctx.world.record_delta(

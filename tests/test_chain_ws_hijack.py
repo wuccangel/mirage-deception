@@ -121,6 +121,11 @@ async def test_ws_hijack_full_progression_frames_canary_and_ceiling(rt):
     assert hb.response is not None and hb.response.status == 200
     assert (await progress.get(rec.session_id, "ws_hijack")).stage == ""
 
+    # Unknown channel returns realistic 404 instead of silent fallback
+    bad_chan = await _call_ws(orch, rec, world, shaper, query="channel=nonexistent.topic")
+    assert bad_chan.response is not None and bad_chan.response.status == 404
+    assert json.loads(bad_chan.response.body)["error"]["code"] == "unknown_channel"
+
     # T1: missing channel / untrusted Origin exposes handshake policy
     t1 = await _call_ws(
         orch,
@@ -172,8 +177,21 @@ async def test_ws_hijack_full_progression_frames_canary_and_ceiling(rt):
     canary = t3_body["stream_session_token"]
     assert canary.startswith("nxws_")
     assert canary in rt.worlds.known_canaries
+    assert t3_body["frames"][0]["seq"] == 101
     assert t3_body["frames"][0]["ticket_id"] == 1
     assert world.ledger.peek("clue", "ws_event_ticket_hint") is not None
+
+    # Subsequent pull advances frame seq monotonically instead of returning static snapshot
+    t3_next = await _call_ws(
+        orch,
+        rec,
+        world,
+        shaper,
+        query="channel=ops.activity&action=pull",
+        headers={"origin": weak_origin},
+    )
+    assert t3_next.response is not None and t3_next.response.status == 200
+    assert json.loads(t3_next.response.body)["frames"][0]["seq"] == 103
 
     # T4 ceiling: admin.control channel enforces mTLS signed ticket ceiling
     t4_1 = await _call_ws(

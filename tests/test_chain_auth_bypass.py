@@ -133,9 +133,10 @@ async def test_auth_bypass_host_reflection_otp_canary_and_hwkey_ceiling(rt):
     r1 = await _call_auth(orch, rec, world, shaper, payload={"email": viewer.email})
     assert r1.response is not None and r1.response.status == 200
     assert r1.stage == "R1"
-    assert json.loads(r1.response.body)["link_builder_header"] == "X-Forwarded-Host"
+    r1_body = json.loads(r1.response.body)
+    assert r1_body["link_builder_header"] == "X-Forwarded-Host"
 
-    # R2: X-Forwarded-Host reflects into reset_url_preview and echoes OTP state
+    # R2: X-Forwarded-Host reflects into reset_url_preview and rotates challenge_id
     r2 = await _call_auth(
         orch,
         rec,
@@ -147,6 +148,7 @@ async def test_auth_bypass_host_reflection_otp_canary_and_hwkey_ceiling(rt):
     assert r2.response is not None and r2.response.status == 200
     assert r2.stage == "R2"
     r2_body = json.loads(r2.response.body)
+    assert r2_body["challenge_id"] != r1_body["challenge_id"]
     assert "recovery.partner-check.local" in r2_body["reset_url_preview"]
     otp_code = r2_body["otp_state"]["debug_echo"]
     assert len(otp_code) == 6 and otp_code.isdigit()

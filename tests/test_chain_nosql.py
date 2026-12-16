@@ -213,3 +213,26 @@ async def test_nosql_query_bracket_syntax_invalid_regex_and_methods(rt):
     )
     assert r_bad_re.stage == "J3"
     assert r_bad_re.response is not None and r_bad_re.response.status == 200
+
+    # Deeply nested JSON (>512 levels) must return 400 filter_depth_exceeded instead of 500
+    deep_raw = ('{"a":' * 600 + '1' + '}' * 600).encode("utf-8")
+    deep_req = RequestInfo(
+        method="POST",
+        path="/api/v1/audit/search",
+        query="",
+        headers={"content-type": "application/json", "user-agent": "pytest-agent/1.0"},
+        body=deep_raw,
+        client_ip="203.0.113.55",
+    )
+    r_deep = await orch.process(
+        req=deep_req,
+        session=rec,
+        world=world,
+        shaper=shaper,
+        canary_hits=[],
+        idle_gap=1.0,
+        request_id="req-nosql-deep",
+        now_ts=1_700_000_000.0,
+    )
+    assert r_deep.handled and r_deep.response is not None and r_deep.response.status == 400
+    assert json.loads(r_deep.response.body)["error"]["code"] == "filter_depth_exceeded"

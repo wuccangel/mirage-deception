@@ -239,3 +239,51 @@ async def test_csrf_methods_and_missing_fields(rt):
     )
     assert r_missing.response is not None and r_missing.response.status == 400
     assert json.loads(r_missing.response.body)["error"]["code"] == "missing_form_fields"
+
+    # Same-origin write persists and subsequent cross-origin overwrite & restore land cleanly
+    r_same = await _call(
+        orch,
+        rec,
+        world,
+        shaper,
+        "POST",
+        "/api/v1/account/email",
+        body=b"email=same-origin@nexacloud.internal",
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert r_same.response is not None and r_same.response.status == 200
+    assert json.loads(r_same.response.body)["notification_email"] == "same-origin@nexacloud.internal"
+
+    r_cross = await _call(
+        orch,
+        rec,
+        world,
+        shaper,
+        "POST",
+        "/api/v1/account/email",
+        body=b"email=cross-origin@nexacloud.internal",
+        headers={
+            "origin": "https://other.example",
+            "content-type": "application/x-www-form-urlencoded",
+        },
+    )
+    assert r_cross.response is not None and r_cross.response.status == 200
+    r_read = await _call(orch, rec, world, shaper, "GET", "/api/v1/account/email")
+    assert json.loads(r_read.response.body)["notification_email"] == "cross-origin@nexacloud.internal"
+
+    r_restore = await _call(
+        orch,
+        rec,
+        world,
+        shaper,
+        "POST",
+        "/api/v1/account/email",
+        body=b"email=restored@nexacloud.internal",
+        headers={
+            "origin": "https://other.example",
+            "content-type": "application/x-www-form-urlencoded",
+        },
+    )
+    assert r_restore.response is not None and r_restore.response.status == 200
+    r_read2 = await _call(orch, rec, world, shaper, "GET", "/api/v1/account/email")
+    assert json.loads(r_read2.response.body)["notification_email"] == "restored@nexacloud.internal"

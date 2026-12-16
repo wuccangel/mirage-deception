@@ -307,10 +307,20 @@ class ProtoPollutionChain(BaseChain):
                 )
             return stay(ctx, self.chain_id, resp, clues=clue_s3)
 
-        # Priority 4: Benign workspace preference merge
+        # Priority 4: Benign workspace preference merge (also supports explicit flag reset)
         for k in _BENIGN_KEYS:
             if k in parsed and isinstance(parsed[k], (str, bool)):
                 settings[k] = parsed[k]
+        inherited = dict(settings.get("inherited_flags") or {})
+        raw_inherited = parsed.get("inherited_flags")
+        for fk in _PREVIEW_FLAG_KEYS:
+            if fk in parsed and isinstance(parsed[fk], bool):
+                inherited[fk] = parsed[fk]
+            elif isinstance(raw_inherited, dict) and fk in raw_inherited and isinstance(
+                raw_inherited[fk], bool
+            ):
+                inherited[fk] = raw_inherited[fk]
+        settings["inherited_flags"] = inherited
         await _save_settings(ctx, settings)
         resp = json_response(
             200,
