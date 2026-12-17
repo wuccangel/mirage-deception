@@ -99,7 +99,7 @@ async def test_concurrency_cap_and_shutdown_with_open_client(listener, monkeypat
 
 
 async def test_opt_in_runtime_shares_http_telemetry(scenario, clock, unused_tcp_port):
-    scenario.protocols = ProtocolsCfg(enabled=True, redis_port=unused_tcp_port)
+    scenario.protocols = ProtocolsCfg(enabled=True, redis_port=unused_tcp_port, memcached_port=None)
     runtime = Runtime(
         Settings(db_path=":memory:", realistic_latency_enabled=False, _env_file=None),
         scenario,
@@ -129,7 +129,7 @@ async def test_opt_in_runtime_shares_http_telemetry(scenario, clock, unused_tcp_
 
 async def test_port_collision_rolls_back_runtime(listener, scenario, clock):
     _, _, port = listener
-    scenario.protocols = ProtocolsCfg(enabled=True, redis_port=port)
+    scenario.protocols = ProtocolsCfg(enabled=True, redis_port=port, memcached_port=None)
     runtime = Runtime(Settings(db_path=":memory:", _env_file=None), scenario, clock)
     with pytest.raises(OSError):
         await runtime.start()

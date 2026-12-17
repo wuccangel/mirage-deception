@@ -17,6 +17,7 @@ from mirage.engine.tier1_templates import TemplateRenderer
 from mirage.engine.tier3_llm import Tier3LLMClient
 from mirage.gateway.service import GatewayService
 from mirage.protocols.manager import ProtocolAdapter, ProtocolManager
+from mirage.protocols.memcached_emu import MemcachedAdapter
 from mirage.protocols.redis_emu import RedisAdapter
 from mirage.storage.db import Database
 from mirage.storage.repos import (
@@ -104,7 +105,10 @@ class Runtime:
             protocol_cfg, self.clock, self.bus, self.gateway.protocol_world
         )
         if protocol_adapters is None:
-            protocol_adapters = {ProtocolName.REDIS: RedisAdapter()}
+            protocol_adapters = {
+                ProtocolName.REDIS: RedisAdapter(),
+                ProtocolName.MEMCACHED: MemcachedAdapter(),
+            }
         for name, adapter in protocol_adapters.items():
             self.protocols.register(name, adapter)
 
