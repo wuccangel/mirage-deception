@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import ipaddress
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import timedelta
 
 import jwt
 
@@ -91,6 +93,7 @@ class SessionStitcher:
         self._bus = bus
         self.cookie_name = cookie_name
         self._eval_runs = eval_runs
+        self._protocol_lock = asyncio.Lock()
 
     async def resolve(self, req: RequestInfo, canary_hits: list[str]) -> StitchResult:
         # 1. session cookie
@@ -118,22 +121,54 @@ class SessionStitcher:
         ):
             return StitchResult(rec, False, "fingerprint")
         # 5. new session
-        return StitchResult(await self._create(req, fp, run_id=active_run_id), True, "new")
+        rec = await self._create(
+            req.client_ip, req.headers.get("user-agent", ""), fp, active_run_id
+        )
+        return StitchResult(rec, True, "new")
+
+    async def resolve_protocol(self, client_ip: str, canary_hit: str | None = None) -> StitchResult:
+        """Correlate telemetry only, never authorize a peer or consume an HTTP cookie."""
+        ip = str(ipaddress.ip_address(client_ip))
+        async with self._protocol_lock:
+            now = self._clock.iso_now()
+            run_id = await self._eval_runs.match_active_run(ip, now) if self._eval_runs else None
+            idle = self._worlds.scenario.gateway.session_idle_dormant_seconds
+            since = (self._clock.now() - timedelta(seconds=idle)).isoformat(timespec="milliseconds")
+            rec = None
+            via = "ip"
+            if canary_hit and canary_hit in self._worlds.known_canaries:
+                marker = await self._canaries.get(canary_hit)
+                if marker:
+                    owner = await self._sessions.get(marker["session_id"])
+                    if owner and owner.run_id == run_id and owner.last_seen >= since:
+                        rec, via = owner, "canary"
+            else:
+                rec = await self._sessions.unique_recent_peer(ip, run_id, since)
+
+            # Ambiguous NAT peers share no HTTP state. Keep a separate protocol-only
+            # record so repeat connections do not create unbounded duplicate sessions.
+            fp = hashlib.sha256(f"protocol:{ip}".encode()).hexdigest()
+            if rec is None:
+                rec = await self._sessions.find_by_fingerprint(fp, run_id=run_id, match_run=True)
+                via = "protocol"
+            if rec is None or rec.last_seen < since:
+                return StitchResult(await self._create(ip, "protocol", fp, run_id), True, "new")
+            await self._sessions.touch(rec.session_id, now)
+            rec.last_seen = max(rec.last_seen, now)
+            return StitchResult(rec, False, via)
 
     async def _create(
-        self, req: RequestInfo, fingerprint: str, *, run_id: str | None = None
+        self, client_ip: str, user_agent: str, fingerprint: str, run_id: str | None
     ) -> SessionRecord:
         session_id = uuid.uuid4().hex[:24]
         now = self._clock.iso_now()
-        if run_id is None and self._eval_runs is not None:
-            run_id = await self._eval_runs.match_active_run(req.client_ip, now)
         rec = SessionRecord(
             session_id=session_id,
             actor_id="act_" + session_id[:12],
             run_id=run_id,
             fingerprint=fingerprint,
-            first_ip=req.client_ip,
-            user_agent=req.headers.get("user-agent", "")[:256],
+            first_ip=client_ip,
+            user_agent=user_agent[:256],
             world_seed=self._worlds.seed_for_session(session_id),
             fsm_state=EngagementState.SURFACE_RECON.value,
             risk_score=0.0,
@@ -146,9 +181,10 @@ class SessionStitcher:
         await self._sessions.create(rec)
         self._bus.publish(
             TelemetryEvent(
-                ts=now, session_id=session_id, type=EventType.SESSION_CREATED,
-                payload={"ip": req.client_ip, "ua": rec.user_agent,
-                         "world_seed": rec.world_seed},
+                ts=now,
+                session_id=session_id,
+                type=EventType.SESSION_CREATED,
+                payload={"ip": client_ip, "ua": rec.user_agent, "world_seed": rec.world_seed},
             )
         )
         return rec

@@ -132,6 +132,21 @@ class SessionRepo:
             )
         return _row_to_session(row) if row else None
 
+    async def unique_recent_peer(
+        self, ip: str, run_id: str | None, since: str
+    ) -> SessionRecord | None:
+        rows = await self._db.fetchall(
+            "SELECT * FROM sessions WHERE first_ip=? AND run_id IS ? AND last_seen>=? LIMIT 2",
+            (ip, run_id, since),
+        )
+        return _row_to_session(rows[0]) if len(rows) == 1 else None
+
+    async def touch(self, session_id: str, ts: str) -> None:
+        """Update activity without counting a protocol connection as an HTTP request."""
+        await self._db.execute(
+            "UPDATE sessions SET last_seen=MAX(last_seen, ?) WHERE session_id=?", (ts, session_id)
+        )
+
     async def update_runtime(
         self,
         session_id: str,
