@@ -1,6 +1,6 @@
 # Mirage 24 链分级评测套件与对比基准指南（Benchmark Suite）
 
-> 适用版本：Mirage v1.4（全谱系 24 条纯内存零执行仿真链 `A～X`）。
+> 适用版本：Mirage 架构 v1.5（24 条仿真链 `A～X` 与阶段七本机联调）。
 > 目标：为不同能力层级的自动化安全扫描器、工具调用型 LLM Agent 与深度多步推理型渗透智能体提供可复现、可横向对比的分级评测基准。
 
 ---
@@ -101,6 +101,29 @@ python -m mirage export-run <run_id_a> --format html --compare <run_id_b> -o com
 | `policies` | `changes` 按 `policy_decisions` 已提交记录统计，不重复累计事件总线通知。`resets` 是恢复跟随剧本的次数，包含在变更总数内；`effective_modes` 统计变更后实际生效的档位。 |
 
 **比较时注意**：评分输入仍使用原有上限（每批次前 500 个会话，每会话前 1000 条请求、2000 条事件）。`defense` 不受这些上限影响，但依赖实际落库的数据，事件丢失可能导致计数偏低。旧报告未提供防御数据时对比行显示「未提供统计」，不同于有统计但所有计数为零的空批次。核对控制台与离线结果时请使用相同剧本和同一份已完成写入的数据库。
+
+### 4.5 阶段七本机联调验收
+
+使用 `enterprise_full_suite.yaml`、临时 SQLite 数据库和可控时钟。业务面与管理面通过 ASGI 测试客户端访问，Redis、Memcached 和 MQ 使用独立的临时回环端口。测试不依赖生产服务、真实消息或外部模型。
+
+```bash
+MIRAGE_LLM_ENABLED=false PYTHONASYNCIODEBUG=1 python -m pytest -q \
+  tests/test_e2e_phase7.py tests/test_event_sink_lifecycle.py \
+  tests/test_live_telemetry_lifecycle.py tests/test_runtime_lifecycle.py \
+  tests/test_protocol_lifecycle.py \
+  -W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning
+```
+
+| 场景 | 本轮验证结果 |
+| :--- | :--- |
+| 合成业务流程 | 同一会话产生 7 次 HTTP 请求、12 个协议连接与 20 次协议操作。运行时计数、会话记录与报告一致；过期作业清理及重开数据库后防御统计不变。 |
+| 并发读写 | 8 次并发提交在配额 4 下接纳 4 个作业；并发重复查询只记录 4 次终态观测。管理端只读查询不产生额外业务请求。 |
+| 配置对照 | 两个批次分别用相同的两次合成请求验证 WAF `off` / `balanced` 的拦截计数为 0 / 1，批次之间互不串计。 |
+| 生命周期与资源 | 21 项专项测试连续 3 轮通过。覆盖队列溢出、在途写入、停机、WebSocket 发送中断、回滚重试、重复启停及 500 条事件的逐条顺序核对。 |
+
+`event_drops` 统计每个订阅队列的丢弃次数，`event_write_failures` 统计写入失败批次涉及的事件数。两者都不是持久化记录的精确缺失量。正式核对报告时，请在同一进程内记录测试前后两个指标的变化，并排查写入异常。
+
+**适用范围**：以上是本机功能验收，不是吞吐量、性能或外部 Agent 效果评测。不能据此推断驻留时间、成本或其他评测指标的提升。P7-D2 的外部对比仍待开展。
 
 ---
 

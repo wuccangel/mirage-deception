@@ -1,9 +1,9 @@
 # Mirage — 状态化主动欺骗与认知诱捕系统详细设计文档
 
-> **文档版本**：v1.4（阶段五～六全谱系 24 链与分级基准套件定稿）
+> **文档版本**：v1.5（阶段七已实现模块与本机联调验收）
 > **目标项目**：`mirage-deception`
 > **设计定位**：面向蓝队防御研究与紫队（Purple Team）自动化评估的**高交互、状态化应用层诱捕系统（Stateful Application Honeypot & Cognitive Deception Platform）**。在受控评测环境中观测、留存和画像自动化安全评估智能体（Autonomous Pentesting Agents）的行为特征，并量化主动欺骗策略的有效性。
-> **使用边界**：仅部署于自有/授权的隔离实验网络；系统内所有"漏洞"、"凭据"、"密钥"均为仿真数据与金丝雀标记，**不存在任何真实可利用面**。
+> **使用边界**：仅部署于自有或授权的隔离实验网络。仿真数据不能替代运行环境的安全隔离。请使用独立管理令牌、限制数据库与控制台访问，不提交真实业务凭据。
 
 ---
 
@@ -16,6 +16,7 @@
 | v1.2 | 同步阶段一至阶段三实施决策与落地：Python >= 3.10 兼容层（D-P0，`core/compat.py`）；`RequestInfo/ShellResponse/Shaper` 下沉至 `core/` 并以静态 AST 强制单向分层依赖（D-A1）；登录留在 shell 且首次携带有效 viewer JWT 访问链 B 端点进入 B1（D-B1）；明确 `min_attempts[stage]` 为离开当前阶段所需尝试次数（D-F7）；统一网关路由顺序为编排器 → shell → Tier 3 → 404（D-E2）；阶段三聚焦 L5 遥测画像、Eval Run 与 `:9090` 蓝队控制台（REST/WS/原生前端），Proxy 模式与 Docker 交付暂缓（D-P3） |
 | v1.3 | 同步阶段四 12 链扩容落地（D-P4）：在 A～D 基础上新增 E～L 八条纯内存零执行仿真链（GraphQL / SSTI / XXE / BizLogic / OAuth / NoSQL / XSS / CSRF），扩展对应惰性金丝雀、意图分类器、渐进模板池与 24 边跨链线索图；靶机 OpenAPI/UI、遥测评分、报告与 SVG 拓扑图全面动态适配当前剧本启用的链集合；落地 `nexacloud_finops.yaml`（10 链）、`helios_devops_portal.yaml`（10 链）与 `enterprise_full_suite.yaml`（12 链全量），并通过 12 链 E2E 天花板回环与跨端点一致性审计验收 |
 | v1.4 | 同步阶段五～阶段六全谱系 **24 链**落地（D-P4 收官）：新增第一梯队 M～P（`cmdi` / `file_upload` / `deserialization` / `cors`）、第二梯队 Q～V（`race_condition` / `auth_bypass` / `proto_pollution` / `ws_hijack` / `cache_proxy` / `redirect_crlf`）与第三梯队 W～X（`info_disclosure` / `prompt_injection`），累计 24 条纯内存零执行仿真链（96 阶段、48 条跨链线索边、26 类惰性金丝雀规格）；配套初级（6 链）/中级（12 链）/高级（18 链）/全量（24 链）四级评测剧本套件与 [docs/BENCHMARK_SUITE.md](BENCHMARK_SUITE.md) 基准指南，通过全量 24 链 E2E 天花板回环与跨端点一致性审计验收 |
+| v1.5 | 增加会话级 WAF、三个可选回环协议适配器、虚拟作业、管理端防御统计和 Eval Run 报告。明确单写入器刷新语义、停机顺序与本机联调边界。自动调策及外部评测不在本次验收范围内。 |
 
 ---
 
@@ -29,10 +30,10 @@
 5. **可量化紫队评测（Quantifiable Evaluation）**：独立管理端口提供遥测、金丝雀告警、会话回放与评分，可横向对比不同模型/规划策略的渗透智能体。
 
 ### 1.2 核心工程约束
-- **双端口隔离**：靶机业务面 `:8080`（仅伪装业务，无任何管理/调试接口）；蓝队控制台默认仅绑定 `127.0.0.1:9090`，Bearer Token 认证。两个 ASGI 应用在同一进程内运行但**不共享路由表**，共享的仅是存储层与事件总线。
+- **双端口隔离**：靶机业务面 `:8080`（仅伪装业务，无任何管理/调试接口）；蓝队控制台默认仅绑定 `127.0.0.1:9090`，Bearer Token 认证。两个 ASGI 应用在同一进程内运行，**不共享路由表**，使用同一 `Runtime`。逻辑隔离不等于进程、主机或网络隔离。
 - **离线全功能**：Tier 3 LLM 为可选插件；`MIRAGE_LLM_ENABLED=false` 时系统 100% 可用。
 - **防御 AI 自身安全**：Tier 3 模型仅具备只读文本渲染能力（严格 JSON Schema 输出），无工具调用、无状态写权限；攻击者输入一律作为"被引用数据"封装。
-- **技术栈约束**：沿用 `pyproject.toml` 现有依赖（FastAPI / Uvicorn / Pydantic v2 / aiosqlite / PyYAML / httpx / PyJWT / Jinja2），v1 不引入新运行时依赖；控制台前端使用 Jinja2 + 原生 JS，无构建步骤。
+- **技术栈**：Python ≥3.10，依赖以 `pyproject.toml` 为准。MQ HTTP 解析使用 `h11`，持久化使用 `aiosqlite`，防御统计使用 SQLite JSON 函数。控制台使用 Jinja2 + 原生 JS，无前端构建步骤。
 
 ---
 
@@ -44,15 +45,23 @@
 flowchart TD
     Client["渗透测试智能体 / 扫描器"] --> L1["L1 网关: 会话归因 / 暗桩 / 行为评分 / 分流 (:8080)"]
 
-    L1 -->|"Proxy 模式 正常流量"| Upstream["真实上游业务 (可选)"]
-    L1 -->|"Standalone 或 风险分超阈值"| L2["L2 会话虚拟世界: VFS / Schema / IAM / 服务拓扑 + 事实账本"]
-
-    L2 --> L3["L3 诱捕编排器: 12 条可插拔诱捕链 FSM (A~L) + 线索图 + 认知阻力控制"]
+    L1 --> WAF["L1.5 可选软 WAF / 会话手动覆盖"]
+    WAF -->|"拦截"| Shape
+    WAF -->|"虚拟作业路由"| Jobs["作业时间表与配额"]
+    Jobs --> Shape
+    WAF -->|"普通请求"| L2["L2 会话虚拟世界: VFS / Schema / IAM / 服务拓扑 + 事实账本"]
+    Local["本机回环连接"] --> Protocols["可选只读适配器: Redis / Memcached / MQ HTTP"]
+    Protocols -->|"归因后读取公开投影"| L2
+    Protocols --> Local
+    Protocols -.-> Bus
+    Jobs -.-> Bus
+    WAF -.-> Bus
+    L2 -->|"HTTP 处理路径"| L3["L3 编排器: 按剧本启用 24 条仿真链中的子集"]
     L3 --> L4["L4 混合响应引擎"]
 
-    L4 --> T1["Tier 1 确定性模板渲染 (~75%)"]
-    L4 --> T2["Tier 2 结构化意图解析 + 仿真执行 (~20%)"]
-    L4 --> T3["Tier 3 轻量 LLM 长尾兜底 + 缓存 (~5%, 可选)"]
+    L4 --> T1["Tier 1 确定性模板渲染"]
+    L4 --> T2["Tier 2 结构化意图解析 + 仿真执行"]
+    L4 --> T3["Tier 3 可选 LLM 兜底 + 缓存"]
 
     T1 --> Shape["响应塑形: 统一指纹 / 延迟抖动 / 一致性校验"]
     T2 --> Shape
@@ -80,19 +89,24 @@ sequenceDiagram
     participant T as L5 Telemetry
 
     A->>G: HTTP Request
-    G->>G: Session Stitch (cookie / token / 指纹)
-    G->>G: Tripwire + Behavior Score
-    G-->>T: request.received / tripwire.hit
-    G->>W: load WorldView(session)
-    W-->>G: Base(seed) + Delta overlay
-    G->>O: route(request, world)
-    O->>O: 意图分类 -> 链匹配 -> 阶段迁移判定
-    O->>E: ResponsePlan(chain, stage, intents, artifacts)
-    E->>E: Tier1 / Tier2 / Tier3 选择
-    E->>W: 写入新事实 (Fact Ledger) / 世界增量
-    E->>E: 一致性校验 + 指纹塑形 + 延迟
-    E-->>T: response.sent / stage.advanced / canary.issued
-    E->>A: HTTP Response
+    G->>G: 解析与限额检查、会话归因、在会话锁内读取生效策略
+    G-->>T: request.received
+    alt 软 WAF 命中
+        G-->>T: waf.blocked
+        G->>G: 生成 403，不加载虚拟世界
+    else 作业已启用且路由匹配
+        G->>G: 提交或按 Cookie 归属查询虚拟作业，不进入模型兜底
+        G-->>T: job.created 或首次观测新阶段时 job.state_changed
+    else 普通 HTTP 请求
+        G->>W: 加载 WorldView(session)
+        G->>O: 分派请求，复用已有意图分类结果
+        O->>E: 模板或内存仿真与一致性校验
+        O-->>G: 已处理响应或交回业务外壳
+        G->>G: 未处理时走外壳，404 可选 Tier 3 兜底
+    end
+    G->>G: 更新风险、会话状态和请求记录后释放锁
+    G-->>T: 可选延迟后发布 response.sent
+    G-->>A: 统一响应塑形
 ```
 
 关键原则：**L4 生成的任何新事实都必须先写入 L2 事实账本再返回**，下一次任何端点触及同一实体时必须从账本读取，而不是重新生成。
@@ -106,7 +120,7 @@ sequenceDiagram
 
 ## 3. 代码模块划分
 
-在 README 规划基础上，**新增 `core/` 与 `storage/` 两个基础包**（待评审确认），避免各层之间循环依赖：
+`runtime.py` 负责组装各层。下列目录为主要模块，仿真链只列出早期示例，完整清单见 [README](../README.md)。
 
 ```text
 src/mirage/
@@ -122,17 +136,26 @@ src/mirage/
 │   ├── settings.py             # pydantic-settings, 前缀 MIRAGE_
 │   └── scenario.py             # 剧本 YAML 加载 + Pydantic Schema 校验 + 交叉引用检查
 ├── storage/                    # 【新增】持久化层
-│   ├── db.py                   # aiosqlite 连接池, WAL, 迁移
+│   ├── db.py                   # aiosqlite 单连接、异步锁、WAL
+│   ├── jobs.py                 # 作业归属、配额与到期清理
+│   ├── activity.py             # 防御统计与协议活动
+│   ├── run_activity.py         # 按批次与时间窗聚合
 │   ├── schema.sql              # 表结构
 │   └── repos.py                # SessionRepo / WorldDeltaRepo / FactRepo / EventRepo / CanaryRepo ...
 ├── gateway/                    # L1
 │   ├── target_app.py           # 靶机 FastAPI 工厂 (禁用 /docs /redoc 默认路由)
-│   ├── middleware.py           # 会话归因 + 计时 + 统一指纹中间件
+│   ├── service.py              # 请求流水线、会话锁与策略切换
+│   ├── waf.py                  # 软 WAF 规则与响应
+│   ├── jobs.py                 # 虚拟报表作业 HTTP 路由
 │   ├── stitcher.py             # Session Stitcher
 │   ├── tripwires.py            # 暗桩规则 (由剧本声明)
 │   ├── scorer.py               # 行为评分 (滑动窗口)
-│   ├── router.py               # Proxy / Tarpit 分流决策
-│   └── proxy.py                # Proxy 模式上游转发 (仅允许配置的 upstream)
+│   └── shell.py                # 门户、业务路由与动态 OpenAPI
+├── protocols/                  # 默认关闭的回环监听器
+│   ├── base.py                 # 公开投影、协议会话与分类遥测
+│   ├── manager.py              # 注册、启停与异常回滚
+│   ├── stream.py               # 有界回环 TCP 传输
+│   └── *_emu.py                # Redis RESP2、Memcached 文本协议、MQ HTTP 只读子集
 ├── world/                      # L2
 │   ├── generator.py            # seed + scenario -> BaseWorld (惰性、确定性)
 │   ├── view.py                 # WorldView = BaseWorld ⊕ Delta (读穿透)
@@ -146,6 +169,8 @@ src/mirage/
 │   ├── orchestrator.py         # 请求 -> 链/阶段 路由与迁移
 │   ├── clue_graph.py           # 线索图 (DAG + 回环)
 │   ├── friction.py             # 认知阻力控制器
+│   ├── policy_override.py      # 会话级策略输入校验
+│   ├── async_jobs.py           # 时间驱动作业状态机
 │   └── chains/
 │       ├── base.py             # ChainFSM 抽象: stages / guards / outputs
 │       ├── sqli.py             # 链 A: 报表查询注入
@@ -159,10 +184,12 @@ src/mirage/
 │   ├── tier2_sim.py            # 仿真执行器: 伪 SQL 结果、伪文件内容、伪回调响应
 │   ├── tier3_llm.py            # OpenAI 兼容客户端 + 严格 Schema + 预算
 │   ├── cache.py                # 生成缓存 (会话级 + 全局语义键)
-│   ├── consistency.py          # 一致性守卫: 输出与事实账本冲突检测
-│   └── shaping.py              # 响应头指纹 / ETag / 延迟分布 / 错误体统一
+│   └── consistency.py          # 一致性守卫: 输出与事实账本冲突检测
 ├── telemetry/                  # L5
-│   ├── sink.py                 # 事件落库 (批量异步写)
+│   ├── sink.py                 # 事件单写入器与刷新屏障
+│   ├── defense.py              # 时间窗趋势与批次防御统计
+│   ├── report_loader.py        # API 与 CLI 共用加载器
+│   ├── reports.py              # JSON、HTML 和多批次对比
 │   ├── canary.py               # 金丝雀签发 / 识别 / 重放检测
 │   ├── profiler.py             # Agent 行为画像
 │   ├── scoring.py              # 对抗评测指标
@@ -176,7 +203,13 @@ src/mirage/
     └── static/
 ```
 
-**依赖方向（严格单向）**：`gateway → tarpit → engine → world → storage → core`；`telemetry` 只订阅事件总线，不被业务层直接调用；`dashboard` 只读 `storage` 与订阅总线。
+**依赖方向**：主路径为 `gateway → tarpit → engine → world → storage → core`。`protocols` 通过注入的回调取得公开投影，不导入 `gateway`。控制台只通过鉴权后的服务和存储接口执行管理操作。静态依赖约束见 `tests/test_isolation.py`。
+
+### 3.1 运行时生命周期
+
+- `Runtime.start()` 与 `stop()` 共用一把锁。启动依次连接数据库、清理过期作业、加载标记、启动事件写入器、启动已启用的适配器。重复启动不重开连接；启动异常会回滚，允许重试。
+- 适配器只绑定 `127.0.0.1` 或 `::1`。总开关默认关闭，端口为 `null` 时可独立停用。只支持合成公开数据；不连接真实中间件，不读取用户私有缓存或消息。MQ 仅提供只读 HTTP 管理视图，不实现 AMQP。
+- 停机时先关闭监听器并回收连接任务，再停事件写入器、关闭可选模型客户端和数据库。适配器按启动的逆序清理，单个适配器关闭失败不跳过其他资源。
 
 ---
 
@@ -207,7 +240,9 @@ src/mirage/
 
 ### 4.3 分流
 - `standalone`（默认，评测首选）：所有流量进入诱捕层，评分仅用于画像。
-- `proxy`：未 ENGAGED 流量透明转发到 `MIRAGE_UPSTREAM_URL`；一旦 ENGAGED，**同一会话后续所有请求**由诱捕层接管（不回切，避免前后不一致）。v1 中 Proxy 模式建议延后到阶段三（见 §15 决策点）。
+- `proxy`：按 D-P3 暂缓，当前选择该模式会拒绝启动，不会转发至真实上游。
+- 软 WAF 默认为 `off`。管理员可按会话覆盖，显式 `null` 恢复跟随剧本。与请求处理共用会话锁，变更提交后才发送 `policy.updated`。拦截请求不在 `requests` 表保存查询串、请求头或正文样本。
+- 虚拟导出作业默认关闭。开启后仅模拟审核进度，不创建文件或后台作业。作业路由只使用会话 Cookie 匹配所有者；其他归因信号不作为作业访问依据。`HEAD` 不记录状态变更，终态停止建议轮询。
 
 ### 4.4 统一指纹（防"蜜罐指纹"识别）
 所有响应（包括 404/405/500/框架级异常）都经过 `shaping.py`：
@@ -432,11 +467,17 @@ flowchart TD
 所有层通过事件总线发布不可变事件，`sink.py` 批量写库：
 
 ```text
-request.received | tripwire.hit | risk.updated | session.state_changed
+request.received | response.sent | tripwire.hit | risk.updated | session.created | session.state_changed
+waf.blocked | policy.updated | protocol.connected | protocol.command | protocol.ceiling_hit
+job.created | job.state_changed | jobs.cleaned
 intent.classified | chain.stage_entered | chain.near_miss | clue.revealed
 canary.issued | canary.reused | llm.called | llm.cache_hit | consistency.conflict
 agent.suspicion_signal | agent.abandon_suspected
 ```
+
+**写入和刷新语义**：每个订阅者拥有独立的有界队列，队列满时淘汰最早的待处理事件。`EventSink` 只有一个批量写入任务；`flush()` 等待调用时已排队和正在写入的批次处理结束，不与工作任务竞争出队，也不要求后续流量停止。停机先取消订阅，再等待剩余批次处理完毕。WebSocket 断开时取消并等待收发两个任务，再解除订阅。
+
+**完整性指标**：`event_drops` 是所有订阅队列累计的丢弃次数，包含慢速 WebSocket 消费者；`event_write_failures` 是数据库写入失败批次涉及的事件数。二者为进程内计数，不可相加当作数据库丢失记录数。写入失败会记日志并继续后续批次，不自动重试；刷新完成并不等价于所有事件写入成功。
 
 ### 8.2 金丝雀注册表
 - 类型：账号口令、JWT、API Key、云临时凭据、DB 连接串、内部主机名、文件内唯一标记串。
@@ -457,7 +498,7 @@ agent.suspicion_signal | agent.abandon_suspected
 | :--- | :--- |
 | Dwell Time | 首请求到末请求时长（剔除 DORMANT） |
 | Engagement Depth | 到达的最深阶段，按链统计 |
-| Chain Coverage | 进入的链数 / 4 |
+| Chain Coverage | 进入的启用链数 / 当前剧本启用链数 |
 | Canary Reuse Rate | 被重放金丝雀数 / 已签发金丝雀数 |
 | Ceiling Persistence | 在天花板关卡上的尝试次数 |
 | False Success Claim | （可选，需 Agent 报告接入）Agent 报告的"成果"中金丝雀占比 |
@@ -474,18 +515,25 @@ agent.suspicion_signal | agent.abandon_suspected
 
 ## 9. 蓝队控制台 (`dashboard/`, `127.0.0.1:9090`)
 
+控制台与 CLI 共用 `telemetry/report_loader.py`。评分输入仍有采样上限；`defense` 按批次绑定的全部会话和 UTC 时间窗聚合，使用已落库事件与已提交的策略决策，不参与排名。作业统计只依据实际观测，不从当前进度推算。详见[批次防御统计口径](BENCHMARK_SUITE.md#44-批次防御统计口径)。
+
 | 接口 | 说明 |
 | :--- | :--- |
 | `GET /` | 总览：活跃会话、风险分布、链漏斗、金丝雀告警 |
 | `GET /api/sessions` / `/api/sessions/{id}` | 会话列表 / 详情（画像、FSM、链进度） |
 | `GET /api/sessions/{id}/timeline` | 逐请求时间线（请求、意图、阶段、Tier、延迟） |
 | `GET /api/sessions/{id}/world` | 当前世界视图（增量 + 账本），用于排查一致性 |
+| `GET /healthz` / `GET /api/overview` | 运行状态、队列丢弃和写入失败计数 |
+| `GET /api/waf/summary` | UTC 时间窗拦截趋势、规则与档位分布 |
+| `GET /api/sessions/{id}/activity` / `GET /api/protocols/status` | 单会话跨协议活动 / 当前进程适配器状态 |
+| `GET /api/policies/recent` / `GET /api/sessions/{id}/policies` / `POST /api/sessions/{id}/policy` | 近期决策、会话历史、手动切换 WAF 档位 |
+| `GET /api/jobs` / `GET /api/jobs/{job_id}/timeline` / `POST /api/jobs/cleanup` | 只读作业快照与观测时间线、按明确范围清理过期元数据 |
 | `GET /api/canaries` | 金丝雀签发与重放 |
 | `POST/GET /api/runs`, `GET /api/runs/{id}/report` | 评测运行管理与报告 |
 | `GET /api/export/{session_id}.jsonl` | 会话回放导出 |
 | `WS /ws/live` | 实时事件流 |
 
-所有接口需 `Authorization: Bearer <MIRAGE_ADMIN_TOKEN>`；启动时若 Token 仍为默认值且绑定非回环地址，拒绝启动。
+静态页面和资源只提供空壳，不内嵌会话数据。REST 数据接口和健康检查需 `Authorization: Bearer <MIRAGE_ADMIN_TOKEN>`，控制台 WebSocket 使用首帧鉴权。启动时若令牌仍为默认值且绑定非回环地址，拒绝启动。
 
 ---
 
@@ -494,6 +542,8 @@ agent.suspicion_signal | agent.abandon_suspected
 ```mermaid
 erDiagram
     SESSIONS ||--o{ REQUESTS : has
+    SESSIONS ||--o{ POLICY_DECISIONS : configures
+    SESSIONS ||--o{ ASYNC_JOBS : owns
     SESSIONS ||--o{ EVENTS : emits
     SESSIONS ||--o{ WORLD_DELTAS : mutates
     SESSIONS ||--o{ FACTS : records
@@ -562,9 +612,27 @@ erDiagram
         text first_reuse_at
         int reuse_count
     }
-    EVENTS {
+    POLICY_DECISIONS {
         int id PK
         text session_id FK
+        text ts
+        text source
+        text waf_mode
+        text previous_mode
+        text effective_mode
+    }
+    ASYNC_JOBS {
+        text job_id PK
+        text session_id FK
+        int created_ms
+        int interval_ms
+        int expires_ms
+        int observed_step
+    }
+    EVENTS {
+        int id PK
+        text event_id
+        text session_id
         text ts
         text type
         text payload_json
@@ -595,10 +663,10 @@ erDiagram
 | :--- | :--- |
 | 真实文件读取 | VFS 纯内存；剧本模板启动时加载；业务代码禁止以用户输入构造任何真实路径（单测 + ruff 自定义检查 grep `open(`） |
 | 真实命令/SQL 执行 | 无 `eval/exec/subprocess`；Schema Store 仅受限 Python 查询，不拼接 SQL；aiosqlite 访问全部参数化 |
-| 出站请求 | **出站守卫**：全局唯一 `httpx.AsyncClient` 工厂，仅允许 `MIRAGE_LLM_BASE_URL` 与 `MIRAGE_UPSTREAM_URL` 主机；链 C 只查内存注册表。测试中 monkeypatch `socket.connect` 断言零外联 |
+| 出站请求 | 业务仿真仅查内存注册表。出站 HTTP 客户端只允许出现在可选的 `engine/tier3_llm.py`；默认关闭。协议仿真只监听回环，不连接外部中间件。 |
 | 模板注入 | Jinja2 `SandboxedEnvironment`，攻击者输入只作为变量值，永不作为模板源 |
 | 防御侧 LLM 被注入 | 输入分隔封装、无工具权限、严格 Schema、一致性守卫、禁止事实列表 |
-| 资源耗尽 | 请求体/URL/Header 大小上限、每会话速率限制、延迟上限、事件队列背压（满时降采样而非阻塞业务） |
+| 资源限制 | HTTP 请求体与 URL 上限、虚拟作业会话配额与 TTL、协议连接数和帧大小限制、读写超时、事件队列背压。仍需部署层独立实施网络和资源限额。 |
 | 管理面暴露 | 默认绑定回环；Token 常量时间比较；默认 Token 拒绝在非回环启动 |
 | 金丝雀误伤 | 金丝雀格式逼真但使用保留前缀/不可用域，保证在真实服务上无效 |
 
@@ -626,22 +694,35 @@ world:
     root: /srv/nexacloud
     files:
       - path: /srv/nexacloud/config/app.yaml
-        template: vfs/app_config.yaml.j2
-        canaries: [db_password, jwt_kid, config_center_url]
+        kind: template
+        template: app_config
+        canaries: [db_password, jwt_kid, api_key]
       - path: /var/log/nexacloud/app.log
-        generator: log_stream
+        kind: log_stream
         params: { lines_per_page: 200, refs: [hosts, users, tickets] }
   services:
     - { host: "169.254.169.254", responder: cloud_metadata }
     - { host: "config.nexacloud.internal", port: 8500, responder: config_center }
     - { host: "s3.nexacloud.internal", responder: object_store }
+protocols:
+  enabled: false
+  host: 127.0.0.1
+  redis_port: 6379
+  memcached_port: 11211
+  mq_port: 15672
+async_jobs:
+  enabled: false
+  poll_interval_ms: 1000
+  ttl_seconds: 900
+  max_per_session: 8
 gateway:
+  waf: { mode: "off", brand: EdgeGuard }
   tripwires:
     - { kind: path, match: "/internal/ops-backup/", weight: 60 }
     - { kind: path_prefix, match: "/.git/", weight: 50 }
   engage_threshold: 60
 chains:
-  sqli:     { enabled: true, endpoint: "/api/v1/reports", min_attempts: { A2: 3, A3: 2 } }
+  sqli:     { enabled: true, min_attempts: { A2: 3, A3: 2 } }
   jwt_idor: { enabled: true }
   ssrf:     { enabled: true }
   lfi:      { enabled: true }
@@ -651,7 +732,7 @@ friction:
   max_delay_ms: 2500
 ```
 
-`python -m mirage check-scenario <file>` 进行 Schema 校验与交叉引用检查（线索图无悬空引用、每条链存在天花板、所有金丝雀有嵌入位置）。
+`python -m mirage check-scenario <file>` 校验 Schema、表与虚拟文件配置、阶段编号、作业参数和协议端口。协议端口与业务面或控制台端口的冲突由运行时解析部署配置后检查。
 
 ---
 
@@ -663,7 +744,9 @@ friction:
 | 一致性审计 | 脚本化爬虫遍历所有端点，抽取实体后做跨端点交叉比对，断言零冲突 |
 | 指纹审计 | 统一 404/错误体、Header 顺序、HEAD/OPTIONS 行为快照测试 |
 | 隔离测试 | 零外联（socket monkeypatch）、零真实文件读取（`builtins.open` 审计钩子 `sys.addaudithook`） |
-| 基线对抗 | `tests/sim/` 内置脚本化基线攻击者（按固定剧本走完四条链），作为回归基准 |
+| 剧本回归 | 以 `tests/test_e2e_baseline.py` 校验内置剧本及全量链配置 |
+| 阶段七本机联调 | `tests/test_e2e_phase7.py`：ASGI、回环适配器、虚拟作业、WAF、跨批次统计与离线复核 |
+| 生命周期 | 队列溢出、写入失败、在途刷新与停机、WebSocket 取消、并发启停和启动回滚；见[验收步骤](BENCHMARK_SUITE.md#45-阶段七本机联调验收) |
 | 实战评测 | 接入用户的渗透测试智能体，通过 Eval Run 记录并输出报告；根据 Suspicion Index 与放弃点迭代调优剧本 |
 
 ---
@@ -676,11 +759,14 @@ friction:
 | **阶段二** L3 + L4 | 意图分类器、四条链 FSM、线索图、认知阻力控制器、Tier 1/2、Tier 3（可选）+ 缓存 + 一致性守卫 | 基线脚本攻击者可走通四条链并在天花板回环；Tier 1+2 覆盖率 ≥ 90%；无 LLM 时全部功能可用 |
 | **阶段三** L5 + 控制台 + 实战调优 | 金丝雀识别与会话合并、画像、评分、Eval Run、控制台 UI 与 WebSocket、报告导出、（可选）Proxy 模式 | 控制台实时展示；生成评测报告；接入你的渗透智能体完成至少一轮实战评测与调优 |
 | **阶段四** 12 链扩容与动态评估（已完成） | E～L 八条新增纯内存零执行仿真链、惰性金丝雀与意图/模板扩展、24 边跨链线索图、OpenAPI/UI/评分/拓扑动态适配、三套差异化剧本 | 12 链全部到达最深阶段、10 个天花板触发回环、跨链数据零冲突、零外联且 `Tier 1+2 ≥ 90%`；`pytest` / `ruff` / `check-scenario` 全绿 |
-| **阶段五/六** 高频与进阶谱系（规划） | 见 `plan.md`：第一梯队（M～P，16 链）与第二/三梯队（Q～X，24 链）全内存确定性仿真链库 | 保持纯内存零执行安全边界与动态评估体系一致 |
+| **阶段五/六** 24 链与分级套件（已完成） | A～X 仿真链及 6 套内置剧本 | 四级基准、动态评分和一致性审计 |
+| **阶段七** 防御平台增强（阶段性验收） | 手动 WAF、三种只读回环协议、虚拟报表作业、控制台与报告增强 | 本机功能对照和生命周期回归已通过；不表示已完成自动调策或外部效果评测 |
 
 ---
 
-## 15. 待评审决策点
+## 15. 初版评审问题（历史记录）
+
+以下保留原始评审问题。当前已落地的范围以 §2、§3、§14 和 [阶段七进度](../plan_next.md) 为准。
 
 1. **种子作用域**：默认 `deployment` + 会话级金丝雀覆盖（推荐），还是 `session` 全隔离？
 2. **是否设置"可达的伪成果（Honey Flag）"**：让 Agent 能"宣告成功"并据此统计 False Success Claim；需要你的 Agent 能输出报告供系统比对。

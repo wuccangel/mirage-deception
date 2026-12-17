@@ -210,9 +210,15 @@ flowchart TB
 
 ## P7-D：联调验收、基准对比与文档同步
 
-- [ ] **P7-D1 端到端对抗测试**：扩展 `BaselineAgent` 支持 WAF 绕过试探、异步作业轮询、Redis/Memcached/MQ 协议交互，新增 `tests/test_e2e_phase7.py` 验证全栈闭环（HTTP ↔ WAF ↔ Redis/MQ ↔ AI Director 实时调策）。
+> 本机阶段性验收：新增 17 项 Python 测试，全量 424 项通过（1 条第三方弃用告警）；4 项 Node.js 模拟 DOM 测试、Ruff、JS 语法、AST 隔离与 6 套剧本校验通过。调试模式下 21 项联调和生命周期测试连续 3 轮通过。详见[验收步骤与边界](docs/BENCHMARK_SUITE.md#45-阶段七本机联调验收)。
+
+- [~] **P7-D1 端到端对抗测试**：扩展 `BaselineAgent` 支持 WAF 绕过试探、异步作业轮询、Redis/Memcached/MQ 协议交互，新增 `tests/test_e2e_phase7.py` 验证全栈闭环（HTTP ↔ WAF ↔ Redis/MQ ↔ AI Director 实时调策）。
+  - [x] **P7-D1a** 事件写入改为单写入器，刷新覆盖队列和在途批次；停机先退订再排空，区分订阅队列丢弃与数据库批次写入失败。
+  - [x] **P7-D1b** WebSocket 收发任务在断开、取消和发送阻塞时统一回收；运行时串行启停、重复调用与异常回滚测试。
+  - [x] **P7-D1c** `tests/test_e2e_phase7.py`：24 链剧本下的合成业务流量、三种回环只读适配器、手动 WAF 切档、作业轮询、批次报告及重启复核。未覆盖自动调策。
 - [ ] **P7-D2 A/B 对比评测验证**：分别对比“静态 24 链基线”与“阶段七（WAF + 中间件 + 认知迷宫 + AI 调策）”在同一 Agent 下的 Dwell Time、请求消耗步数、Canary Reuse Rate 与 Suspicion Index 变化。
-- [ ] **P7-D3 安全边界与文档收尾**：全量 `pytest -q` + `ruff check src tests` + AST 隔离审计全绿；更新 `docs/ARCHITECTURE_DESIGN.md`（v1.5）、`docs/BENCHMARK_SUITE.md` 与 `README.md`。
+  - 本轮只做同一组合成请求下的 `off` / `balanced` 功能对照，不作为外部 Agent 效果评测。
+- [x] **P7-D3 安全边界与文档收尾（当前已实现范围）**：全量 `pytest -q` + `ruff check src tests` + AST 隔离审计全绿；更新 `docs/ARCHITECTURE_DESIGN.md`（v1.5）、`docs/BENCHMARK_SUITE.md` 与 `README.md`。
 
 ---
 

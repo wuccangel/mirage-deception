@@ -72,7 +72,7 @@
 - **中文化控制台与可视化报告**：零构建原生前端（Jinja2 + 原生 JS）与 HTML Eval Run 报告已全中文化；内嵌 **SVG 攻击链拓扑图** 与 **分步攻击行程图**，支持 Run 级聚合评分、Run 作用域会话归并、实时 `WS /ws/live` 推送、敏感头脱敏 JSONL 回放导出与多 Run 横向对比。
 
 主要控制台接口（均需 `Authorization: Bearer <MIRAGE_ADMIN_TOKEN>`）：
-- `GET /api/overview` — 全局统计、风险分布、各链漏斗与攻防平均分
+- `GET /healthz` / `GET /api/overview` — 管理端健康检查与总览，均包含 `event_drops`（各订阅队列累计丢弃次数）和 `event_write_failures`（数据库写入失败批次涉及的事件数）。二者均为进程内计数，不能相加当作落库损失。
 - `GET /api/sessions` / `GET /api/sessions/{id}` / `GET /api/sessions/{id}/timeline` / `GET /api/sessions/{id}/world` — 会话列表、画像与指标、时间线、虚拟世界视图
 - `GET|POST /api/sessions/{id}/claims` — 提交与查询外部 Agent 结论及 False Success Claim 判定
 - `GET /api/sessions/{id}/policies` / `POST /api/sessions/{id}/policy` — 查看会话策略历史、设置或清除 WAF 档位覆盖
@@ -93,7 +93,7 @@
 ```text
 mirage-deception/
 ├── docs/
-│   ├── ARCHITECTURE_DESIGN.md    # 完整系统架构与详细设计文档（v1.4）
+│   ├── ARCHITECTURE_DESIGN.md    # 系统架构与本机验收边界（v1.5）
 │   └── BENCHMARK_SUITE.md        # 24 链四级评测套件与对比基准指南
 ├── scenarios/                    # YAML 驱动的诱捕与分级评测剧本
 │   ├── nexacloud_finops.yaml     # 默认 10 链 FinOps 剧本
@@ -325,12 +325,19 @@ node --test tests/ui/*.test.cjs
 # 批次防御统计、旧版兼容及控制台与离线导出一致性
 python -m pytest -q tests/test_run_activity.py tests/test_report_defense.py tests/test_run_report_delivery.py
 
+# 阶段七联调、并发启停与资源检查（仅使用本机临时端口）
+MIRAGE_LLM_ENABLED=false PYTHONASYNCIODEBUG=1 python -m pytest -q \
+  tests/test_e2e_phase7.py tests/test_event_sink_lifecycle.py \
+  tests/test_live_telemetry_lifecycle.py tests/test_runtime_lifecycle.py \
+  tests/test_protocol_lifecycle.py \
+  -W error::ResourceWarning -W error::pytest.PytestUnraisableExceptionWarning
+
 # 全量回归与静态检查
 python -m pytest -q
 ruff check src tests
 ```
 
-P7-C4 报告增强验收（Python 3.10.12）：**407 项 Python 测试通过**，本轮新增 9 项，另有 4 项 Node.js 模拟 DOM 测试通过；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
+P7-D [本机联调验收](docs/BENCHMARK_SUITE.md#45-阶段七本机联调验收)（Python 3.10.12）：**424 项 Python 测试通过**，本轮新增 17 项，其中联调与生命周期专项共 21 项，连续 3 轮通过。另有 4 项 Node.js 模拟 DOM 测试通过；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。保留 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
 
 ---
 
@@ -355,13 +362,13 @@ P7-C4 报告增强验收（Python 3.10.12）：**407 项 Python 测试通过**�
 | P7-A5 MQ 仿真 | **部分完成**：合成 HTTP 只读视图、三协议归因、端口冲突回滚和控制台状态面板。 |
 | P7-B 交互与状态管理 | **部分完成**：P7-B2 已接入虚拟报表导出、状态查询、会话配额、持久化及蓝队作业管理。其他作业类型及 P7-B3 分页策略未接入。 |
 | P7-C 策略与控制台 | **部分完成**：WAF 手动干预、拦截趋势、实时策略变更、跨协议会话活动、导出作业管理及 Eval Run 防御统计与多批次对比。自动决策尚未实现。 |
-| P7-D 联调与验收 | 待开展阶段七整体联调和基准对比。 |
+| P7-D 联调与验收 | **阶段性通过**：本机跨模块联调、并发和资源回收、配置功能对照、架构文档 v1.5。尚未进行外部 Agent 效果对比。 |
 
 详细任务与待确认决策见 [plan_next.md](plan_next.md)。
 
 ### 阶段一至六
 
-历史任务与架构决策见 [plan.md](plan.md) 和 [架构设计 v1.4](docs/ARCHITECTURE_DESIGN.md)。
+历史任务与架构决策见 [plan.md](plan.md) 和 [架构设计 v1.5](docs/ARCHITECTURE_DESIGN.md)。
 
 - [x] **阶段一（已完成）**：核心框架（`core/`、`config/`、`storage/`）、L1 流量接入与会话归因网关（`gateway/`）、L2 会话级虚拟世界与事实账本（`world/`）、基础金丝雀检测与事件落库（`telemetry/canary.py`、`telemetry/sink.py`）及 Python 3.10 兼容层。
 - [x] **阶段二（已完成）**：L4 混合响应引擎（`engine/`：意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 白名单 LLM 兜底、二级缓存与一致性守卫）与 L3 多阶段编排（`tarpit/`：线索图、防放弃补投、阻力控制与链 A～D），配套 `BaselineAgent` E2E 与跨端点一致性审计。
