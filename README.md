@@ -160,7 +160,7 @@ done
 - `MIRAGE_ADMIN_HOST` / `MIRAGE_ADMIN_PORT` / `MIRAGE_ADMIN_TOKEN`：蓝队控制台监听地址与鉴权密钥（默认 `127.0.0.1:9090`）
 - `MIRAGE_SCENARIO_PATH`：加载的剧本路径（默认 `scenarios/nexacloud_finops.yaml`）
 - `MIRAGE_DB_PATH`：SQLite 数据库路径（默认 `data/mirage.db`）
-- `MIRAGE_LLM_ENABLED`：是否启用 Tier 3 LLM 长尾兜底（默认 `false`，关闭时 100% 离线零外联）
+- `MIRAGE_LLM_ENABLED`：Tier 3 长尾兜底开关。离线运行时请同时保持 `MIRAGE_LLM_ENABLED=false` 和 `MIRAGE_DIRECTOR_LLM_ENABLED=false`，两者默认均关闭。
 
 #### 协议接入与状态
 
@@ -262,6 +262,10 @@ gateway:
 
 同时设置 `MIRAGE_DIRECTOR_AUTO_HARDEN=true` 才允许规则把**未被手动覆盖**的宽松或均衡剧本临时切到严格档位（默认 120 秒）。关闭、已严格、手动固定或版本已变更时不修改。规则不能降低防护，不能修改分页和延迟。配置示例见 [.env.example](.env.example)。
 
+**可选模型优先级复核**：`MIRAGE_DIRECTOR_ENABLED=true` 和 `MIRAGE_DIRECTOR_LLM_ENABLED=true` 同时开启时，独立于 Tier 3 开关，向已有 `MIRAGE_LLM_BASE_URL` 调用模型。模型名可用 `MIRAGE_DIRECTOR_MODEL` 覆盖。请先确认服务地址、数据处理和费用授权。请求只包含连续拦截次数、时间窗秒数和 WAF 档位，不含会话 ID、IP、原始请求或凭据。模型只能给出 `review` / `high` 优先级，不能控制策略。规则处理不等待模型。
+
+默认单并发、2 秒超时、每会话 2 次、本进程 50 次与 10000 Token 预算。每次预留 256 Token，成功时以服务商返回的用量结算；失败保留预扣，预算是本地调用门槛，不是服务商账单硬上限。超时、繁忙、超预算、返回无效或停机时回退本地。控制台「旁路防御复核」显示进程计数和最近 10 条持久化记录，明确区分复核优先级来源和规则动作。
+
 #### 虚拟异步报表导出
 
 作业只模拟报表审核流程，不生成文件、不执行真实导出。6 个内置剧本默认关闭此功能。需要启用时，将以下配置添加到剧本 YAML 顶层，校验剧本后重启：
@@ -327,6 +331,9 @@ python -m pytest -q tests/test_protocol_*.py
 
 # 虚拟作业配置、状态机、持久化与 HTTP 接口
 python -m pytest -q tests/test_async_jobs.py tests/test_job_*.py
+
+# 策略过期、回滚与旁路防御复核（模型调用使用 MockTransport）
+python -m pytest -q tests/test_policy_versions.py tests/test_director*.py
 
 # 蓝队防御统计和控制台组件（Node.js 18+，无需安装前端依赖）
 python -m pytest -q tests/test_defense_*.py

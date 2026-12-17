@@ -182,7 +182,7 @@ flowchart TB
     - 检测到空闲停滞、反复撞同一天花板即将放弃，或已刷通大量链但完全遗漏关键链路（如 `cache_proxy` / `jwt_idor` / 虚拟中间件） → 针对其历史偏好意图动态向 `WorldView.vfs` / 虚拟 Redis 投放高匹配度新诱饵，并在其正在访问的接口响应中自然露出引流线索（回应实战复盘缺口 ③）。
 
 ### P7-C3：旁路 AI 策略大脑（`director/ai_strategist.py`）
-- [ ] **P7-C3 异步 OODA 控制环（LLM Strategist）**：
+- [~] **P7-C3 异步 OODA 控制环（LLM Strategist）**：已完成只读优先级复核：三个白名单字段、受限客户端、单并发、超时及预算、异常回退。模型不接受原始请求，不输出策略补丁，不控制执行。测试使用 MockTransport，未调用外部模型。以下为原始规划。
   - 独立后台 `asyncio.Task` 订阅 `EventBus`，仅在事件触发点（每 N 次请求 / 状态跃迁 / 怀疑信号 / 放弃预警）唤醒，绝不阻塞 HTTP/协议响应热路径。
   - **严格脱敏摘要输入**：仅向策略 LLM 发送由 `telemetry/profiler.py` 聚合出的结构化 JSON 摘要（状态、链进度、意图分布、WAF 命中统计、怀疑度、已揭示线索 ID、空闲时长），**绝不透传原始请求体、Header 或用户输入字符串**，从根源阻断反向提示词注入。
   - 复用 `engine/tier3_llm.py` 的白名单 `httpx` 客户端与 Token 预算控制；输出经 `SessionPolicyPatch` Pydantic 严格校验，失败或超预算自动无缝降级至 `rule_strategist.py`。
@@ -200,6 +200,7 @@ flowchart TB
   - [x] **P7-C4d** `storage/run_activity.py`：按批次成员和 UTC 毫秒时间窗聚合 WAF、协议、作业与策略计数，独立于评分采样上限。
   - [x] **P7-C4e** `telemetry/report_loader.py`：共用控制台与离线报告加载逻辑，向 JSON 与多批次对比加入 `defense`。
   - [x] **P7-C4f** `telemetry/reports.py`：中文 HTML 防御活动与多批次对比，区分旧报告缺失数据和零值，保留原有评分逻辑。
+  - [x] **P7-C4g** `GET /api/director/status`：复核运行状态、预算、回退计数及最近十条脱敏记录，事件流触发面板刷新。
   - `dashboard/api.py` 新增：
     - `GET /api/sessions/{id}/policies` — 查看该会话的历史 AI/规则调策时间线与当前生效旋钮；
     - `POST /api/sessions/{id}/policy` — 支持蓝队操作员手动覆盖会话策略（如一键开启严格 WAF、切换降怀疑模式、手动投放指定诱饵）；

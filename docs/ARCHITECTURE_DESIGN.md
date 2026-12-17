@@ -31,7 +31,7 @@
 
 ### 1.2 核心工程约束
 - **双端口隔离**：靶机业务面 `:8080`（仅伪装业务，无任何管理/调试接口）；蓝队控制台默认仅绑定 `127.0.0.1:9090`，Bearer Token 认证。两个 ASGI 应用在同一进程内运行，**不共享路由表**，使用同一 `Runtime`。逻辑隔离不等于进程、主机或网络隔离。
-- **离线全功能**：Tier 3 LLM 为可选插件；`MIRAGE_LLM_ENABLED=false` 时系统 100% 可用。
+- **默认离线**：Tier 3 长尾兜底与旁路优先级复核有独立开关。保持 `MIRAGE_LLM_ENABLED=false` 和 `MIRAGE_DIRECTOR_LLM_ENABLED=false` 时，不调用外部模型。
 - **防御 AI 自身安全**：Tier 3 模型仅具备只读文本渲染能力（严格 JSON Schema 输出），无工具调用、无状态写权限；攻击者输入一律作为"被引用数据"封装。
 - **技术栈**：Python ≥3.10，依赖以 `pyproject.toml` 为准。MQ HTTP 解析使用 `h11`，持久化使用 `aiosqlite`，防御统计使用 SQLite JSON 函数。控制台使用 Jinja2 + 原生 JS，无前端构建步骤。
 
@@ -209,7 +209,14 @@ src/mirage/
 
 - `Runtime.start()` 与 `stop()` 共用一把锁。启动依次连接数据库、清理过期作业、加载标记、启动事件写入器、启动已启用的适配器。重复启动不重开连接；启动异常会回滚，允许重试。
 - 适配器只绑定 `127.0.0.1` 或 `::1`。总开关默认关闭，端口为 `null` 时可独立停用。只支持合成公开数据；不连接真实中间件，不读取用户私有缓存或消息。MQ 仅提供只读 HTTP 管理视图，不实现 AMQP。
-- 停机时先关闭监听器并回收连接任务，再停事件写入器、关闭可选模型客户端和数据库。适配器按启动的逆序清理，单个适配器关闭失败不跳过其他资源。
+- 停机时依次关闭监听器、排空旁路复核、停止事件写入器、关闭可选模型客户端和数据库。适配器按启动的逆序清理，单个适配器关闭失败不跳过其他资源。
+
+### 3.2 版本化控制与旁路复核
+
+- 最新 `policy_decisions.id` 是会话版本号，初始值 0。管理员提交完整快照，可选 `expected_version`；回滚强制要求版本匹配，按会话和历史 ID 双重校验。追加记录使用条件插入。版本冲突返回 409，不覆盖新决策。
+- 到期覆盖直接回到当前剧本。回滚不刷新原到期时间，不重新激活已过期或其他会话的决策。延迟倍数受全局与剧本硬上限限制，页长只设置默认值。启动时为旧数据库增补列。
+- `director/` 默认不订阅。开启后只订阅 `response.sent`，按会话和策略版本维护有容量限制的连续拦截窗口。普通业务 403 不触发，序号间断重置。规则默认仅提示；临时加强需独立开启，只能在未固定且已启用的档位上设置限时严格策略。
+- 模型复核只有一个异步槽位，使用独立开关、时间及预算限制。发送的摘要严格限制为拦截数、时间窗和档位。模型只能为告警标优先级，不能执行调策；忙碌、超时或无效返回均走离线兜底。
 
 ---
 
@@ -468,7 +475,7 @@ flowchart TD
 
 ```text
 request.received | response.sent | tripwire.hit | risk.updated | session.created | session.state_changed
-waf.blocked | policy.updated | protocol.connected | protocol.command | protocol.ceiling_hit
+waf.blocked | policy.updated | director.reviewed | protocol.connected | protocol.command | protocol.ceiling_hit
 job.created | job.state_changed | jobs.cleaned
 intent.classified | chain.stage_entered | chain.near_miss | clue.revealed
 canary.issued | canary.reused | llm.called | llm.cache_hit | consistency.conflict
@@ -525,6 +532,8 @@ agent.suspicion_signal | agent.abandon_suspected
 | `GET /api/sessions/{id}/world` | 当前世界视图（增量 + 账本），用于排查一致性 |
 | `GET /healthz` / `GET /api/overview` | 运行状态、队列丢弃和写入失败计数 |
 | `GET /api/waf/summary` | UTC 时间窗拦截趋势、规则与档位分布 |
+| `GET /api/director/status` | 旁路复核状态、模型预算计数和最近脱敏记录 |
+| `POST /api/sessions/{id}/policy/rollback` | 校验版本与会话后追加回滚记录 |
 | `GET /api/sessions/{id}/activity` / `GET /api/protocols/status` | 单会话跨协议活动 / 当前进程适配器状态 |
 | `GET /api/policies/recent` / `GET /api/sessions/{id}/policies` / `POST /api/sessions/{id}/policy` | 近期决策、会话历史、手动切换 WAF 档位 |
 | `GET /api/jobs` / `GET /api/jobs/{job_id}/timeline` / `POST /api/jobs/cleanup` | 只读作业快照与观测时间线、按明确范围清理过期元数据 |
@@ -620,6 +629,10 @@ erDiagram
         text waf_mode
         text previous_mode
         text effective_mode
+        text expires_at
+        int rollback_from_id FK
+        real latency_multiplier
+        int page_size_override
     }
     ASYNC_JOBS {
         text job_id PK
