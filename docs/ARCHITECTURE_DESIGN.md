@@ -1,6 +1,6 @@
 # Mirage — 状态化主动欺骗与认知诱捕系统详细设计文档
 
-> **文档版本**：v1.5（阶段七已实现模块与本机联调验收）
+> **文档版本**：v1.6（策略治理、旁路防御复核与本机验收）
 > **目标项目**：`mirage-deception`
 > **设计定位**：面向蓝队防御研究与紫队（Purple Team）自动化评估的**高交互、状态化应用层诱捕系统（Stateful Application Honeypot & Cognitive Deception Platform）**。在受控评测环境中观测、留存和画像自动化安全评估智能体（Autonomous Pentesting Agents）的行为特征，并量化主动欺骗策略的有效性。
 > **使用边界**：仅部署于自有或授权的隔离实验网络。仿真数据不能替代运行环境的安全隔离。请使用独立管理令牌、限制数据库与控制台访问，不提交真实业务凭据。
@@ -17,6 +17,7 @@
 | v1.3 | 同步阶段四 12 链扩容落地（D-P4）：在 A～D 基础上新增 E～L 八条纯内存零执行仿真链（GraphQL / SSTI / XXE / BizLogic / OAuth / NoSQL / XSS / CSRF），扩展对应惰性金丝雀、意图分类器、渐进模板池与 24 边跨链线索图；靶机 OpenAPI/UI、遥测评分、报告与 SVG 拓扑图全面动态适配当前剧本启用的链集合；落地 `nexacloud_finops.yaml`（10 链）、`helios_devops_portal.yaml`（10 链）与 `enterprise_full_suite.yaml`（12 链全量），并通过 12 链 E2E 天花板回环与跨端点一致性审计验收 |
 | v1.4 | 同步阶段五～阶段六全谱系 **24 链**落地（D-P4 收官）：新增第一梯队 M～P（`cmdi` / `file_upload` / `deserialization` / `cors`）、第二梯队 Q～V（`race_condition` / `auth_bypass` / `proto_pollution` / `ws_hijack` / `cache_proxy` / `redirect_crlf`）与第三梯队 W～X（`info_disclosure` / `prompt_injection`），累计 24 条纯内存零执行仿真链（96 阶段、48 条跨链线索边、26 类惰性金丝雀规格）；配套初级（6 链）/中级（12 链）/高级（18 链）/全量（24 链）四级评测剧本套件与 [docs/BENCHMARK_SUITE.md](BENCHMARK_SUITE.md) 基准指南，通过全量 24 链 E2E 天花板回环与跨端点一致性审计验收 |
 | v1.5 | 增加会话级 WAF、三个可选回环协议适配器、虚拟作业、管理端防御统计和 Eval Run 报告。明确单写入器刷新语义、停机顺序与本机联调边界。自动调策及外部评测不在本次验收范围内。 |
+| v1.6 | 增加策略版本、限时覆盖与回滚、受限离线规则、只读告警优先级模型、四类虚拟作业、批次差值与[验收清单](PHASE7_ACCEPTANCE.md)。外部模型及外部效果评测未执行。 |
 
 ---
 
@@ -73,6 +74,10 @@ flowchart TD
     L3 -.-> Bus
     L4 -.-> Bus
     Bus --> L5["L5 遥测: 金丝雀追踪 / Agent 画像 / 对抗评分"]
+    Bus -.->|"可选：仅 response.sent"| Director["旁路连续拦截复核"]
+    Director -.->|"第二开关：仅限时加强"| WAF
+    Director -.->|"独立开关：仅告警优先级"| Review["可选模型，三个受限统计字段"]
+    Director -.->|"director.reviewed"| Bus
     L5 --> DB[("SQLite WAL")]
     DB --> Dash["蓝队控制台 (127.0.0.1:9090)"]
 ```
@@ -146,7 +151,7 @@ src/mirage/
 │   ├── target_app.py           # 靶机 FastAPI 工厂 (禁用 /docs /redoc 默认路由)
 │   ├── service.py              # 请求流水线、会话锁与策略切换
 │   ├── waf.py                  # 软 WAF 规则与响应
-│   ├── jobs.py                 # 虚拟报表作业 HTTP 路由
+│   ├── jobs.py                 # 四类虚拟作业 HTTP 路由
 │   ├── stitcher.py             # Session Stitcher
 │   ├── tripwires.py            # 暗桩规则 (由剧本声明)
 │   ├── scorer.py               # 行为评分 (滑动窗口)
@@ -156,6 +161,10 @@ src/mirage/
 │   ├── manager.py              # 注册、启停与异常回滚
 │   ├── stream.py               # 有界回环 TCP 传输
 │   └── *_emu.py                # Redis RESP2、Memcached 文本协议、MQ HTTP 只读子集
+├── director/                   # 默认关闭的旁路复核
+│   ├── rule_strategist.py      # 序号、窗口、冷却与容量控制
+│   ├── ai_strategist.py        # 只读告警优先级、独立预算与超时回退
+│   └── service.py              # 后台订阅与复核事件
 ├── world/                      # L2
 │   ├── generator.py            # seed + scenario -> BaseWorld (惰性、确定性)
 │   ├── view.py                 # WorldView = BaseWorld ⊕ Delta (读穿透)
@@ -207,7 +216,7 @@ src/mirage/
 
 ### 3.1 运行时生命周期
 
-- `Runtime.start()` 与 `stop()` 共用一把锁。启动依次连接数据库、清理过期作业、加载标记、启动事件写入器、启动已启用的适配器。重复启动不重开连接；启动异常会回滚，允许重试。
+- `Runtime.start()` 与 `stop()` 共用一把锁。启动依次连接数据库、清理过期作业、加载标记、启动事件写入器、启动可选旁路复核、启动已启用的适配器。重复启动不重开连接；启动异常会回滚，允许重试。
 - 适配器只绑定 `127.0.0.1` 或 `::1`。总开关默认关闭，端口为 `null` 时可独立停用。只支持合成公开数据；不连接真实中间件，不读取用户私有缓存或消息。MQ 仅提供只读 HTTP 管理视图，不实现 AMQP。
 - 停机时依次关闭监听器、排空旁路复核、停止事件写入器、关闭可选模型客户端和数据库。适配器按启动的逆序清理，单个适配器关闭失败不跳过其他资源。
 
@@ -249,7 +258,7 @@ src/mirage/
 - `standalone`（默认，评测首选）：所有流量进入诱捕层，评分仅用于画像。
 - `proxy`：按 D-P3 暂缓，当前选择该模式会拒绝启动，不会转发至真实上游。
 - 软 WAF 默认为 `off`。管理员可按会话覆盖，显式 `null` 恢复跟随剧本。与请求处理共用会话锁，变更提交后才发送 `policy.updated`。拦截请求不在 `requests` 表保存查询串、请求头或正文样本。
-- 虚拟导出作业默认关闭。开启后仅模拟审核进度，不创建文件或后台作业。作业路由只使用会话 Cookie 匹配所有者；其他归因信号不作为作业访问依据。`HEAD` 不记录状态变更，终态停止建议轮询。
+- 虚拟作业默认关闭。开启后显式提交报表导出、批量复核、诊断快照或配置重建，四类作业共享会话配额。仅模拟审核进度，不创建文件或后台作业。作业路由只使用会话 Cookie 匹配所有者；其他归因信号不作为作业访问依据。`HEAD` 不记录状态变更，终态停止建议轮询。
 
 ### 4.4 统一指纹（防"蜜罐指纹"识别）
 所有响应（包括 404/405/500/框架级异常）都经过 `shaping.py`：
@@ -637,6 +646,7 @@ erDiagram
     ASYNC_JOBS {
         text job_id PK
         text session_id FK
+        text kind
         int created_ms
         int interval_ms
         int expires_ms
@@ -773,7 +783,7 @@ friction:
 | **阶段三** L5 + 控制台 + 实战调优 | 金丝雀识别与会话合并、画像、评分、Eval Run、控制台 UI 与 WebSocket、报告导出、（可选）Proxy 模式 | 控制台实时展示；生成评测报告；接入你的渗透智能体完成至少一轮实战评测与调优 |
 | **阶段四** 12 链扩容与动态评估（已完成） | E～L 八条新增纯内存零执行仿真链、惰性金丝雀与意图/模板扩展、24 边跨链线索图、OpenAPI/UI/评分/拓扑动态适配、三套差异化剧本 | 12 链全部到达最深阶段、10 个天花板触发回环、跨链数据零冲突、零外联且 `Tier 1+2 ≥ 90%`；`pytest` / `ruff` / `check-scenario` 全绿 |
 | **阶段五/六** 24 链与分级套件（已完成） | A～X 仿真链及 6 套内置剧本 | 四级基准、动态评分和一致性审计 |
-| **阶段七** 防御平台增强（阶段性验收） | 手动 WAF、三种只读回环协议、虚拟报表作业、控制台与报告增强 | 本机功能对照和生命周期回归已通过；不表示已完成自动调策或外部效果评测 |
+| **阶段七** 防御平台增强（阶段性验收） | 版本化 WAF、三种只读回环协议、四类虚拟作业、有限规则加强、模型告警优先级、控制台与报告增强 | 本机功能对照及 MockTransport 模型回归已通过，不代表已验证真实供应商或外部效果 |
 
 ---
 

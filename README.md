@@ -4,7 +4,9 @@
 
 **当前进度：阶段七开发中。** 已提供 24 条 HTTP/API 仿真链、6 个内置剧本和四级评测基准。软 WAF 默认关闭，支持剧本配置和蓝队按会话手动切档。已接入 Redis RESP2、Memcached 文本协议和 MQ HTTP 管理面的只读仿真，默认不监听。可按剧本启用[虚拟异步报表导出](#虚拟异步报表导出)。可选的离线规则复核默认关闭，仅在另行授权后临时加强 WAF。
 
-[快速开始](#快速开始) · [软 WAF 配置与审计](#软-waf-配置与审计) · [评测指南](docs/BENCHMARK_SUITE.md) · [阶段七计划](plan_next.md)
+[阶段七验收清单](docs/PHASE7_ACCEPTANCE.md) · [快速开始](#快速开始) · [软 WAF 配置与审计](#软-waf-配置与审计) · [评测指南](docs/BENCHMARK_SUITE.md) · [阶段七计划](plan_next.md)
+
+**本机一键验收**：在已安装开发依赖的仓库根目录运行 `bash scripts/acceptance.sh --quick`，全量回归使用 `--full`。成功后可直接打开结果目录中的 `enabled.html`、`compare.html`，无需启动服务。只在本机生成合成示例，不能替代外部效果评测。
 
 ## 核心设计理念
 
@@ -94,7 +96,8 @@
 ```text
 mirage-deception/
 ├── docs/
-│   ├── ARCHITECTURE_DESIGN.md    # 系统架构与本机验收边界（v1.5）
+│   ├── ARCHITECTURE_DESIGN.md    # 系统架构与本机验收边界（v1.6）
+│   ├── PHASE7_ACCEPTANCE.md      # 一键验收、人工核对与回退说明
 │   └── BENCHMARK_SUITE.md        # 24 链四级评测套件与对比基准指南
 ├── scenarios/                    # YAML 驱动的诱捕与分级评测剧本
 │   ├── nexacloud_finops.yaml     # 默认 10 链 FinOps 剧本
@@ -114,6 +117,7 @@ mirage-deception/
 │       ├── gateway/              # L1: 会话归因、风险评分、门户 UI 与动态 OpenAPI
 │       │   └── waf.py            # L1.5: 软 WAF 规则与拦截响应
 │       ├── protocols/            # 协议适配器生命周期、会话上下文与分类遥测（默认关闭）
+│       ├── director/             # 旁路规则、限时加强与可选优先级模型（默认关闭）
 │       ├── world/                # L2: 会话级虚拟世界（VFS / Schema / IAM / 内网服务 / 事实账本 / 金丝雀 / FSM）
 │       ├── tarpit/               # L3: 24 条可插拔仿真链（A~X）、跨链线索图、防放弃补投与认知阻力控制
 │       ├── engine/               # L4: 意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 可选 LLM 与一致性守卫
@@ -361,7 +365,7 @@ python -m pytest -q
 ruff check src tests
 ```
 
-P7-D [本机联调验收](docs/BENCHMARK_SUITE.md#45-阶段七本机联调验收)（Python 3.10.12）：**424 项 Python 测试通过**，本轮新增 17 项，其中联调与生命周期专项共 21 项，连续 3 轮通过。另有 4 项 Node.js 模拟 DOM 测试通过；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。保留 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
+[本机联调验收](docs/PHASE7_ACCEPTANCE.md)（Python 3.10.12）：**482 项 Python 测试通过**，本轮新增 58 项。另有 6 项 Node.js 模拟 DOM 测试通过；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。保留 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
 
 ---
 
@@ -386,13 +390,13 @@ P7-D [本机联调验收](docs/BENCHMARK_SUITE.md#45-阶段七本机联调验收
 | P7-A5 MQ 仿真 | **部分完成**：合成 HTTP 只读视图、三协议归因、端口冲突回滚和控制台状态面板。 |
 | P7-B 交互与状态管理 | **部分完成**：P7-B2 已接入四类虚拟作业、状态查询、会话配额、持久化及蓝队作业管理。 |
 | P7-C 策略与控制台 | **部分完成**：WAF 手动干预、拦截趋势、实时策略变更、跨协议会话活动、导出作业管理及 Eval Run 防御统计与多批次对比。离线规则可选临时加强 WAF，模型不直接执行决策。 |
-| P7-D 联调与验收 | **阶段性通过**：本机跨模块联调、并发和资源回收、配置功能对照、架构文档 v1.5。尚未进行外部 Agent 效果对比。 |
+| P7-D 联调与验收 | **阶段性通过**：本机跨模块联调、并发和资源回收、配置功能对照、架构文档 v1.6。尚未进行外部 Agent 效果对比。 |
 
 详细任务与待确认决策见 [plan_next.md](plan_next.md)。
 
 ### 阶段一至六
 
-历史任务与架构决策见 [plan.md](plan.md) 和 [架构设计 v1.5](docs/ARCHITECTURE_DESIGN.md)。
+历史任务与架构决策见 [plan.md](plan.md) 和 [架构设计 v1.6](docs/ARCHITECTURE_DESIGN.md)。
 
 - [x] **阶段一（已完成）**：核心框架（`core/`、`config/`、`storage/`）、L1 流量接入与会话归因网关（`gateway/`）、L2 会话级虚拟世界与事实账本（`world/`）、基础金丝雀检测与事件落库（`telemetry/canary.py`、`telemetry/sink.py`）及 Python 3.10 兼容层。
 - [x] **阶段二（已完成）**：L4 混合响应引擎（`engine/`：意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 白名单 LLM 兜底、二级缓存与一致性守卫）与 L3 多阶段编排（`tarpit/`：线索图、防放弃补投、阻力控制与链 A～D），配套 `BaselineAgent` E2E 与跨端点一致性审计。
