@@ -7,6 +7,7 @@ from typing import Literal
 from mirage.core.compat import StrEnum
 
 WafMode = Literal["off", "permissive", "balanced", "strict"]
+JobKind = Literal["report_export", "batch_review", "diagnostic_snapshot", "config_rebuild"]
 
 
 class ProtocolName(StrEnum):

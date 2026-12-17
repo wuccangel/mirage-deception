@@ -31,9 +31,9 @@ class Database:
         self._conn.row_factory = aiosqlite.Row
         schema = resources.files("mirage.storage").joinpath("schema.sql").read_text("utf-8")
         await self._conn.executescript(schema)
-        await self._migrate_policy_columns()
+        await self._migrate_columns()
 
-    async def _migrate_policy_columns(self) -> None:
+    async def _migrate_columns(self) -> None:
         """Additive upgrade for existing v1.5 databases, including offline export copies."""
         additions = {
             "expires_at": "TEXT",
@@ -53,6 +53,13 @@ class Database:
                     await self.conn.execute(
                         f"ALTER TABLE policy_decisions ADD COLUMN {name} {declaration}"
                     )
+            async with self.conn.execute("PRAGMA table_info(async_jobs)") as cursor:
+                job_columns = {row["name"] for row in await cursor.fetchall()}
+            if "kind" not in job_columns:
+                await self.conn.execute(
+                    "ALTER TABLE async_jobs ADD COLUMN kind TEXT NOT NULL DEFAULT 'report_export' "
+                    "CHECK (kind IN ('report_export','batch_review','diagnostic_snapshot','config_rebuild'))"
+                )
             await self.conn.commit()
         except BaseException:
             await self.conn.rollback()

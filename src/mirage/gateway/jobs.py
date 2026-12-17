@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import json
 import re
+from typing import get_args
+
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from mirage.core.http import RequestInfo, ShellResponse
 from mirage.core.shaping import Shaper
+from mirage.core.types import JobKind
 from mirage.tarpit.async_jobs import AsyncJobs, JobSnapshot
 
 EXPORT_PATH = "/api/v1/reports/export"
 JOBS_PATH = "/api/v1/jobs"
+
+
+class _JobSubmission(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    kind: JobKind
 
 
 def add_job_paths(paths: dict[str, dict[str, object]]) -> None:
@@ -21,9 +30,34 @@ def add_job_paths(paths: dict[str, dict[str, object]]) -> None:
             "429": {"description": "Session job limit reached"},
         },
     }
+    paths[JOBS_PATH] = {
+        "post": {
+            "summary": "Submit a background review",
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["kind"],
+                            "additionalProperties": False,
+                            "properties": {
+                                "kind": {"type": "string", "enum": list(get_args(JobKind))}
+                            },
+                        }
+                    }
+                },
+            },
+            "responses": {
+                "202": {"description": "Accepted; follow Location with the same session cookie"},
+                "400": {"description": "Invalid job kind or request body"},
+                "429": {"description": "Session job limit reached"},
+            },
+        }
+    }
     paths[JOBS_PATH + "/{job_id}"] = {
         "get": {
-            "summary": "Check export status in the submitting session",
+            "summary": "Check job status in the submitting session",
             "parameters": [
                 {"name": "job_id", "in": "path", "required": True, "schema": {"type": "string"}}
             ],
@@ -65,8 +99,18 @@ class JobRoutes:
             response.headers["Cache-Control"] = "no-store"
             return response
 
-        if req.path == EXPORT_PATH:
-            job = await self._jobs.submit(session_id)
+        if req.path in (EXPORT_PATH, JOBS_PATH):
+            if req.method != "POST":
+                return error(405, allow="POST")
+            kind: JobKind = "report_export"
+            if req.path == JOBS_PATH:
+                if len(req.body) > 512:
+                    return error(413)
+                try:
+                    kind = _JobSubmission.model_validate_json(req.body).kind
+                except ValidationError:
+                    return error(400)
+            job = await self._jobs.submit(session_id, kind)
             return _response(job, created=True) if job else error(429)
 
         job_id = req.path.removeprefix(JOBS_PATH + "/")

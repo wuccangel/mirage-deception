@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from mirage.config.scenario import AsyncJobsCfg
 from mirage.core.clock import Clock
 from mirage.core.events import EventBus, TelemetryEvent
-from mirage.core.types import EventType
+from mirage.core.types import EventType, JobKind
 from mirage.storage.jobs import JobRecord, JobRepo
 
 _STEPS = (
@@ -47,11 +47,12 @@ def progress_at(elapsed_ms: int, interval_ms: int, *, observed_step: int = 0) ->
 class JobSnapshot:
     job_id: str
     progress: JobProgress
+    kind: JobKind = "report_export"
 
     def payload(self) -> dict[str, object]:
         return {
             "job_id": self.job_id,
-            "kind": "report_export",
+            "kind": self.kind,
             "status": self.progress.status,
             "progress": self.progress.progress,
             "poll_after_ms": self.progress.poll_after_ms,
@@ -97,7 +98,7 @@ class AsyncJobs:
             now - record.created_ms, record.interval_ms, observed_step=record.observed_step
         )
         return {
-            **JobSnapshot(record.job_id, progress).payload(),
+            **JobSnapshot(record.job_id, progress, record.kind).payload(),
             "session_id": record.session_id,
             "created_ms": record.created_ms,
             "expires_ms": record.expires_ms,
@@ -159,7 +160,7 @@ class AsyncJobs:
             )
         )
 
-    async def submit(self, session_id: str) -> JobSnapshot | None:
+    async def submit(self, session_id: str, kind: JobKind = "report_export") -> JobSnapshot | None:
         if not self._cfg.enabled:
             return None
         now = self._now_ms()
@@ -171,10 +172,11 @@ class AsyncJobs:
             interval_ms=self._cfg.poll_interval_ms,
             ttl_ms=self._cfg.ttl_seconds * 1000,
             limit=self._cfg.max_per_session,
+            kind=kind,
         )
         if record is None:
             return None
-        snapshot = JobSnapshot(record.job_id, progress_at(0, record.interval_ms))
+        snapshot = JobSnapshot(record.job_id, progress_at(0, record.interval_ms), record.kind)
         self._emit(EventType.JOB_CREATED, record, snapshot)
         return snapshot
 
@@ -192,7 +194,7 @@ class AsyncJobs:
         progress = progress_at(
             now - record.created_ms, record.interval_ms, observed_step=record.observed_step
         )
-        snapshot = JobSnapshot(record.job_id, progress)
+        snapshot = JobSnapshot(record.job_id, progress, record.kind)
         if observe and progress.step > record.observed_step:
             changed = await self._repo.observe(session_id, job_id, now, progress.step)
             if changed:

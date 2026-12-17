@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
+from mirage.core.types import JobKind
 from mirage.storage.db import Database
 
 
@@ -16,6 +17,7 @@ class JobRecord:
     interval_ms: int
     expires_ms: int
     observed_step: int = 0
+    kind: JobKind = "report_export"
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,20 +32,27 @@ class JobRepo:
         self._db = db
 
     async def create(
-        self, session_id: str, now_ms: int, *, interval_ms: int, ttl_ms: int, limit: int
+        self,
+        session_id: str,
+        now_ms: int,
+        *,
+        interval_ms: int,
+        ttl_ms: int,
+        limit: int,
+        kind: JobKind = "report_export",
     ) -> JobRecord | None:
         """Check quota in the INSERT itself, including completed but unexpired jobs."""
         job_id = uuid.uuid4().hex
         expires_ms = now_ms + ttl_ms
         inserted = await self._db.execute_count(
-            "INSERT INTO async_jobs (job_id, session_id, created_ms, interval_ms, expires_ms) "
-            "SELECT ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM async_jobs "
+            "INSERT INTO async_jobs (job_id, session_id, created_ms, interval_ms, expires_ms, kind) "
+            "SELECT ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM async_jobs "
             "WHERE session_id=? AND expires_ms>?) < ?",
-            (job_id, session_id, now_ms, interval_ms, expires_ms, session_id, now_ms, limit),
+            (job_id, session_id, now_ms, interval_ms, expires_ms, kind, session_id, now_ms, limit),
         )
         if not inserted:
             return None
-        return JobRecord(job_id, session_id, now_ms, interval_ms, expires_ms)
+        return JobRecord(job_id, session_id, now_ms, interval_ms, expires_ms, kind=kind)
 
     async def get(self, session_id: str, job_id: str, now_ms: int) -> JobRecord | None:
         row = await self._db.fetchone(

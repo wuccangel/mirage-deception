@@ -51,6 +51,8 @@ CREATE INDEX IF NOT EXISTS idx_policy_session ON policy_decisions(session_id, id
 CREATE TABLE IF NOT EXISTS async_jobs (
     job_id        TEXT PRIMARY KEY,
     session_id    TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    kind          TEXT NOT NULL DEFAULT 'report_export' CHECK (kind IN
+                  ('report_export','batch_review','diagnostic_snapshot','config_rebuild')),
     created_ms    INTEGER NOT NULL,
     interval_ms   INTEGER NOT NULL CHECK (interval_ms > 0),
     expires_ms    INTEGER NOT NULL CHECK (expires_ms > created_ms),
