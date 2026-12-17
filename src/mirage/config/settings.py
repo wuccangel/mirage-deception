@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from mirage.config.scenario import ProtocolsCfg
@@ -33,6 +33,15 @@ class Settings(BaseSettings):
 
     # Unset inherits the scenario; an explicit False is a deployment-wide kill switch.
     protocols_enabled: bool | None = None
+
+    # Off-path monitoring and automatic enforcement require separate opt-ins.
+    director_enabled: bool = False
+    director_auto_harden: bool = False
+    director_threshold: int = Field(3, ge=3, le=20)
+    director_window_seconds: int = Field(60, ge=10, le=600)
+    director_cooldown_seconds: int = Field(300, ge=30, le=3600)
+    director_ttl_seconds: int = Field(120, ge=30, le=3600)
+    director_max_sessions: int = Field(1024, ge=1, le=10_000)
 
     llm_enabled: bool = False
     llm_base_url: str = "https://api.openai.com/v1"

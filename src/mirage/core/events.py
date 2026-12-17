@@ -31,26 +31,31 @@ class EventBus:
 
     def __init__(self, max_queue_size: int = 2048) -> None:
         self._max_queue_size = max_queue_size
-        self._subscribers: set[asyncio.Queue[TelemetryEvent]] = set()
+        self._subscribers: dict[asyncio.Queue[TelemetryEvent], frozenset[EventType] | None] = {}
         self.dropped_count: int = 0
 
-    def subscribe(self, maxsize: int | None = None) -> asyncio.Queue[TelemetryEvent]:
+    def subscribe(
+        self, maxsize: int | None = None, *, types: frozenset[EventType] | None = None
+    ) -> asyncio.Queue[TelemetryEvent]:
         queue: asyncio.Queue[TelemetryEvent] = asyncio.Queue(
             maxsize=maxsize if maxsize is not None else self._max_queue_size
         )
-        self._subscribers.add(queue)
+        self._subscribers[queue] = types
         return queue
 
     def unsubscribe(self, queue: asyncio.Queue[TelemetryEvent]) -> None:
-        self._subscribers.discard(queue)
+        self._subscribers.pop(queue, None)
 
     def publish(self, event: TelemetryEvent) -> None:
-        for queue in list(self._subscribers):
+        for queue, types in list(self._subscribers.items()):
+            if types is not None and event.type not in types:
+                continue
             try:
                 queue.put_nowait(event)
             except asyncio.QueueFull:
                 try:
                     queue.get_nowait()
+                    queue.task_done()
                     queue.put_nowait(event)
                 except (asyncio.QueueEmpty, asyncio.QueueFull):
                     pass
