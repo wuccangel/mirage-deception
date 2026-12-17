@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import AsyncExitStack
+
 from mirage.config.scenario import Scenario, load_scenario
 from mirage.config.settings import Settings
 from mirage.core.clock import Clock, SystemClock
@@ -12,6 +14,7 @@ from mirage.engine.pipeline import ResponseEngine
 from mirage.engine.tier1_templates import TemplateRenderer
 from mirage.engine.tier3_llm import Tier3LLMClient
 from mirage.gateway.service import GatewayService
+from mirage.protocols.manager import ProtocolManager
 from mirage.storage.db import Database
 from mirage.storage.repos import (
     CanaryRepo,
@@ -37,6 +40,7 @@ class Runtime:
     ) -> None:
         self.settings = settings
         self.scenario = scenario or load_scenario(settings.scenario_path)
+        protocol_cfg = settings.resolve_protocols(self.scenario.protocols)
         self.clock: Clock = clock or SystemClock()
         self.bus = EventBus()
         self.db = Database(settings.db_path)
@@ -88,12 +92,24 @@ class Runtime:
             eval_runs=self.eval_runs,
         )
 
+        self.protocols = ProtocolManager(
+            protocol_cfg, self.clock, self.bus, self.gateway.protocol_world
+        )
+
     async def start(self) -> None:
-        await self.db.connect()
-        await self.worlds.load_canaries()
-        self.sink.start()
+        try:
+            await self.db.connect()
+            await self.worlds.load_canaries()
+            self.sink.start()
+            await self.protocols.start()
+        except BaseException:
+            await self.stop()
+            raise
 
     async def stop(self) -> None:
-        await self.sink.stop()
-        await self.llm.close()
-        await self.db.close()
+        # Stop event producers before the sink; close the DB even when teardown fails.
+        async with AsyncExitStack() as cleanup:
+            cleanup.push_async_callback(self.db.close)
+            cleanup.push_async_callback(self.llm.close)
+            cleanup.push_async_callback(self.sink.stop)
+            await self.protocols.stop()
