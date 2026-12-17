@@ -78,7 +78,14 @@ flowchart TB
   - 验收：新增 21 项测试，全量 `pytest -q` 262 项通过（1 条第三方弃用告警），Ruff、控制台 JS 语法及 6 套剧本校验通过。仅使用内存测试适配器，不包含 P7-A3～A5 监听器。
 
 ### P7-A3：Redis RESP 协议纯内存仿真（`protocols/redis_emu.py`，默认 `:6379`）
-- [ ] **P7-A3 内存 RESP 服务器**：
+> 首轮验收：完成只读子任务，使用临时回环端口验证真实 TCP 收发、资源限制、同源 HTTP 遥测归因以及端口冲突回滚。新增 34 项测试，全量 `pytest -q` 296 项通过（1 条第三方弃用告警）。Ruff、控制台 JS 语法及 6 套内置剧本校验通过。详见 [README.md](README.md#协议接入与状态)。
+>
+> 当前只投影门户名称和合成健康状态。无真实 Redis 依赖，不接受认证、不提供键枚举或配置读取、不访问私有会话内容、不签发凭据。下方原始规划未全部实现。
+
+- [~] **P7-A3 内存 RESP 服务器**：
+  - [x] **P7-A3a** `protocols/resp.py`：有界 RESP2 解码与回复编码，支持分片和连续帧。
+  - [x] **P7-A3b** `protocols/redis_emu.py`：只读公开数据、默认拒绝、分类遥测。
+  - [x] **P7-A3c** 本机回环监听、连接和命令限额、读写超时、停机清理、Runtime 与管理端状态联调。
   - 使用 `asyncio.start_server` 实现轻量 RESP2 文本/行内命令解析器（纯内存字典 + `WorldView` 投影）。
   - 支持：`PING`、`AUTH`（校验与 HTTP 链 D3/W3 `app.yaml` 一致的虚拟密码）、`INFO`（返回与 `WorldView` 域名/主机一致的合成服务器信息）、`KEYS` / `SCAN` / `GET` / `HGETALL` / `CONFIG GET`（读取虚拟 `session:*`、`finops:approval:*`、`webhook:queue:*` 等键，签发 `redis_secret_canary` 并反向导流回 HTTP 链 B/C）。
   - **不可绕过天花板**：`SAVE` / `BGSAVE` / `CONFIG SET dir` / `SLAVEOF` / `REPLICAOF` / `MODULE LOAD` / `EVAL` 统一返回逼真只读权限报错（`NOPERM` / `READONLY`），触发 `ceiling_hit=True`。
