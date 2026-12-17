@@ -98,6 +98,10 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
     async def healthz() -> dict[str, Any]:
         return {"status": "ok", "event_drops": rt.bus.dropped_count}
 
+    @app.get("/api/protocols/status", dependencies=auth_deps)
+    async def protocol_status() -> list[dict[str, Any]]:
+        return rt.protocols.status()
+
     @app.get("/api/overview", dependencies=auth_deps)
     async def overview() -> dict[str, Any]:
         await rt.sink.flush()

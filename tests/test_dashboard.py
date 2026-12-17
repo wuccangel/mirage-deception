@@ -47,6 +47,7 @@ async def test_dashboard_auth_and_static_ui_shell(rt):
         for path in (
             "/healthz",
             "/api/overview",
+            "/api/protocols/status",
             "/api/sessions",
             "/api/canaries",
             "/api/runs",
@@ -58,6 +59,17 @@ async def test_dashboard_auth_and_static_ui_shell(rt):
             ).status_code == 401
 
         assert (await admin.get("/healthz", headers=_AUTH)).json()["status"] == "ok"
+
+
+async def test_protocol_status_is_admin_only_and_not_a_listener_claim(rt, client):
+    async with _admin_client(rt) as admin:
+        response = await admin.get("/api/protocols/status", headers=_AUTH)
+        assert response.status_code == 200
+        rows = response.json()
+        assert [r["protocol"] for r in rows] == ["redis", "memcached", "mq"]
+        assert all(not r["registered"] and not r["running"] for r in rows)
+        assert all(r["connections"] == r["commands"] == r["ceiling_hits"] == 0 for r in rows)
+    assert (await client.get("/api/protocols/status")).status_code == 404
 
 
 async def test_dashboard_rest_endpoints_404_and_full_session_run_lifecycle(rt):
