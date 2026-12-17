@@ -177,7 +177,7 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
     <div class="hint">有效连接 {{ defense.protocols.connections }} 次，协议会话去重后 {{ defense.protocols.sessions }} 个</div>
   </div>
   <div class="card">
-    <div class="label">导出作业创建 / 已观测终态</div>
+    <div class="label">虚拟作业创建 / 已观测终态</div>
     <div class="value">{{ defense.jobs.created }} / {{ defense.jobs.observed_terminal }}</div>
     <div class="hint">实际观测到 {{ defense.jobs.observed_transitions }} 次状态变化，不推算未观测阶段</div>
   </div>

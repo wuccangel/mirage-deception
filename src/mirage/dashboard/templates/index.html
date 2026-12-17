@@ -23,7 +23,7 @@
   <nav class="tabs" id="nav-tabs">
     <button data-tab="overview" class="active">态势总览</button>
     <button data-tab="sessions">会话追踪</button>
-    <button data-tab="jobs">导出作业</button>
+    <button data-tab="jobs">虚拟作业</button>
     <button data-tab="canaries">金丝雀告警</button>
     <button data-tab="runs">评测运行与报告</button>
   </nav>
@@ -234,7 +234,7 @@
     <section id="tab-jobs" class="tab-panel">
       <div class="panel">
         <div class="panel-head">
-          <h2>虚拟报表导出</h2>
+          <h2>虚拟作业管理</h2>
           <span id="job-enabled" class="muted"></span>
         </div>
         <form id="job-filter" class="btn-row">
@@ -262,7 +262,7 @@
         <div class="table-wrap">
           <table>
             <thead><tr>
-              <th>作业 ID</th><th>会话 ID</th><th>当前阶段</th><th>进度</th><th>最近观测阶段</th>
+              <th>作业 ID</th><th>会话 ID</th><th>类型</th><th>当前阶段</th><th>进度</th><th>最近观测阶段</th>
               <th>创建时间 (UTC)</th><th>过期时间 (UTC)</th><th>详情</th>
             </tr></thead>
             <tbody id="job-rows"></tbody>

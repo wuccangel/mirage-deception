@@ -1,6 +1,10 @@
 // Admin-only snapshots. Never call the target polling route from the console.
 function createJobPanel($, apiFetch, showBanner) {
   "use strict";
+  const kinds = {
+    report_export: "报表导出", batch_review: "批量复核",
+    diagnostic_snapshot: "诊断快照", config_rebuild: "配置重建",
+  };
   const labels = {
     queued: "已排队",
     collecting: "收集中",
@@ -30,7 +34,7 @@ function createJobPanel($, apiFetch, showBanner) {
       const response = await apiFetch(`/api/jobs/${encodeURIComponent(id)}/timeline`);
       const data = await response.json();
       if (revision !== detailRevision) return;
-      $("job-detail-title").textContent = `作业时间线 · ${id}`;
+      $("job-detail-title").textContent = `${kinds[data.kind] || "作业"} · ${id}`;
       const table = $("job-timeline");
       table.replaceChildren();
       for (const step of data.timeline) {
@@ -75,6 +79,7 @@ function createJobPanel($, apiFetch, showBanner) {
         cell.className = "job-id";
         cell.textContent = id;
       }
+      row.insertCell().textContent = kinds[item.kind] || "未知";
       row.insertCell().textContent = labels[item.status];
       row.insertCell().textContent = `${item.progress}%`;
       row.insertCell().textContent = labels[item.observed_status];
@@ -89,7 +94,7 @@ function createJobPanel($, apiFetch, showBanner) {
     }
     if (!data.items.length) {
       const cell = table.insertRow().insertCell();
-      cell.colSpan = 8;
+      cell.colSpan = 9;
       cell.textContent = "没有符合条件的未过期作业";
     }
     $("job-page").textContent = `第 ${1 + offset / limit} 页，共 ${data.total} 条`;
