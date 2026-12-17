@@ -67,7 +67,7 @@ async def test_protocol_status_is_admin_only_and_not_a_listener_claim(rt, client
         assert response.status_code == 200
         rows = response.json()
         assert [r["protocol"] for r in rows] == ["redis", "memcached", "mq"]
-        assert [r["protocol"] for r in rows if r["registered"]] == ["redis", "memcached"]
+        assert all(r["registered"] for r in rows)
         assert all(not r["enabled"] and not r["running"] for r in rows)
         assert all(r["connections"] == r["commands"] == r["ceiling_hits"] == 0 for r in rows)
     assert (await client.get("/api/protocols/status")).status_code == 404
