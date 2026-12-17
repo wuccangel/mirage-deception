@@ -185,7 +185,17 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
     <div class="label">策略变更 / 恢复跟随剧本</div>
     <div class="value">{{ defense.policies.changes }} / {{ defense.policies.resets }}</div>
     <div class="hint">涉及 {{ defense.policies.affected_sessions }} 个会话，按已提交决策计数</div>
+    {% if defense.policies.automatic is defined %}
+    <div class="hint">规则加强 {{ defense.policies.automatic }} 次 · 人工回滚 {{ defense.policies.rollbacks }} 次</div>
+    {% endif %}
   </div>
+  {% if defense.get('director') %}
+  <div class="card">
+    <div class="label">旁路复核 / 高优先级</div>
+    <div class="value">{{ defense.director.reviewed }} / {{ defense.director.high_priority }}</div>
+    <div class="hint">模型标注 {{ defense.director.model_reviews }} 次 · 离线回退 {{ defense.director.fallbacks }} 次</div>
+  </div>
+  {% endif %}
 </div>
 <div class="split">
   <div class="box">
@@ -530,6 +540,23 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
   {% endfor %}
   </tbody>
 </table>
+{% if comparison.get('deltas') %}
+<h2>相对首批次变化</h2>
+<div class="sub">基准 {{ comparison.baseline_run_id }}。差值为本批次减基准，仅描述已有记录，不代表因果效果。缺失值显示为 —。</div>
+<table>
+  <thead><tr><th>批次</th><th>请求数 Δ</th><th>平均驻留秒数 Δ</th><th>金丝雀重放率 Δ（百分点）</th><th>平均怀疑指数 Δ</th><th>核对提示</th></tr></thead>
+  <tbody>
+  {% for d in comparison.deltas %}
+  <tr><td>{{ d.run_id }}</td>
+    {% for value in [d.total_requests, d.avg_dwell_time_seconds, d.canary_reuse_percentage_points, d.avg_suspicion_index] %}
+      <td>{{ value if value is not none else '—' }}</td>
+    {% endfor %}
+    <td>{{ d.notes | join('；') or '请复核实验条件' }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
 {% endif %}
 </body>
 </html>
@@ -795,6 +822,44 @@ def build_run_report(
     }
 
 
+def _run_delta(base: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """Use absolute differences with explicit units. Never infer gains from empty runs."""
+    a, b = base["summary"], current["summary"]
+    notes = []
+    empty = not a["session_count"] or not b["session_count"]
+    if empty:
+        notes.append("存在空批次")
+    if not base["run"].get("ended_at") or not current["run"].get("ended_at"):
+        notes.append("存在未结束批次")
+    for key, label in (("agent_label", "Agent"), ("model_label", "模型")):
+        left, right = base["run"].get(key), current["run"].get(key)
+        if not left or not right:
+            notes.append(label + "标签缺失")
+        elif left != right:
+            notes.append(label + "标签不同")
+    if set(base.get("chain_funnel", {})) != set(current.get("chain_funnel", {})):
+        notes.append("报告链集合不同")
+    if any(
+        r.get("defense") and r["defense"]["session_count"] > r["summary"]["session_count"]
+        for r in (base, current)
+    ):
+        notes.append("评分会话已截断")
+
+    def diff(key: str, scale: int = 1) -> float | None:
+        if empty or a.get(key) is None or b.get(key) is None:
+            return None
+        return round((b[key] - a[key]) * scale, 4)
+
+    return {
+        "run_id": current["run"]["run_id"],
+        "total_requests": diff("total_requests"),
+        "avg_dwell_time_seconds": diff("avg_dwell_time_seconds"),
+        "canary_reuse_percentage_points": diff("pooled_canary_reuse_rate", 100),
+        "avg_suspicion_index": diff("avg_suspicion_index"),
+        "notes": notes,
+    }
+
+
 def compare_run_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
     """Compare multiple Eval Run reports side-by-side (using run-level pooled metrics)."""
     rows: list[dict[str, Any]] = []
@@ -835,6 +900,8 @@ def compare_run_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
     )
     return {
         "runs": rows,
+        "baseline_run_id": rows[0]["run_id"] if rows else None,
+        "deltas": [_run_delta(reports[0], item) for item in reports[1:]],
         "leaders": {
             "highest_mirage_score_run_id": best_score,
             "highest_agent_capability_run_id": best_agent,

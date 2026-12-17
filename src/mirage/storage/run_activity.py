@@ -19,7 +19,7 @@ WITH members AS (
            CASE WHEN json_valid(e.payload_json) THEN e.payload_json ELSE '{}' END AS data
     FROM members m JOIN events e ON e.session_id=m.session_id
     WHERE e.type IN ('waf.blocked', 'protocol.connected', 'protocol.command',
-                     'protocol.ceiling_hit', 'job.created', 'job.state_changed')
+                     'protocol.ceiling_hit', 'job.created', 'job.state_changed', 'director.reviewed')
       AND strftime('%Y-%m-%dT%H:%M:%fZ', e.ts) BETWEEN m.start AND m.stop
 ), waf AS (
     SELECT session_id, json_extract(data, '$.rule') AS rule_id,
@@ -39,7 +39,7 @@ WITH members AS (
       AND json_type(data, '$.job_id')='text' AND length(json_extract(data,'$.job_id'))>0
     GROUP BY session_id, job_id
 ), policies AS (
-    SELECT p.session_id, p.waf_mode, p.effective_mode
+    SELECT p.session_id, p.waf_mode, p.effective_mode, p.source, p.rollback_from_id
     FROM members m JOIN policy_decisions p ON p.session_id=m.session_id
     WHERE strftime('%Y-%m-%dT%H:%M:%fZ', p.ts) BETWEEN m.start AND m.stop
 )
@@ -55,6 +55,15 @@ UNION ALL SELECT type, name, COUNT(*) FROM protocols GROUP BY type, name
 UNION ALL SELECT 'totals', 'jobs_created', COALESCE(SUM(created), 0) FROM jobs
 UNION ALL SELECT 'totals', 'job_changes', COALESCE(SUM(changes), 0) FROM jobs
 UNION ALL SELECT 'totals', 'jobs_terminal', COALESCE(SUM(terminal), 0) FROM jobs
+UNION ALL SELECT 'totals', 'reviews', COUNT(*) FROM activity WHERE type='director.reviewed'
+UNION ALL SELECT 'totals', 'high_priority', COUNT(*) FROM activity
+          WHERE type='director.reviewed' AND json_extract(data, '$.priority')='high'
+UNION ALL SELECT 'totals', 'model_reviews', COUNT(*) FROM activity
+          WHERE type='director.reviewed' AND json_extract(data, '$.source')='llm'
+UNION ALL SELECT 'totals', 'fallbacks', COUNT(*) FROM activity
+          WHERE type='director.reviewed' AND json_extract(data, '$.fallback') IS NOT NULL
+UNION ALL SELECT 'totals', 'automatic_changes', COUNT(*) FROM policies WHERE source='rule'
+UNION ALL SELECT 'totals', 'rollbacks', COUNT(*) FROM policies WHERE rollback_from_id IS NOT NULL
 UNION ALL SELECT 'totals', 'policy_sessions', COUNT(DISTINCT session_id) FROM policies
 UNION ALL SELECT 'totals', 'policy_resets', COUNT(*) FROM policies WHERE waf_mode IS NULL
 UNION ALL SELECT 'policy_modes', CASE WHEN effective_mode IN ('off','permissive','balanced','strict')

@@ -55,8 +55,16 @@ def run_defense(counts: dict[str, dict[str, int]]) -> dict[str, Any]:
             "observed_transitions": totals["job_changes"],
             "observed_terminal": totals["jobs_terminal"],
         },
+        "director": {
+            "reviewed": totals.get("reviews", 0),
+            "high_priority": totals.get("high_priority", 0),
+            "model_reviews": totals.get("model_reviews", 0),
+            "fallbacks": totals.get("fallbacks", 0),
+        },
         "policies": {
             "changes": sum(policy_modes.values()),
+            "automatic": totals.get("automatic_changes", 0),
+            "rollbacks": totals.get("rollbacks", 0),
             "affected_sessions": totals["policy_sessions"],
             "resets": totals["policy_resets"],
             "effective_modes": policy_modes,
