@@ -77,6 +77,9 @@
 - `GET|POST /api/sessions/{id}/claims` — 提交与查询外部 Agent 结论及 False Success Claim 判定
 - `GET /api/sessions/{id}/policies` / `POST /api/sessions/{id}/policy` — 查看会话策略历史、设置或清除 WAF 档位覆盖
 - `GET /api/protocols/status` — 各协议的配置、注册和运行状态，以及当前进程的连接、操作与策略拦截计数
+- `GET /api/waf/summary?window=1h` — WAF 拦截趋势、命中规则、档位分布与去重会话数
+- `GET /api/policies/recent?limit=20` — 跨会话的最近策略变更，按决策 ID 倒序，`limit` 为 1～100
+- `GET /api/sessions/{id}/activity` — 单个会话的 HTTP、Redis、Memcached、MQ 活动汇总与协议连接归因
 - `GET /api/jobs` / `GET /api/jobs/{job_id}/timeline` / `POST /api/jobs/cleanup` — [导出作业管理](#蓝队作业管理)：分页、阶段统计、观测时间线与过期清理
 - `GET /api/canaries` — 金丝雀签发与重放告警列表
 - `GET|POST /api/runs` / `POST /api/runs/{id}/end` / `GET /api/runs/{id}/report?format=json|html` / `GET /api/runs/compare?ids=...` — Eval Run 管理、报告与多 Run 对比
@@ -227,7 +230,7 @@ gateway:
 
 修改剧本后用 `python -m mirage check-scenario <剧本路径>` 校验，重启服务使配置生效。同一组基准评测应保持剧本和 WAF 档位一致。
 
-**调整单个会话**：在蓝队控制台打开「会话详情」，选择「本会话 WAF」档位，点击「应用到本会话」。无需重启。切档与该会话的请求处理串行执行，不改变已经进入处理流程的请求，也不改变其他会话。面板显示当前生效档位、剧本默认档位和最近 5 次变更。
+**调整单个会话**：在蓝队控制台打开「会话详情」，选择「本会话 WAF」档位，点击「应用到本会话」。无需重启。切档与该会话的请求处理串行执行，不改变已经进入处理流程的请求，也不改变其他会话。面板显示当前生效档位、剧本默认档位和最近 50 次变更。
 
 | 管理接口 | 行为 |
 | :--- | :--- |
@@ -235,6 +238,13 @@ gateway:
 | `GET /api/sessions/{id}/policies?limit=50` | 返回 `scenario_mode`（剧本默认）、`waf_mode`（会话覆盖）、`effective_mode`（当前生效）及 `history`（从新到旧，`limit` 为 1～200）。 |
 
 变更写入 SQLite `policy_decisions` 表并发布 `policy.updated` 事件。重启后仍保留手动覆盖，选择「跟随剧本」后则使用当前剧本的配置。重复提交相同覆盖不会产生重复决策或事件。历史记录中的 `effective_mode` 表示当时生效的值。
+
+**蓝队控制台统计口径**
+
+- 「态势总览 → WAF 拦截趋势」支持 `15m`、`1h`（默认）、`24h`、`7d`，分别按 1 分钟、5 分钟、1 小时、6 小时分组。统计窗口为 UTC `(since, until]`，空时段补零。切换范围或点击「刷新数据」更新。
+- 图表只统计已落库的 `waf.blocked` 事件，不将普通业务 `403` 计作 WAF 拦截。规则占比的分母是全部拦截事件，不是 HTTP 请求总数。多次命中同一会话只计一个受影响会话。若事件队列有丢弃，汇总可能低于实际次数。
+- 「最近策略变更」展示最近 20 条已提交的决策，合并 `WS /ws/live` 的 `policy.updated` 事件并按决策 ID 去重。当前来源为管理员手动设置，不代表自动调策。
+- 「会话追踪 → 会话详情 → 跨协议活动」显示当前会话的 HTTP 请求数、WAF 拦截、各协议连接归因、操作与拦截次数，以及首次和最近活动时间。不合并同一 Actor 的其他会话，也不受请求时间线分页影响。与总览的进程计数不同，此处基于持久化数据。点击「刷新数据」可重新查询。
 
 **如何核对一次拦截：**
 
@@ -303,12 +313,16 @@ python -m pytest -q tests/test_protocol_*.py
 # 虚拟作业配置、状态机、持久化与 HTTP 接口
 python -m pytest -q tests/test_async_jobs.py tests/test_job_*.py
 
+# 蓝队防御统计和控制台组件（Node.js 18+，无需安装前端依赖）
+python -m pytest -q tests/test_defense_*.py
+node --test tests/ui/*.test.cjs
+
 # 全量回归与静态检查
 python -m pytest -q
 ruff check src tests
 ```
 
-P7-B2 第二轮验收（Python 3.10.12）：**386 项测试通过**，本轮新增 9 项；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
+P7-C4 防御统计验收（Python 3.10.12）：**398 项 Python 测试通过**，本轮新增 12 项，另有 4 项 Node.js 模拟 DOM 测试通过；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
 
 ---
 
@@ -332,7 +346,7 @@ P7-B2 第二轮验收（Python 3.10.12）：**386 项测试通过**，本轮新�
 | P7-A4 Memcached 仿真 | **部分完成**：只读文本协议、合成统计、双协议归因、端口冲突回滚与遥测测试。 |
 | P7-A5 MQ 仿真 | **部分完成**：合成 HTTP 只读视图、三协议归因、端口冲突回滚和控制台状态面板。 |
 | P7-B 交互与状态管理 | **部分完成**：P7-B2 已接入虚拟报表导出、状态查询、会话配额、持久化及蓝队作业管理。其他作业类型及 P7-B3 分页策略未接入。 |
-| P7-C 策略与控制台 | **部分完成**：已支持 WAF 手动干预与决策审计。其他策略和自动决策尚未实现。 |
+| P7-C 策略与控制台 | **部分完成**：WAF 手动干预、拦截趋势、实时策略变更、跨协议会话活动与导出作业管理。自动决策尚未实现。 |
 | P7-D 联调与验收 | 待开展阶段七整体联调和基准对比。 |
 
 详细任务与待确认决策见 [plan_next.md](plan_next.md)。
