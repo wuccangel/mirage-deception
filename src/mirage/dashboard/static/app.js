@@ -174,12 +174,15 @@
     });
     ws.addEventListener("message", (ev) => {
       try {
+        if (ws !== state.ws) return;
         const data = JSON.parse(ev.data);
         if (data.type === "ws.connected") {
+          defensePanel.loadDecisions();
           $("ws-dot").classList.add("connected");
           $("ws-dot").title = "实时事件流已连接";
           return;
         }
+        if (data.type === "policy.updated") defensePanel.appendDecision(data);
         state.liveEvents.unshift(data);
         if (state.liveEvents.length > 100) state.liveEvents.pop();
         renderLiveFeed();
@@ -319,9 +322,7 @@
   function renderWafPolicy(policy) {
     $("waf-mode").value = policy.waf_mode ?? "";
     $("waf-status").textContent = `当前生效：${policy.effective_mode} · 剧本：${policy.scenario_mode}`;
-    $("waf-history").textContent = policy.history.slice(0, 5).map((row) =>
-      `${row.ts}  ${row.previous_mode} → ${row.effective_mode}  ${row.waf_mode === null ? "跟随剧本" : "手动设置"}`
-    ).join("\n") || "暂无变更";
+    defensePanel.renderHistory(policy.history);
   }
 
   async function openSessionDetail(sid) {
@@ -329,14 +330,15 @@
     state.selectedSessionId = null;
     $("session-detail-panel").classList.add("hidden");
     const base = "/api/sessions/" + encodeURIComponent(sid);
-    const [detail, timeline, world, policy] = await Promise.all(
-      ["", "/timeline", "/world", "/policies?limit=5"].map((path) =>
+    const [detail, timeline, world, policy, activity] = await Promise.all(
+      ["", "/timeline", "/world", "/policies?limit=50", "/activity"].map((path) =>
         apiFetch(base + path).then((r) => r.json())
       )
     );
     if (revision !== state.detailRevision) return;
     state.selectedSessionId = sid;
     renderWafPolicy(policy);
+    defensePanel.renderActivity(activity);
     $("waf-mode").disabled = $("waf-apply").disabled = false;
     $("session-detail-panel").classList.remove("hidden");
     $("detail-title").textContent = "会话详情：" + sid + "（" + fsmLabel(detail.fsm_state) + "）";
@@ -620,9 +622,24 @@
     try {
       showBanner("");
       if (state.activeTab === "overview") {
-        await Promise.all([loadOverview(), loadProtocolStatus(), defensePanel.loadWaf()]);
+        await Promise.all([
+          loadOverview(), loadProtocolStatus(), defensePanel.loadWaf(), defensePanel.loadDecisions(),
+        ]);
+      } else if (state.activeTab === "sessions") {
+        await loadSessions();
+        const sid = state.selectedSessionId;
+        const revision = state.detailRevision;
+        if (sid) {
+          const base = "/api/sessions/" + encodeURIComponent(sid);
+          const [activity, policy] = await Promise.all(
+            ["/activity", "/policies?limit=50"].map(path => apiFetch(base + path).then(r => r.json()))
+          );
+          if (revision === state.detailRevision) {
+            defensePanel.renderActivity(activity);
+            renderWafPolicy(policy);
+          }
+        }
       }
-      else if (state.activeTab === "sessions") await loadSessions();
       else if (state.activeTab === "jobs") await jobPanel.load();
       else if (state.activeTab === "canaries") await loadCanaries();
       else if (state.activeTab === "runs") await loadRuns();

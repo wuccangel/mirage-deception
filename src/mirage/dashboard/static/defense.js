@@ -61,6 +61,84 @@ function createDefensePanel($, apiFetch) {
     }
   }
 
+  const protocols = { redis: "Redis", memcached: "Memcached", mq: "MQ 管理面" };
+  const via = { ip: "同源地址", canary: "仿真标记", new: "新建", protocol: "协议会话", unknown: "未知" };
+
+  function appendRow(table, values) {
+    const row = table.insertRow();
+    for (const value of values) row.insertCell().textContent = String(value);
+  }
+
+  function renderActivity(activity) {
+    const table = $("activity-rows");
+    table.replaceChildren();
+    $("activity-scope").textContent = `Actor：${activity.actor_id} · 仅统计本会话；拦截次数不重复计入操作数。`;
+    const http = activity.http;
+    appendRow(table, [
+      "HTTP", "—", http.requests, http.waf_blocked, "—", utc(http.first_ts), utc(http.last_ts),
+    ]);
+    for (const row of activity.protocols) {
+      const attribution = Object.entries(row.via)
+        .filter(([, count]) => count > 0)
+        .map(([key, count]) => `${via[key]} ${count}`).join(" · ");
+      appendRow(table, [
+        protocols[row.name], row.connections, row.commands, row.ceiling_hits,
+        attribution || "—", utc(row.first_ts), utc(row.last_ts),
+      ]);
+    }
+    if (!activity.protocols.length) emptyRow(table, 7, "本会话尚无中间件协议活动");
+  }
+
+  let decisionRevision = 0;
+  let recent = [];
+
+  function renderRows(table, rows, includeSession) {
+    table.replaceChildren();
+    if (!rows.length) emptyRow(table, includeSession ? 6 : 5, "暂无策略变更");
+    for (const row of rows) {
+      const cells = [utc(row.ts)];
+      if (includeSession) cells.push(row.session_id);
+      cells.push(
+        row.source === "admin" ? "管理员" : row.source,
+        modes[row.previous_mode] || "未知",
+        row.waf_mode === null ? "跟随剧本" : `设为${modes[row.waf_mode] || "未知"}`,
+        modes[row.effective_mode] || "未知",
+      );
+      appendRow(table, cells);
+    }
+  }
+
+  function renderHistory(rows) {
+    renderRows($("waf-history"), rows.slice(0, 50), false);
+  }
+
+  function mergeDecisions(rows) {
+    // A policy event can arrive while a snapshot containing the same decision is in flight.
+    const byId = new Map([...recent, ...rows].map(row => [row.id, row]));
+    recent = Array.from(byId.values()).sort((a, b) => b.id - a.id).slice(0, 20);
+    renderRows($("policy-recent"), recent, true);
+  }
+
+  function appendDecision(event) {
+    const change = event.payload;
+    if (!Number.isSafeInteger(change?.decision_id)) return;
+    mergeDecisions([{ ...change, id: change.decision_id, session_id: event.session_id, ts: event.ts }]);
+  }
+
+  async function loadDecisions() {
+    const revision = ++decisionRevision;
+    recent = [];
+    const table = $("policy-recent");
+    table.replaceChildren();
+    try {
+      const response = await apiFetch("/api/policies/recent?limit=20");
+      const rows = await response.json();
+      if (revision === decisionRevision) mergeDecisions(rows);
+    } catch (err) {
+      if (revision === decisionRevision) emptyRow(table, 6, err.message);
+    }
+  }
+
   $("waf-window").addEventListener("change", loadWaf);
-  return { loadWaf };
+  return { loadWaf, renderActivity, renderHistory, appendDecision, loadDecisions };
 }

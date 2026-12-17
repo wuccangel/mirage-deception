@@ -90,6 +90,18 @@
       </div>
       <div class="panel">
         <div class="panel-head">
+          <h2>最近策略变更</h2>
+          <span class="muted">最近 20 条 · 连接事件流后实时更新</span>
+        </div>
+        <div class="table-wrap compact">
+          <table>
+            <thead><tr><th>时间 (UTC)</th><th>会话 ID</th><th>来源</th><th>变更前</th><th>操作</th><th>生效档位</th></tr></thead>
+            <tbody id="policy-recent"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
           <h2>实时遥测事件流（WS /ws/live）</h2>
           <button type="button" id="clear-live-btn" class="secondary small">清空</button>
         </div>
@@ -138,9 +150,25 @@
           <output id="waf-status" class="toggle" aria-live="polite"></output>
         </form>
         <details>
-          <summary class="muted">最近 5 次 WAF 策略变更</summary>
-          <pre class="code-box" id="waf-history"></pre>
+          <summary class="muted">本会话 WAF 策略时间线（最近 50 条）</summary>
+          <div class="table-wrap compact">
+            <table>
+              <thead><tr><th>时间 (UTC)</th><th>来源</th><th>变更前</th><th>操作</th><th>生效档位</th></tr></thead>
+              <tbody id="waf-history"></tbody>
+            </table>
+          </div>
         </details>
+        <h3>跨协议活动</h3>
+        <p class="muted" id="activity-scope"></p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>协议</th><th>有效连接</th><th>请求 / 操作</th><th>策略拦截</th>
+              <th>连接归因</th><th>首次活动 (UTC)</th><th>最近活动 (UTC)</th>
+            </tr></thead>
+            <tbody id="activity-rows"></tbody>
+          </table>
+        </div>
         <div id="detail-metrics" class="kpi-grid"></div>
         <div id="detail-agent-breakdown" class="breakdown-box"></div>
         <div id="detail-discovery-audit" class="audit-section"></div>

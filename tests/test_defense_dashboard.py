@@ -39,6 +39,16 @@ async def test_overview_waf_panel_is_a_static_shell(admin):
     assert "/api/waf/summary" in script and "innerHTML" not in script
 
 
+async def test_policy_and_session_activity_panels_are_wired(admin):
+    page = (await admin.get("/")).text
+    for element in ("policy-recent", "waf-history", "activity-scope", "activity-rows"):
+        assert f'id="{element}"' in page
+    script = (await admin.get("/static/app.js")).text
+    assert '"/activity"' in script and "defensePanel.renderActivity(activity)" in script
+    assert 'data.type === "policy.updated"' in script
+    assert "defensePanel.appendDecision(data)" in script
+
+
 async def test_defense_query_validation_and_empty_results(admin):
     assert (await admin.get("/api/waf/summary?window=all")).status_code == 422
     assert (await admin.get("/api/policies/recent?limit=0")).status_code == 422

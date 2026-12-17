@@ -75,3 +75,49 @@ test("no blocks and unavailable data are distinct states", async () => {
   assert.equal($("waf-totals").textContent, "offline");
   assert.equal($("waf-trend").children.length, 0);
 });
+
+test("policy stream merges with delayed history, stays newest-first and bounded", async () => {
+  let release;
+  const { $, panel } = mount(() => new Promise(resolve => { release = resolve; }));
+  const pending = panel.loadDecisions();
+  const decision = {
+    source: "admin", previous_mode: "strict", waf_mode: null, effective_mode: "balanced",
+  };
+  const event = id => ({
+    ts: until, session_id: `session-${id}`, payload: { ...decision, decision_id: id },
+  });
+  panel.appendDecision(event(3));
+  panel.appendDecision(event(2));
+  const history = [2, 1].map(id => ({ ...decision, id, session_id: `session-${id}`, ts: until }));
+  release(response(history));
+  await pending;
+  const table = $("policy-recent");
+  assert.equal(table.children.length, 3);
+  assert.equal(table.children[0].children[1].textContent, "session-3");
+  assert.equal(table.children[0].children[4].textContent, "跟随剧本");
+  for (let id = 4; id <= 24; id++) panel.appendDecision(event(id));
+  assert.equal(table.children.length, 20);
+  assert.equal(table.children[19].children[1].textContent, "session-5");
+  panel.renderHistory([{ ...history[0], waf_mode: "off", effective_mode: "off" }]);
+  const cells = $("waf-history").children[0].children;
+  assert.equal(cells.length, 5);
+  assert.equal(cells[3].textContent, "设为关闭");
+});
+
+test("protocol-only session keeps HTTP counters separate and renders attribution", () => {
+  const { $, panel } = mount();
+  const activity = {
+    actor_id: "demo", http: { requests: 0, waf_blocked: 0, first_ts: null, last_ts: null },
+    protocols: [{
+      name: "redis", connections: 2, commands: 5, ceiling_hits: 1,
+      via: { ip: 1, new: 1, unknown: 0 }, first_ts: until, last_ts: until,
+    }],
+  };
+  panel.renderActivity(activity);
+  const rows = $("activity-rows").children;
+  assert.equal(rows[0].children[5].textContent, "—");
+  assert.deepEqual(rows[1].children.slice(0, 5).map(cell => cell.textContent),
+    ["Redis", "2", "5", "1", "同源地址 1 · 新建 1"]);
+  panel.renderActivity({ ...activity, protocols: [] });
+  assert.equal($("activity-rows").children[1].children[0].colSpan, 7);
+});
