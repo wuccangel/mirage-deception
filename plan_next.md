@@ -163,7 +163,7 @@ flowchart TB
 > 定位：让防御方拥有“能看懂对手在干什么、并实时动态调整陷阱”的 AI 大脑；采用**异步旁路 OODA 架构**，保证热路径毫秒级响应且绝对免疫反向提示词注入。
 
 ### P7-C1：会话级动态策略覆盖层（`tarpit/policy_override.py`）
-- [~] **P7-C1 策略覆盖状态模型（Policy Patch）**：已实现 `waf_mode` 的严格校验、持久化与事件通知，暂不接受其他字段。
+- [~] **P7-C1 策略覆盖状态模型（Policy Patch）**：已实现 `waf_mode`、`latency_multiplier`、`page_size_override`、`ttl_seconds`、`expected_version` 的严格校验，支持同会话历史回滚、增量数据库升级与事件审计。不实现绕过提示、诱饵注入及隐蔽调策。下列为原始规划，不代表可用字段。
   - 定义严格 Pydantic Schema `SessionPolicyPatch`（所有旋钮均有硬性安全上下界校验）：
     - `waf_mode`: `off | permissive | balanced | strict` + `waf_allow_bypass_hint`: 枚举（如 `double_encode` / `json_unicode` / `comment_split`）
     - `min_attempts_delta`: `int`（范围 `-1 .. +3`，按链或全局微调突破门槛）

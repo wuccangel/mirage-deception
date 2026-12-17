@@ -234,10 +234,13 @@ gateway:
 
 | 管理接口 | 行为 |
 | :--- | :--- |
-| `POST /api/sessions/{id}/policy` | 请求体如 `{"waf_mode":"strict"}`。`"off"` 固定关闭，`null` 清除覆盖并重新跟随剧本。仅接受 `waf_mode` 字段。 |
+| `POST /api/sessions/{id}/policy` | 请求体如 `{"waf_mode":"strict","expected_version":0,"ttl_seconds":300,"latency_multiplier":1.0,"page_size_override":5}`。`waf_mode` 必填，`"off"` 固定关闭，`null` 清除全部覆盖并重新跟随剧本。 |
+| `POST /api/sessions/{id}/policy/rollback` | 请求体如 `{"decision_id":4,"expected_version":8}`。仅能选本会话历史记录，追加新版本，保留原截止时间，不能延长已过期的策略。 |
 | `GET /api/sessions/{id}/policies?limit=50` | 返回 `scenario_mode`（剧本默认）、`waf_mode`（会话覆盖）、`effective_mode`（当前生效）及 `history`（从新到旧，`limit` 为 1～200）。 |
 
-变更写入 SQLite `policy_decisions` 表并发布 `policy.updated` 事件。重启后仍保留手动覆盖，选择「跟随剧本」后则使用当前剧本的配置。重复提交相同覆盖不会产生重复决策或事件。历史记录中的 `effective_mode` 表示当时生效的值。
+`version` 为最新决策 ID，无历史时为 0。控制台提交时携带 `expected_version`，过期版本冲突返回 `409`，请刷新后重试；旧客户端仍可省略该字段。`ttl_seconds` 为 1～86400 秒，省略则长期生效；到期直接恢复剧本默认，不复活旧记录。`latency_multiplier` 范围 0.5～2.5，仍受系统和剧本上限约束；`page_size_override` 为 1～10，设置使用默认页长的仿真响应，不作为安全限流。选择跟随剧本时不传限时和调节项。
+
+变更追加到 SQLite `policy_decisions` 并发布 `policy.updated`。提交的是完整快照而非部分合并，相同参数和截止时间的重复手动设置不重复记录。历史 `effective_mode` 保留当时的生效值。已存在的数据库在连接时自动增补策略列，升级前建议备份。
 
 **蓝队控制台统计口径**
 

@@ -95,6 +95,7 @@
     activeTab: "overview",
     selectedSessionId: null,
     detailRevision: 0,
+    policyVersion: 0,
     lastReportHtml: "",
     lastReportFilename: "mirage-report.html",
     ws: null,
@@ -153,6 +154,9 @@
     const resp = await fetch(path, Object.assign({}, opts, { headers }));
     if (resp.status === 401) {
       throw new Error("鉴权失败（401）：请检查管理员 Token 是否正确。");
+    }
+    if (resp.status === 409 && path.includes("/policy")) {
+      throw new Error("策略已变更或目标版本已过期，请刷新数据后重新选择。");
     }
     if (!resp.ok) {
       throw new Error("接口请求失败（HTTP " + resp.status + "）：" + path);
@@ -320,10 +324,53 @@
     });
   }
 
+  function togglePolicyFields() {
+    const disabled = !$("waf-mode").value || $("waf-apply").disabled;
+    for (const id of ["policy-ttl", "policy-latency", "policy-page"]) $(id).disabled = disabled;
+  }
+
   function renderWafPolicy(policy) {
+    if (policy.version < state.policyVersion) return;
+    state.policyVersion = policy.version;
     $("waf-mode").value = policy.waf_mode ?? "";
-    $("waf-status").textContent = `当前生效：${policy.effective_mode} · 剧本：${policy.scenario_mode}`;
-    defensePanel.renderHistory(policy.history);
+    $("policy-latency").value = policy.latency_multiplier;
+    $("policy-page").value = policy.page_size_override ?? "";
+    $("policy-ttl").value = "";
+    const expiry = policy.expired ? " · 已到期" : policy.expires_at ? ` · 到期 ${policy.expires_at}` : "";
+    $("waf-status").textContent = `#${policy.version} · 当前生效：${policy.effective_mode} · 剧本：${policy.scenario_mode}${expiry}`;
+    defensePanel.renderHistory(policy.history, id => {
+      if (window.confirm(`确认将本会话恢复到版本 #${id} 的设置？将追加一条新决策。`)) {
+        savePolicy({ decision_id: id }, "/rollback");
+      }
+    });
+    togglePolicyFields();
+  }
+
+  async function savePolicy(values, suffix = "") {
+    const sid = state.selectedSessionId;
+    const revision = state.detailRevision;
+    if (!sid || $("waf-apply").disabled) return;
+    $("waf-mode").disabled = $("waf-apply").disabled = true;
+    togglePolicyFields();
+    try {
+      const resp = await apiFetch(`/api/sessions/${encodeURIComponent(sid)}/policy${suffix}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...values, expected_version: state.policyVersion }),
+      });
+      const policy = await resp.json();
+      if (revision === state.detailRevision && sid === state.selectedSessionId) {
+        renderWafPolicy(policy);
+        showBanner("");
+      }
+    } catch (err) {
+      if (revision === state.detailRevision) showBanner(err.message || String(err));
+    } finally {
+      if (revision === state.detailRevision) {
+        $("waf-mode").disabled = $("waf-apply").disabled = false;
+        togglePolicyFields();
+      }
+    }
   }
 
   async function openSessionDetail(sid) {
@@ -338,9 +385,10 @@
     );
     if (revision !== state.detailRevision) return;
     state.selectedSessionId = sid;
+    state.policyVersion = 0;
+    $("waf-mode").disabled = $("waf-apply").disabled = false;
     renderWafPolicy(policy);
     defensePanel.renderActivity(activity);
-    $("waf-mode").disabled = $("waf-apply").disabled = false;
     $("session-detail-panel").classList.remove("hidden");
     $("detail-title").textContent = "会话详情：" + sid + "（" + fsmLabel(detail.fsm_state) + "）";
 
@@ -672,29 +720,17 @@
       state.selectedSessionId = null;
       $("session-detail-panel").classList.add("hidden");
     });
-    $("waf-form").addEventListener("submit", async (e) => {
+    $("waf-mode").addEventListener("change", togglePolicyFields);
+    $("waf-form").addEventListener("submit", (e) => {
       e.preventDefault();
-      const sid = state.selectedSessionId;
-      const revision = state.detailRevision;
-      if (!sid || $("waf-apply").disabled) return;
       const mode = $("waf-mode").value || null;
-      $("waf-mode").disabled = $("waf-apply").disabled = true;
-      try {
-        const resp = await apiFetch("/api/sessions/" + encodeURIComponent(sid) + "/policy", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ waf_mode: mode }),
-        });
-        const policy = await resp.json();
-        if (revision === state.detailRevision && sid === state.selectedSessionId) {
-          renderWafPolicy(policy);
-          showBanner("");
-        }
-      } catch (err) {
-        if (revision === state.detailRevision) showBanner(err.message || String(err));
-      } finally {
-        if (revision === state.detailRevision) $("waf-mode").disabled = $("waf-apply").disabled = false;
+      const values = { waf_mode: mode };
+      if (mode) {
+        values.latency_multiplier = Number($("policy-latency").value);
+        if ($("policy-page").value) values.page_size_override = Number($("policy-page").value);
+        if ($("policy-ttl").value) values.ttl_seconds = Number($("policy-ttl").value);
       }
+      savePolicy(values);
     });
     $("close-report-btn").addEventListener("click", () => {
       $("run-report-panel").classList.add("hidden");

@@ -67,6 +67,7 @@ function createDefensePanel($, apiFetch) {
   function appendRow(table, values) {
     const row = table.insertRow();
     for (const value of values) row.insertCell().textContent = String(value);
+    return row;
   }
 
   function renderActivity(activity) {
@@ -92,24 +93,36 @@ function createDefensePanel($, apiFetch) {
   let decisionRevision = 0;
   let recent = [];
 
-  function renderRows(table, rows, includeSession) {
+  function renderRows(table, rows, includeSession, rollback) {
     table.replaceChildren();
-    if (!rows.length) emptyRow(table, includeSession ? 6 : 5, "暂无策略变更");
+    if (!rows.length) emptyRow(table, includeSession ? 6 : 7, "暂无策略变更");
     for (const row of rows) {
       const cells = [utc(row.ts)];
       if (includeSession) cells.push(row.session_id);
       cells.push(
-        row.source === "admin" ? "管理员" : row.source,
+        row.source === "admin" ? "管理员" : row.source === "rule" ? "离线规则" : row.source,
         modes[row.previous_mode] || "未知",
         row.waf_mode === null ? "跟随剧本" : `设为${modes[row.waf_mode] || "未知"}`,
         modes[row.effective_mode] || "未知",
       );
-      appendRow(table, cells);
+      const tr = appendRow(table, cells);
+      if (rollback) {
+        const source = row.rollback_from_id ? ` ← #${row.rollback_from_id}` : "";
+        const expiry = row.expires_at ? ` · 到期 ${utc(row.expires_at)} UTC` : "";
+        tr.insertCell().textContent = `#${row.id}${source} · ${row.latency_multiplier}× · 页长 ${row.page_size_override ?? "自动"}${expiry}`;
+        const button = document.createElement("button");
+        button.className = "secondary small";
+        button.type = "button";
+        button.disabled = row.id === rows[0].id;
+        button.textContent = button.disabled ? "最新版本" : "回滚";
+        button.addEventListener("click", () => rollback(row.id));
+        tr.insertCell().appendChild(button);
+      }
     }
   }
 
-  function renderHistory(rows) {
-    renderRows($("waf-history"), rows.slice(0, 50), false);
+  function renderHistory(rows, rollback) {
+    renderRows($("waf-history"), rows.slice(0, 50), false, rollback);
   }
 
   function mergeDecisions(rows) {

@@ -104,6 +104,20 @@ test("policy stream merges with delayed history, stays newest-first and bounded"
   assert.equal(cells[3].textContent, "设为关闭");
 });
 
+test("policy history renders revision, deadline and scoped rollback action", () => {
+  const { $, panel } = mount();
+  const row = { ts: until, source: "rule", previous_mode: "balanced", waf_mode: "strict",
+    effective_mode: "strict", latency_multiplier: 1, expires_at: until };
+  let selected = null;
+  panel.renderHistory([{ ...row, id: 8 }, { ...row, id: 4 }], id => { selected = id; });
+  const [latest, older] = $("waf-history").children;
+  assert.equal(latest.children[1].textContent, "离线规则");
+  assert.match(latest.children[5].textContent, /#8.*到期/);
+  assert.equal(latest.children[6].children[0].disabled, true);
+  older.children[6].children[0].listeners.click();
+  assert.equal(selected, 4);
+});
+
 test("protocol-only session keeps HTTP counters separate and renders attribution", () => {
   const { $, panel } = mount();
   const activity = {

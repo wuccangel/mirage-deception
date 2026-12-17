@@ -146,14 +146,18 @@
             <option value="balanced">均衡</option>
             <option value="strict">严格</option>
           </select>
+          <label class="toggle">有效秒数<input type="number" id="policy-ttl" min="1" max="86400" placeholder="长期"></label>
+          <label class="toggle">延迟倍数<input type="number" id="policy-latency" min="0.5" max="2.5" step="any" value="1" required></label>
+          <label class="toggle">默认页长<input type="number" id="policy-page" min="1" max="10" placeholder="自动"></label>
           <button type="submit" class="small" id="waf-apply">应用到本会话</button>
           <output id="waf-status" class="toggle" aria-live="polite"></output>
         </form>
+        <p class="muted">有效秒数留空表示长期覆盖。选择跟随剧本可清除全部覆盖。回滚保留原截止时间，过期版本不能恢复。</p>
         <details>
           <summary class="muted">本会话 WAF 策略时间线（最近 50 条）</summary>
           <div class="table-wrap compact">
             <table>
-              <thead><tr><th>时间 (UTC)</th><th>来源</th><th>变更前</th><th>操作</th><th>生效档位</th></tr></thead>
+              <thead><tr><th>时间 (UTC)</th><th>来源</th><th>变更前</th><th>操作</th><th>生效档位</th><th>版本与参数</th><th>管理</th></tr></thead>
               <tbody id="waf-history"></tbody>
             </table>
           </div>
