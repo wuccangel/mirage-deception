@@ -115,6 +115,28 @@ def test_tarpit_chains_never_import_xml_parsers_or_jinja2():
     assert not offenders, offenders
 
 
+def test_protocol_adapter_isolation():
+    """Adapters may receive injected services, not import the gateway or perform disk I/O."""
+    allowed = {"core", "config", "storage", "world", "protocols"}
+    blocked_modules = {"os", "pathlib", "subprocess", "shutil", "tempfile", "io"}
+    blocked_calls = {
+        "open", "write_bytes", "write_text", "create_subprocess_exec", "create_subprocess_shell",
+    }
+    for path in (SRC / "protocols").rglob("*.py"):
+        assert not _imported_mirage_packages(path) - allowed, path
+        tree = ast.parse(path.read_text("utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                assert not {alias.name.split(".")[0] for alias in node.names} & blocked_modules, path
+            elif isinstance(node, ast.ImportFrom):
+                assert node.level == 0 and node.module != "mirage", path
+                assert (node.module or "").split(".")[0] not in blocked_modules, path
+                assert not {alias.name for alias in node.names} & blocked_calls, path
+            elif isinstance(node, ast.Call):
+                name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+                assert name not in blocked_calls, path
+
+
 def test_layer_dependency_direction():
     """Enforce strict unidirectional architecture:
     gateway -> tarpit -> engine -> world -> storage -> core, with telemetry decoupled.
@@ -142,7 +164,7 @@ def test_layer_dependency_direction():
         layer_dir = SRC / layer
         assert layer_dir.is_dir(), f"missing layer dir: {layer}"
         for py in layer_dir.rglob("*.py"):
-            bad = _imported_mirage_packages(py) & forbidden
+            bad = _imported_mirage_packages(py) & (forbidden | {"protocols"})
             for pkg in sorted(bad):
                 violations.append((str(py.relative_to(SRC)), pkg))
     assert not violations, f"layer dependency violations: {violations}"

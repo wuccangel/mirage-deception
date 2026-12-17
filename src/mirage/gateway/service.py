@@ -34,7 +34,7 @@ from mirage.tarpit.orchestrator import OrchestratorResult, TarpitOrchestrator
 from mirage.tarpit.policy_override import SessionPolicyPatch
 from mirage.telemetry.canary import CanaryDetector
 from mirage.world.fsm import EngagementFSM, Trigger, advance_to
-from mirage.world.view import WorldManager
+from mirage.world.view import WorldManager, WorldView
 
 log = logging.getLogger("mirage.gateway")
 
@@ -93,6 +93,14 @@ class GatewayService:
         )
         self._bus.publish(event)
         return event.event_id
+
+    async def protocol_world(
+        self, client_ip: str, canary_hit: str | None = None
+    ) -> tuple[WorldView, str]:
+        """Load the same virtual view as HTTP without exposing gateway internals to adapters."""
+        result = await self.stitcher.resolve_protocol(client_ip, canary_hit)
+        async with self._locks[result.session.session_id]:
+            return await self._worlds.view_for(result.session), result.via
 
     async def apply_session_policy(self, session_id: str, patch: SessionPolicyPatch) -> bool:
         """Serialize admin changes with requests; return False for an unknown session."""
