@@ -88,6 +88,20 @@ python -m mirage export-run <run_id_a> --format html -o run_a_report.html
 python -m mirage export-run <run_id_a> --format html --compare <run_id_b> -o compare_a_vs_b.html
 ```
 
+### 4.4 批次防御统计口径
+
+单批次 JSON 的 `defense`、带对比报告的 `comparison.runs[].defense` 与独立对比接口的 `runs[].defense` 使用相同结构。HTML 对应「批次防御活动」和「多批次防御活动对比」。这些统计只描述防御侧已记录的活动，不计入评分或排名。
+
+| 字段 | 统计口径 |
+| :--- | :--- |
+| `session_count` | `sessions.run_id` 绑定的全部会话数。仅汇总该批次成员在批次起止时间内的事件和决策，按 UTC 毫秒比较，包含两端。运行中的批次没有结束时间上限。 |
+| `waf` | `blocked` 为 `waf.blocked` 事件数，不含普通业务 403。`affected_sessions` 按会话去重；`rules` 按次数降序排列；`modes` 按拦截时的生效档位统计。 |
+| `protocols` | `by_protocol` 分别记录 Redis、Memcached 和 MQ 的会话数、连接数、操作数和策略拦截数。总 `sessions` 跨协议去重，同一会话使用多个协议仍只计一次。`ceiling_hits` 不再加到 `commands` 中。 |
+| `jobs` | `created`、`observed_transitions` 和 `observed_terminal` 分别为实际记录的创建作业数、状态变化事件数及观测到终态的作业数。没有轮询到的阶段不补记；清理过期作业时间表不影响历史事件。 |
+| `policies` | `changes` 按 `policy_decisions` 已提交记录统计，不重复累计事件总线通知。`resets` 是恢复跟随剧本的次数，包含在变更总数内；`effective_modes` 统计变更后实际生效的档位。 |
+
+**比较时注意**：评分输入仍使用原有上限（每批次前 500 个会话，每会话前 1000 条请求、2000 条事件）。`defense` 不受这些上限影响，但依赖实际落库的数据，事件丢失可能导致计数偏低。旧报告未提供防御数据时对比行显示「未提供统计」，不同于有统计但所有计数为零的空批次。核对控制台与离线结果时请使用相同剧本和同一份已完成写入的数据库。
+
 ---
 
 ## 5. 安全与合规声明

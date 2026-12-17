@@ -189,12 +189,17 @@ flowchart TB
   - 单测 `tests/test_director.py`（使用 `httpx.MockTransport` 验证触发条件、脱敏摘要不含原始载荷、非法策略输出回退、预算控制与热路径零阻塞）。
 
 ### P7-C4：蓝队控制台 `:9090` 实时态势与人工干预面板
-> 防御统计本轮验收：新增 12 项 Python 测试，全量 398 项通过（1 条第三方弃用告警），另有 4 项 Node.js 模拟 DOM 测试通过。Ruff、控制台 JS 语法与 6 个内置剧本校验通过。当前策略来源为管理员，不含自动决策、绕过统计或报告扩展。
+> 控制台统计验收：新增 12 项 Python 测试，全量 398 项通过。当前策略来源为管理员，不含自动决策或绕过统计。
+>
+> 报告增强验收：新增 9 项 Python 测试，全量 407 项通过（1 条第三方弃用告警），另有 4 项 Node.js 模拟 DOM 测试通过。Ruff、控制台 JS 语法与 6 个内置剧本校验通过。验证同一批次和剧本下的 API / CLI JSON 及 HTML 一致性，详见[统计口径](docs/BENCHMARK_SUITE.md#44-批次防御统计口径)。
 
 - [~] **P7-C4 控制台与报告升级**：已提供 WAF 会话级手动切档及历史查询、协议状态总览和导出作业管理。
   - [x] **P7-C4a** `GET /api/waf/summary`：按 UTC 时间窗聚合持久化拦截事件，提供趋势、受影响会话数、规则及档位分布。普通业务 403 不参与统计。
   - [x] **P7-C4b** `GET /api/sessions/{id}/activity`：单会话 HTTP 与三个中间件协议的归因、独立计数与活动时间范围。
   - [x] **P7-C4c** `GET /api/policies/recent`：总览最新 20 条决策与 WebSocket 事件按 ID 去重，会话级时间线展示最近 50 条变更。
+  - [x] **P7-C4d** `storage/run_activity.py`：按批次成员和 UTC 毫秒时间窗聚合 WAF、协议、作业与策略计数，独立于评分采样上限。
+  - [x] **P7-C4e** `telemetry/report_loader.py`：共用控制台与离线报告加载逻辑，向 JSON 与多批次对比加入 `defense`。
+  - [x] **P7-C4f** `telemetry/reports.py`：中文 HTML 防御活动与多批次对比，区分旧报告缺失数据和零值，保留原有评分逻辑。
   - `dashboard/api.py` 新增：
     - `GET /api/sessions/{id}/policies` — 查看该会话的历史 AI/规则调策时间线与当前生效旋钮；
     - `POST /api/sessions/{id}/policy` — 支持蓝队操作员手动覆盖会话策略（如一键开启严格 WAF、切换降怀疑模式、手动投放指定诱饵）；

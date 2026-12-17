@@ -299,7 +299,12 @@ python -m mirage run
 ```bash
 python -m mirage export-run <run_id> --format html -o report.html
 python -m mirage export-run <run_id> --format html --compare <other_run_id> -o compare.html
+python -m mirage export-run <run_id> --format json --compare <other_run_id> -o compare.json
 ```
+
+控制台与 CLI 共用同一个报告加载器。HTML 中的「批次防御活动」对应 JSON 的 `defense`，多批次对比时各行也包含 `defense`。该部分覆盖 WAF、协议活动、导出作业与策略变更，不改变已有评分及排名。
+
+防御统计按批次绑定的全部会话和起止时间汇总，不受评分明细的采样限制。作业只统计实际记录的事件，过期清理不会删除历史观测。旧报告缺少防御统计时显示「未提供统计」，不按零计算。详见[批次防御统计口径](docs/BENCHMARK_SUITE.md#44-批次防御统计口径)。
 
 ### 5. 运行测试与代码检查
 
@@ -317,12 +322,15 @@ python -m pytest -q tests/test_async_jobs.py tests/test_job_*.py
 python -m pytest -q tests/test_defense_*.py
 node --test tests/ui/*.test.cjs
 
+# 批次防御统计、旧版兼容及控制台与离线导出一致性
+python -m pytest -q tests/test_run_activity.py tests/test_report_defense.py tests/test_run_report_delivery.py
+
 # 全量回归与静态检查
 python -m pytest -q
 ruff check src tests
 ```
 
-P7-C4 防御统计验收（Python 3.10.12）：**398 项 Python 测试通过**，本轮新增 12 项，另有 4 项 Node.js 模拟 DOM 测试通过；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
+P7-C4 报告增强验收（Python 3.10.12）：**407 项 Python 测试通过**，本轮新增 9 项，另有 4 项 Node.js 模拟 DOM 测试通过；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
 
 ---
 
@@ -346,7 +354,7 @@ P7-C4 防御统计验收（Python 3.10.12）：**398 项 Python 测试通过**�
 | P7-A4 Memcached 仿真 | **部分完成**：只读文本协议、合成统计、双协议归因、端口冲突回滚与遥测测试。 |
 | P7-A5 MQ 仿真 | **部分完成**：合成 HTTP 只读视图、三协议归因、端口冲突回滚和控制台状态面板。 |
 | P7-B 交互与状态管理 | **部分完成**：P7-B2 已接入虚拟报表导出、状态查询、会话配额、持久化及蓝队作业管理。其他作业类型及 P7-B3 分页策略未接入。 |
-| P7-C 策略与控制台 | **部分完成**：WAF 手动干预、拦截趋势、实时策略变更、跨协议会话活动与导出作业管理。自动决策尚未实现。 |
+| P7-C 策略与控制台 | **部分完成**：WAF 手动干预、拦截趋势、实时策略变更、跨协议会话活动、导出作业管理及 Eval Run 防御统计与多批次对比。自动决策尚未实现。 |
 | P7-D 联调与验收 | 待开展阶段七整体联调和基准对比。 |
 
 详细任务与待确认决策见 [plan_next.md](plan_next.md)。
