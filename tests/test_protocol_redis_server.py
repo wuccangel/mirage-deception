@@ -11,7 +11,7 @@ from conftest import make_client
 from mirage.config.scenario import ProtocolsCfg
 from mirage.config.settings import Settings
 from mirage.core.types import EventType, ProtocolName
-from mirage.protocols import redis_emu
+from mirage.protocols import stream
 from mirage.protocols.base import ProtocolContext, ProtocolCounters
 from mirage.protocols.redis_emu import RedisAdapter
 from mirage.protocols.resp import bulk
@@ -65,7 +65,7 @@ async def test_invalid_frame_is_terminal_and_creates_no_world(listener, rt):
 
 async def test_incomplete_frame_times_out(listener, monkeypatch):
     _, context, port = listener
-    monkeypatch.setattr(redis_emu, "IO_TIMEOUT", 0.05)
+    monkeypatch.setattr(stream, "IO_TIMEOUT", 0.05)
     async with _client(port) as (reader, writer):
         writer.write(b"*1\r\n")
         await writer.drain()
@@ -75,7 +75,7 @@ async def test_incomplete_frame_times_out(listener, monkeypatch):
 
 async def test_command_budget_closes_connection(listener, monkeypatch):
     _, context, port = listener
-    monkeypatch.setattr(redis_emu, "MAX_COMMANDS", 2)
+    monkeypatch.setattr(stream, "MAX_COMMANDS", 2)
     async with _client(port) as (reader, writer):
         writer.write(b"PING\r\n" * 3)
         await writer.drain()
@@ -85,7 +85,7 @@ async def test_command_budget_closes_connection(listener, monkeypatch):
 
 async def test_concurrency_cap_and_shutdown_with_open_client(listener, monkeypatch):
     adapter, context, port = listener
-    monkeypatch.setattr(redis_emu, "MAX_CLIENTS", 1)
+    monkeypatch.setattr(stream, "MAX_CLIENTS", 1)
     async with _client(port) as (reader, writer):
         writer.write(b"PING\r\n")
         await writer.drain()

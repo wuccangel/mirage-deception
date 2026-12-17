@@ -5,24 +5,22 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 
-MAX_LINE = 2048
+from mirage.protocols.stream import MAX_LINE, FrameError, read_line
+
+__all__ = [
+    "MAX_ARGUMENTS",
+    "MAX_BULK",
+    "MAX_FRAME",
+    "MAX_LINE",
+    "FrameError",
+    "bulk",
+    "bulk_array",
+    "read_command",
+]
+
 MAX_ARGUMENTS = 32
 MAX_BULK = 8192
 MAX_FRAME = 16384
-
-
-class FrameError(ValueError):
-    """Invalid or oversized input. The stream must not be reused after this error."""
-
-
-async def _line(reader: asyncio.StreamReader) -> bytes:
-    try:
-        line = await reader.readuntil(b"\n")
-    except asyncio.LimitOverrunError:
-        raise FrameError("line too long") from None
-    if len(line) > MAX_LINE:
-        raise FrameError("line too long")
-    return line
 
 
 def _length(header: bytes, prefix: bytes, maximum: int) -> int:
@@ -43,7 +41,7 @@ def _length(header: bytes, prefix: bytes, maximum: int) -> int:
 async def read_command(reader: asyncio.StreamReader) -> tuple[bytes, ...] | None:
     """Consume exactly one flat bulk array or simple whitespace-delimited inline command."""
     try:
-        first = await _line(reader)
+        first = await read_line(reader)
     except asyncio.IncompleteReadError as exc:
         if not exc.partial:
             return None
@@ -54,7 +52,7 @@ async def read_command(reader: asyncio.StreamReader) -> tuple[bytes, ...] | None
         args = []
         try:
             for _ in range(count):
-                header = await _line(reader)
+                header = await read_line(reader)
                 length = _length(header, b"$", MAX_BULK)
                 size += len(header) + length + 2
                 if size > MAX_FRAME:
