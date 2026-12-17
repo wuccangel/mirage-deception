@@ -84,6 +84,9 @@ async def test_advice_only_and_cooldown(scenario, clock):
         status = (await admin.get("/api/director/status")).json()
         assert status["running"] and status["reviewed"] == 1 and status["queue_depth"] == 0
         assert status["errors"] == status["hardened"] == 0
+        [recent] = status["recent"]
+        assert recent["session_id"] == sid and recent["action"] == "advisory"
+        assert "invoice_name" not in json.dumps(status)
 
 
 async def test_auto_hardening_is_temporary_and_scoped(scenario, clock):
@@ -155,6 +158,10 @@ async def test_slow_model_does_not_block_http_or_other_reviews(scenario, clock):
         [local] = await _reviews(rt, other_sid)
         assert llm["source"] == "llm" and llm["priority"] == "high"
         assert local["source"] == "rule" and local["fallback"] == "busy"
+        review_status = (await admin.get("/api/director/status")).json()
+        assert review_status["charged_tokens"] == 81
+        assert len(review_status["recent"]) == 2
+        assert review_status["recent"][0]["source"] == "llm"
         assert not await rt.sessions.list_policy_decisions(sid, 10)
         assert len(seen) == 1
         assert json.loads(seen[0]["messages"][1]["content"]) == {

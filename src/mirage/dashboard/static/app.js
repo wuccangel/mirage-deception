@@ -67,6 +67,7 @@
     "response.sent": "已响应",
     "waf.blocked": "WAF 拦截",
     "policy.updated": "会话策略更新",
+    "director.reviewed": "旁路防御复核",
     "job.created": "导出作业已创建",
     "job.state_changed": "导出作业状态更新",
     "jobs.cleaned": "已清理过期导出作业",
@@ -187,6 +188,9 @@
           return;
         }
         if (data.type === "policy.updated") defensePanel.appendDecision(data);
+        if (data.type === "director.reviewed" && state.activeTab === "overview") {
+          defensePanel.scheduleDirectorRefresh();
+        }
         state.liveEvents.unshift(data);
         if (state.liveEvents.length > 100) state.liveEvents.pop();
         renderLiveFeed();
@@ -672,7 +676,8 @@
       showBanner("");
       if (state.activeTab === "overview") {
         await Promise.all([
-          loadOverview(), loadProtocolStatus(), defensePanel.loadWaf(), defensePanel.loadDecisions(),
+          loadOverview(), loadProtocolStatus(), defensePanel.loadWaf(),
+          defensePanel.loadDecisions(), defensePanel.loadDirector(),
         ]);
       } else if (state.activeTab === "sessions") {
         await loadSessions();

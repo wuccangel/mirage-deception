@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_events_waf_ts ON events(ts) WHERE type='waf.blocked';
+CREATE INDEX IF NOT EXISTS idx_events_review ON events(id) WHERE type='director.reviewed';
 
 CREATE TABLE IF NOT EXISTS llm_cache (
     key_hash      TEXT PRIMARY KEY,

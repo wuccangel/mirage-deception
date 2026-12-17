@@ -118,6 +118,22 @@ test("policy history renders revision, deadline and scoped rollback action", () 
   assert.equal(selected, 4);
 });
 
+test("director panel keeps model priority separate from deterministic enforcement", async () => {
+  const { $, panel } = mount(async path => {
+    assert.equal(path, "/api/director/status");
+    return response({ running: true, auto_harden: false, llm_enabled: true,
+      window_seconds: 60, threshold: 3, reviewed: 1, hardened: 0, queue_depth: 0,
+      errors: 0, model_calls: 1, charged_tokens: 42, model_fallbacks: 0,
+      recent: [{ ts: until, session_id: "session-1", source: "llm", priority: "high", action: "advisory" }],
+    });
+  });
+  await panel.loadDirector();
+  assert.match($("director-metrics").textContent, /42 Token/);
+  assert.match($("director-status").textContent, /仅提示/);
+  const cells = $("director-recent").children[0].children;
+  assert.deepEqual(cells.slice(2).map(c => c.textContent), ["模型", "高", "仅提示", "—"]);
+});
+
 test("protocol-only session keeps HTTP counters separate and renders attribution", () => {
   const { $, panel } = mount();
   const activity = {

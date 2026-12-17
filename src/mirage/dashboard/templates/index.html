@@ -90,6 +90,22 @@
       </div>
       <div class="panel">
         <div class="panel-head">
+          <h2>旁路防御复核</h2>
+          <span class="muted" id="director-status"></span>
+        </div>
+        <p id="director-metrics" class="muted" aria-live="polite"></p>
+        <details>
+          <summary>最近 10 条复核记录（历史数据）</summary>
+          <div class="table-wrap compact">
+            <table>
+              <thead><tr><th>时间 (UTC)</th><th>会话 ID</th><th>优先级来源</th><th>优先级</th><th>规则动作</th><th>回退原因</th></tr></thead>
+              <tbody id="director-recent"></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
           <h2>最近策略变更</h2>
           <span class="muted">最近 20 条 · 连接事件流后实时更新</span>
         </div>

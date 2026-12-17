@@ -78,7 +78,8 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
 
     @app.get("/api/director/status", dependencies=auth_deps)
     async def director_status() -> dict[str, Any]:
-        return rt.director.status()
+        await rt.sink.flush()
+        return {**rt.director.status(), "recent": await rt.activity.recent_reviews()}
 
     @app.get("/api/waf/summary", dependencies=auth_deps)
     async def waf_metrics(window: WafWindow = "1h") -> dict[str, Any]:

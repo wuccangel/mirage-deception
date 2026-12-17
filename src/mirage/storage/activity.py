@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any
 
@@ -87,6 +88,31 @@ class ActivityRepo:
             via["unknown"] = counts["connections"] - sum(via.values())
             protocols.append({**counts, "via": via})
         return {"http": dict(http), "protocols": protocols}
+
+    async def recent_reviews(self, limit: int = 10) -> list[dict[str, Any]]:
+        """Include only the closed labels used by the admin table, not provider data."""
+        rows = await self._db.fetchall(
+            "SELECT ts, session_id, payload_json FROM events WHERE type='director.reviewed' "
+            "AND json_valid(payload_json) ORDER BY id DESC LIMIT ?",
+            (limit,),
+        )
+        allowed = {
+            "priority": ("review", "high"),
+            "source": ("rule", "llm"),
+            "action": ("temporary_strict", "advisory", "unchanged"),
+            "fallback": ("invalid", "provider", "busy", "timeout", "shutdown", "budget"),
+        }
+        reviews = []
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            if not isinstance(payload, dict):
+                continue
+            values = {
+                key: payload[key] if payload.get(key) in choices else None
+                for key, choices in allowed.items()
+            }
+            reviews.append({"session_id": row["session_id"], "ts": row["ts"], **values})
+        return reviews
 
     async def recent_policies(self, limit: int) -> list[dict[str, Any]]:
         """Use committed decisions rather than the best-effort live queue."""

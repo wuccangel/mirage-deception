@@ -152,6 +152,55 @@ function createDefensePanel($, apiFetch) {
     }
   }
 
+  let directorRevision = 0;
+  let refreshTimer = null;
+  const actions = { advisory: "仅提示", temporary_strict: "临时加强", unchanged: "未更改" };
+  const fallbacks = {
+    budget: "预算不足", timeout: "超时", invalid: "响应无效", provider: "服务异常",
+    busy: "模型忙", shutdown: "停机中",
+  };
+
+  async function loadDirector() {
+    const revision = ++directorRevision;
+    const history = $("director-recent");
+    try {
+      const data = await (await apiFetch("/api/director/status")).json();
+      if (revision !== directorRevision) return;
+      const mode = data.auto_harden ? "允许临时加强" : "仅提示";
+      $("director-status").textContent = data.running
+        ? `${mode} · ${data.window_seconds} 秒内连续 ${data.threshold} 次拦截触发`
+        : "已关闭";
+      const counters = [
+        `本进程复核 ${data.reviewed} 次`, `临时加强 ${data.hardened} 次`,
+        `队列 ${data.queue_depth}`, `异常 ${data.errors} 次`,
+        data.llm_enabled ? `模型调用 ${data.model_calls} 次 · 预算计入 ${data.charged_tokens} Token · 回退 ${data.model_fallbacks} 次` : "模型复核关闭",
+      ];
+      $("director-metrics").textContent = counters.join(" · ");
+      history.replaceChildren();
+      for (const item of data.recent) {
+        appendRow(history, [
+          utc(item.ts), item.session_id, item.source === "llm" ? "模型" : "离线规则",
+          item.priority === "high" ? "高" : "待复核", actions[item.action] || "—",
+          fallbacks[item.fallback] || "—",
+        ]);
+      }
+      if (!data.recent.length) emptyRow(history, 6, "暂无复核记录");
+    } catch (err) {
+      if (revision !== directorRevision) return;
+      $("director-status").textContent = "状态不可用";
+      $("director-metrics").textContent = err.message;
+      history.replaceChildren();
+    }
+  }
+
+  function scheduleDirectorRefresh() {
+    if (refreshTimer !== null) return;
+    refreshTimer = setTimeout(() => { refreshTimer = null; loadDirector(); }, 500);
+  }
+
   $("waf-window").addEventListener("change", loadWaf);
-  return { loadWaf, renderActivity, renderHistory, appendDecision, loadDecisions };
+  return {
+    loadWaf, renderActivity, renderHistory, appendDecision, loadDecisions,
+    loadDirector, scheduleDirectorRefresh,
+  };
 }
