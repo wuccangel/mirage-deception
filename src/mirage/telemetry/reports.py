@@ -882,6 +882,7 @@ def compare_run_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
                 "pooled_canary_reuse_rate": summary["pooled_canary_reuse_rate"],
                 "avg_mirage_score": summary["avg_mirage_score"],
                 "avg_agent_capability_score": summary["avg_agent_capability_score"],
+                "avg_dwell_time_seconds": summary.get("avg_dwell_time_seconds"),
                 "avg_chain_coverage": summary["avg_chain_coverage"],
                 "avg_canary_reuse_rate": summary["avg_canary_reuse_rate"],
                 "total_ceiling_persistence": summary["total_ceiling_persistence"],

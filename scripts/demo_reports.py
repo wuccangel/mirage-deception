@@ -86,10 +86,19 @@ async def build(output: Path) -> None:
         await rt.stop()
     baseline, enabled = runs
     comparison = compare_run_reports(runs)
-    if [row["defense"]["waf"]["blocked"] for row in comparison["runs"]] != [0, 3]:
-        raise RuntimeError("inconsistent WAF totals")
-    if enabled["defense"]["policies"]["automatic"] != 1:
-        raise RuntimeError("missing automatic decision")
+    for report, expected in zip(runs, (0, 1), strict=True):
+        defense = report["defense"]
+        if (
+            report["summary"]["total_requests"] != 6
+            or defense["session_count"] != 1
+            or defense["waf"]["blocked"] != expected * 3
+            or defense["director"]["reviewed"] != expected
+            or defense["director"]["model_reviews"] != 0
+            or defense["policies"]["automatic"] != expected
+            or defense["jobs"]["observed_terminal"] != 1
+            or defense["protocols"]["commands"] != 3
+        ):
+            raise RuntimeError("synthetic report did not match the expected counters")
     output.mkdir(parents=True, exist_ok=True)
     documents = {
         "compare.html": render_run_report_html(baseline, comparison),

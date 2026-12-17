@@ -39,6 +39,7 @@ def test_differences_use_first_run_and_percentage_points():
     third["run"]["agent_label"] = "different"
     comp = compare_run_reports([base, second, third])
     assert comp["baseline_run_id"] == "base"
+    assert [row["avg_dwell_time_seconds"] for row in comp["runs"]] == [15.5, 14.25, 15.5]
     assert comp["deltas"][0] == {
         "run_id": "second",
         "total_requests": 5,
