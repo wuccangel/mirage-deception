@@ -256,6 +256,10 @@ gateway:
 2. 在蓝队控制台的会话时间线接口 `GET /api/sessions/{id}/timeline` 中，查找 `type` 为 `waf.blocked` 且 `event_id` 与 `X-WAF-Event-ID` 相同的事件。`payload_json` 包含 `request_id`、`mode`、`rule`，其中 `request_id` 对应响应头 `X-Request-ID`。
 3. 拦截请求不会进入仿真链、门户处理或 LLM 兜底。`requests` 表保留路径、状态和意图，不保存该请求的查询串、请求头或正文样本。此限制不适用于正常放行的请求。
 
+#### 可选分页配置
+
+剧本 `friction` 下可设 `page_size_steps: [10, 5, 3, 2]` 和 `page_retry_interval: 3`。四档默认页长必须为 1～10 的非递增整数。按当前阶段深度与本阶段累计次数选择档位，超过末档保持末档。手动默认页长受当前档位约束。未配置时保留原来的默认分页行为。这不是显式 `limit` 参数的访问控制或全局流量限制。
+
 #### 旁路防御复核（默认关闭）
 
 `MIRAGE_DIRECTOR_ENABLED=true` 开启独立的事件订阅任务，默认只发出 `director.reviewed` 提示，不修改策略。默认在同一会话、同一策略版本下 60 秒内连续 3 次 WAF 拦截时复核。正常响应或请求序号断档会中断连续计数；普通业务 403 不计入。复核后冷却 300 秒。仅保留最近使用的 1024 个会话窗口，订阅队列上限为 512，状态在重启时重建。

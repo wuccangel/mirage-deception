@@ -31,6 +31,7 @@ class FrictionController:
         consecutive_failures: int,
         idle_gap_seconds: float,
         intents: list[tuple[Intent, float]],
+        page_size_override: int | None = None,
     ) -> FrictionDecision:
         req_attempts = max(1, base_min_attempts)
         # If the visitor is struggling repeatedly, soften the gate slightly to keep engagement
@@ -39,8 +40,15 @@ class FrictionController:
         elif stage_depth >= 3 and consecutive_failures == 0:
             req_attempts = min(req_attempts + 1, 5)
 
-        # Reveal fewer rows per page at deeper stages to encourage multi-step interaction
-        page_size = max(2, 8 - stage_depth * 2)
+        # A configured resource profile bounds the default page size. Unconfigured
+        # scenarios keep the existing pagination contract (including manual overrides).
+        steps = self._cfg.page_size_steps
+        if steps is None:
+            page_size = page_size_override or max(2, 8 - stage_depth * 2)
+        else:
+            retries = max(0, consecutive_failures) // self._cfg.page_retry_interval
+            index = min(len(steps) - 1, max(0, stage_depth) + retries)
+            page_size = min(steps[index], page_size_override or steps[index])
         latency_depth = max(0, min(stage_depth, 5))
 
         intent_set = {i for i, _ in intents}

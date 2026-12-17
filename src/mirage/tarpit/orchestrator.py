@@ -141,6 +141,7 @@ class TarpitOrchestrator:
                 consecutive_failures=cur_attempts,
                 idle_gap_seconds=idle_gap,
                 intents=intents,
+                page_size_override=page_size_override,
             )
 
             ctx = ChainContext(
@@ -151,7 +152,7 @@ class TarpitOrchestrator:
                 intents=intents,
                 progress=prog,
                 required_attempts=decision.required_attempts,
-                page_size=page_size_override or decision.page_size,
+                page_size=decision.page_size,
                 request_id=request_id,
                 now=now_ts,
             )

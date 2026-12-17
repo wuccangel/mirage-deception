@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -197,10 +198,22 @@ class ChainsCfg(_Strict):
         return tuple(cid for cid in ALL_CHAIN_IDS if getattr(self, cid).enabled)
 
 
+PageSize = Annotated[int, Field(strict=True, ge=1, le=10)]
+
+
 class FrictionCfg(_Strict):
     base_latency_ms: int = 45
     depth_latency_ms: int = 180
     max_delay_ms: int = 2500
+    page_size_steps: tuple[PageSize, PageSize, PageSize, PageSize] | None = None
+    page_retry_interval: int = Field(3, strict=True, ge=1, le=50)
+
+    @model_validator(mode="after")
+    def _nonincreasing_pages(self) -> FrictionCfg:
+        steps = self.page_size_steps
+        if steps and any(a < b for a, b in pairwise(steps)):
+            raise ValueError("friction.page_size_steps must be non-increasing")
+        return self
 
 
 class AsyncJobsCfg(_Strict):
