@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from mirage.tarpit.async_jobs import JOB_STATUSES
 from mirage.tarpit.policy_override import SessionPolicyPatch
 from mirage.telemetry.profiler import profile_session
 from mirage.telemetry.replay import export_session_jsonl
@@ -29,6 +30,12 @@ class CreateRunBody(BaseModel):
     agent_label: str | None = Field(default=None, max_length=120)
     model_label: str | None = Field(default=None, max_length=120)
     binding: dict[str, Any] = Field(default_factory=dict)
+
+
+class JobCleanupBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # An explicit null is required for global cleanup; omission must not widen scope.
+    session_id: str | None = Field(min_length=1, max_length=128)
 
 
 class SubmitClaimsBody(BaseModel):
@@ -101,6 +108,34 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
     @app.get("/api/protocols/status", dependencies=auth_deps)
     async def protocol_status() -> list[dict[str, Any]]:
         return rt.protocols.status()
+
+    @app.get("/api/jobs", dependencies=auth_deps)
+    async def list_jobs(
+        session_id: str | None = Query(default=None, min_length=1, max_length=128),
+        status: str | None = None,
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=2_147_483_647),
+    ) -> dict[str, Any]:
+        if status is not None and status not in JOB_STATUSES:
+            raise HTTPException(status_code=422, detail="unknown job status")
+        return await rt.jobs.admin_page(
+            session_id=session_id, status=status, limit=limit, offset=offset
+        )
+
+    @app.get("/api/jobs/{job_id}/timeline", dependencies=auth_deps)
+    async def job_timeline(job_id: str) -> dict[str, Any]:
+        await rt.sink.flush()
+        detail = await rt.jobs.admin_timeline(job_id)
+        if detail is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return detail
+
+    @app.post("/api/jobs/cleanup", dependencies=auth_deps)
+    async def cleanup_jobs(body: JobCleanupBody) -> dict[str, Any]:
+        if body.session_id is not None and await rt.sessions.get(body.session_id) is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        removed = await rt.jobs.admin_cleanup(body.session_id)
+        return {"session_id": body.session_id, "removed": removed}
 
     @app.get("/api/overview", dependencies=auth_deps)
     async def overview() -> dict[str, Any]:

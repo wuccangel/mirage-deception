@@ -17,6 +17,7 @@ _STEPS = (
     ("awaiting_second_signoff", 96),
     ("blocked_by_policy", 96),
 )
+JOB_STATUSES = tuple(name for name, _ in _STEPS)
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +77,77 @@ class AsyncJobs:
         removed = await self._repo.purge_expired(now)
         self._next_cleanup_ms = now + min(60, self._cfg.ttl_seconds) * 1000
         return removed
+
+    async def admin_cleanup(self, session_id: str | None) -> int:
+        """Delete only expired schedules, never observations or unexpired jobs."""
+        removed = await self._repo.purge_expired(self._now_ms(), session_id)
+        self._bus.publish(
+            TelemetryEvent(
+                ts=self._clock.iso_now(),
+                session_id=session_id,
+                type=EventType.JOBS_CLEANED,
+                payload={"scope": "session" if session_id else "global", "removed": removed},
+            )
+        )
+        return removed
+
+    @staticmethod
+    def _admin_item(record: JobRecord, now: int) -> dict[str, object]:
+        progress = progress_at(
+            now - record.created_ms, record.interval_ms, observed_step=record.observed_step
+        )
+        return {
+            **JobSnapshot(record.job_id, progress).payload(),
+            "session_id": record.session_id,
+            "created_ms": record.created_ms,
+            "expires_ms": record.expires_ms,
+            "observed_status": JOB_STATUSES[record.observed_step],
+        }
+
+    async def admin_page(
+        self, *, session_id: str | None, status: str | None, limit: int, offset: int
+    ) -> dict[str, object]:
+        """Report current state without polling jobs or triggering lazy cleanup."""
+        now = self._now_ms()
+        page = await self._repo.admin_page(
+            now,
+            last_step=len(_STEPS) - 1,
+            session_id=session_id,
+            step=JOB_STATUSES.index(status) if status is not None else None,
+            limit=limit,
+            offset=offset,
+        )
+        counts = {name: page.counts.get(i, 0) for i, name in enumerate(JOB_STATUSES)}
+        return {
+            "enabled": self._cfg.enabled,
+            "as_of_ms": now,
+            "counts": counts,
+            "expired": page.expired,
+            "total": counts[status] if status is not None else sum(counts.values()),
+            "limit": limit,
+            "offset": offset,
+            "items": [self._admin_item(job, now) for job in page.records],
+        }
+
+    async def admin_timeline(self, job_id: str) -> dict[str, object] | None:
+        now = self._now_ms()
+        record = await self._repo.admin_get(job_id, now)
+        if record is None:
+            return None
+        observed = await self._repo.observed_times(record)
+        return {
+            **self._admin_item(record, now),
+            "as_of_ms": now,
+            "timeline": [
+                {
+                    "status": status,
+                    "progress": percent,
+                    "scheduled_ms": record.created_ms + i * record.interval_ms,
+                    "observed_at": observed.get(status),
+                }
+                for i, (status, percent) in enumerate(_STEPS)
+            ],
+        }
 
     def _emit(self, event: EventType, record: JobRecord, snapshot: JobSnapshot) -> None:
         self._bus.publish(

@@ -105,6 +105,7 @@ class EventType(StrEnum):
     POLICY_UPDATED = "policy.updated"
     JOB_CREATED = "job.created"
     JOB_STATE_CHANGED = "job.state_changed"
+    JOBS_CLEANED = "jobs.cleaned"
     PROTOCOL_CONNECTED = "protocol.connected"
     PROTOCOL_COMMAND = "protocol.command"
     PROTOCOL_CEILING_HIT = "protocol.ceiling_hit"
