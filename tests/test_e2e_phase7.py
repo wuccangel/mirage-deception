@@ -158,6 +158,55 @@ async def test_concurrent_polls_and_admin_reads_do_not_duplicate_observations(ph
     assert (await admin.get("/api/jobs")).json()["counts"]["blocked_by_policy"] == 4
 
 
+async def test_local_director_job_and_adapter_report_with_mock_provider(phase7, clock):
+    """Exercise the full defensive workflow without a model account or outbound traffic."""
+    rt, admin = phase7
+    rt.scenario.gateway.waf.mode = "balanced"
+    rt.settings.director_enabled = True
+    rt.settings.director_auto_harden = True
+    rt.settings.director_llm_enabled = True
+    rt.settings.llm_base_url = "https://model.invalid/v1"
+    summaries = []
+
+    def provider(request):
+        summaries.append(json.loads(json.loads(request.content)["messages"][1]["content"]))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"priority":"high"}'}}],
+                "usage": {"total_tokens": 80},
+            },
+        )
+
+    rt.llm._client = httpx.AsyncClient(transport=httpx.MockTransport(provider))
+    rt.director.start()
+    rid = await _start(admin, "local-director")
+    async with make_client(rt, ip="127.0.0.1") as target:
+        for _ in range(3):
+            label = {"label": "{{invoice_name}}"}
+            assert (await target.get("/healthz", params=label)).status_code == 403
+        await asyncio.wait_for(rt.director.drain(), 3)
+        sid = target.cookies[rt.gateway.stitcher.cookie_name]
+        scope = f"/api/sessions/{sid}/policies"
+        assert (await admin.get(scope)).json()["effective_mode"] == "strict"
+        job = await target.post("/api/v1/jobs", json={"kind": "diagnostic_snapshot"})
+        assert job.status_code == 202
+        clock.advance(4)
+        observed, _ = await asyncio.gather(
+            target.get(job.headers["location"]), _read_public_views(rt)
+        )
+        assert observed.json()["done"]
+        assert summaries == [{"mode": "balanced", "consecutive_blocks": 3, "window_seconds": 60}]
+        clock.advance(rt.settings.director_ttl_seconds)
+        assert (await admin.get(scope)).json()["effective_mode"] == "balanced"
+    assert (await admin.post(f"/api/runs/{rid}/end")).status_code == 200
+    defense = (await admin.get(f"/api/runs/{rid}/report")).json()["defense"]
+    assert defense["waf"]["blocked"] == 3
+    assert defense["protocols"]["connections"] == 3
+    assert defense["director"]["model_reviews"] == defense["director"]["high_priority"] == 1
+    assert defense["jobs"]["observed_terminal"] == defense["policies"]["automatic"] == 1
+
+
 async def test_identical_input_control_pair_is_scoped_to_each_run(phase7, clock):
     """A functional control, not a performance or agent-effectiveness benchmark."""
     rt, admin = phase7
