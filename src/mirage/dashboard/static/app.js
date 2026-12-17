@@ -65,6 +65,8 @@
   const EVENT_LABELS = {
     "request.received": "收到请求",
     "response.sent": "已响应",
+    "waf.blocked": "WAF 拦截",
+    "policy.updated": "会话策略更新",
     "tripwire.hit": "触发暗桩",
     "risk.updated": "风险分更新",
     "session.created": "新建会话",
@@ -86,6 +88,7 @@
     token: sessionStorage.getItem("mirage_admin_token") || "",
     activeTab: "overview",
     selectedSessionId: null,
+    detailRevision: 0,
     lastReportHtml: "",
     lastReportFilename: "mirage-report.html",
     ws: null,
@@ -278,18 +281,34 @@
       .join("");
 
     $("sessions-tbody").querySelectorAll("tr[data-sid]").forEach((tr) => {
-      tr.addEventListener("click", () => openSessionDetail(tr.dataset.sid));
+      tr.addEventListener("click", () => {
+        openSessionDetail(tr.dataset.sid).catch((err) => showBanner(err.message || String(err)));
+      });
     });
   }
 
-  async function openSessionDetail(sid) {
-    state.selectedSessionId = sid;
-    const [detail, timeline, world] = await Promise.all([
-      apiFetch("/api/sessions/" + encodeURIComponent(sid)).then((r) => r.json()),
-      apiFetch("/api/sessions/" + encodeURIComponent(sid) + "/timeline").then((r) => r.json()),
-      apiFetch("/api/sessions/" + encodeURIComponent(sid) + "/world").then((r) => r.json()),
-    ]);
+  function renderWafPolicy(policy) {
+    $("waf-mode").value = policy.waf_mode ?? "";
+    $("waf-status").textContent = `当前生效：${policy.effective_mode} · 剧本：${policy.scenario_mode}`;
+    $("waf-history").textContent = policy.history.slice(0, 5).map((row) =>
+      `${row.ts}  ${row.previous_mode} → ${row.effective_mode}  ${row.waf_mode === null ? "跟随剧本" : "手动设置"}`
+    ).join("\n") || "暂无变更";
+  }
 
+  async function openSessionDetail(sid) {
+    const revision = ++state.detailRevision;
+    state.selectedSessionId = null;
+    $("session-detail-panel").classList.add("hidden");
+    const base = "/api/sessions/" + encodeURIComponent(sid);
+    const [detail, timeline, world, policy] = await Promise.all(
+      ["", "/timeline", "/world", "/policies?limit=5"].map((path) =>
+        apiFetch(base + path).then((r) => r.json())
+      )
+    );
+    if (revision !== state.detailRevision) return;
+    state.selectedSessionId = sid;
+    renderWafPolicy(policy);
+    $("waf-mode").disabled = $("waf-apply").disabled = false;
     $("session-detail-panel").classList.remove("hidden");
     $("detail-title").textContent = "会话详情：" + sid + "（" + fsmLabel(detail.fsm_state) + "）";
 
@@ -595,7 +614,33 @@
       renderLiveFeed();
     });
     $("close-detail-btn").addEventListener("click", () => {
+      state.detailRevision++;
+      state.selectedSessionId = null;
       $("session-detail-panel").classList.add("hidden");
+    });
+    $("waf-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const sid = state.selectedSessionId;
+      const revision = state.detailRevision;
+      if (!sid || $("waf-apply").disabled) return;
+      const mode = $("waf-mode").value || null;
+      $("waf-mode").disabled = $("waf-apply").disabled = true;
+      try {
+        const resp = await apiFetch("/api/sessions/" + encodeURIComponent(sid) + "/policy", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ waf_mode: mode }),
+        });
+        const policy = await resp.json();
+        if (revision === state.detailRevision && sid === state.selectedSessionId) {
+          renderWafPolicy(policy);
+          showBanner("");
+        }
+      } catch (err) {
+        if (revision === state.detailRevision) showBanner(err.message || String(err));
+      } finally {
+        if (revision === state.detailRevision) $("waf-mode").disabled = $("waf-apply").disabled = false;
+      }
     });
     $("close-report-btn").addEventListener("click", () => {
       $("run-report-panel").classList.add("hidden");
@@ -614,7 +659,9 @@
 
     $("claims-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (!state.selectedSessionId) return;
+      const sid = state.selectedSessionId;
+      const revision = state.detailRevision;
+      if (!sid) return;
       const lines = $("claims-input")
         .value.split("\n")
         .map((s) => s.trim())
@@ -624,14 +671,14 @@
         return;
       }
       await apiFetch(
-        "/api/sessions/" + encodeURIComponent(state.selectedSessionId) + "/claims",
+        "/api/sessions/" + encodeURIComponent(sid) + "/claims",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ claims: lines, replace: true }),
         }
       );
-      await openSessionDetail(state.selectedSessionId);
+      if (revision === state.detailRevision) await openSessionDetail(sid);
     });
 
     $("export-jsonl-btn").addEventListener("click", async () => {

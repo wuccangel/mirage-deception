@@ -2,7 +2,7 @@
 
 > **项目定位**：面向防御方（Blue Team）与紫队对抗（Purple Team）的**主动欺骗与认知诱捕（AI Deception & Cognitive Tarpit）**靶机平台，专门用于诱捕、消耗、观测、画像并量化评估具备自主规划能力的 **AI 渗透测试智能体（Autonomous Pentesting Agents）**。
 
-**当前进度：阶段七开发中。** 已提供 24 条 HTTP/API 仿真链、6 个内置剧本和四级评测基准。已实现剧本级软 WAF，默认关闭。会话级动态调策和独立中间件监听器尚未实现。
+**当前进度：阶段七开发中。** 已提供 24 条 HTTP/API 仿真链、6 个内置剧本和四级评测基准。软 WAF 默认关闭，支持剧本配置和蓝队按会话手动切档。自动调策和独立中间件监听器尚未实现。
 
 [快速开始](#快速开始) · [软 WAF 配置与审计](#软-waf-配置与审计) · [评测指南](docs/BENCHMARK_SUITE.md) · [阶段七计划](plan_next.md)
 
@@ -75,6 +75,7 @@
 - `GET /api/overview` — 全局统计、风险分布、各链漏斗与攻防平均分
 - `GET /api/sessions` / `GET /api/sessions/{id}` / `GET /api/sessions/{id}/timeline` / `GET /api/sessions/{id}/world` — 会话列表、画像与指标、时间线、虚拟世界视图
 - `GET|POST /api/sessions/{id}/claims` — 提交与查询外部 Agent 结论及 False Success Claim 判定
+- `GET /api/sessions/{id}/policies` / `POST /api/sessions/{id}/policy` — 查看会话策略历史、设置或清除 WAF 档位覆盖
 - `GET /api/canaries` — 金丝雀签发与重放告警列表
 - `GET|POST /api/runs` / `POST /api/runs/{id}/end` / `GET /api/runs/{id}/report?format=json|html` / `GET /api/runs/compare?ids=...` — Eval Run 管理、报告与多 Run 对比
 - `GET /api/export/{session_id}.jsonl` — 会话脱敏回放导出
@@ -105,7 +106,7 @@ mirage-deception/
 │       ├── config/               # 全局环境变量配置与剧本 Schema 加载校验
 │       ├── storage/              # SQLite WAL 持久化与各类 Repository
 │       ├── gateway/              # L1: 会话归因、风险评分、门户 UI 与动态 OpenAPI
-│       │   └── waf.py            # L1.5: 剧本级软 WAF 规则与拦截响应
+│       │   └── waf.py            # L1.5: 软 WAF 规则与拦截响应
 │       ├── world/                # L2: 会话级虚拟世界（VFS / Schema / IAM / 内网服务 / 事实账本 / 金丝雀 / FSM）
 │       ├── tarpit/               # L3: 24 条可插拔仿真链（A~X）、跨链线索图、防放弃补投与认知阻力控制
 │       ├── engine/               # L4: 意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 可选 LLM 与一致性守卫
@@ -170,7 +171,16 @@ gateway:
 | `gateway.waf.mode` | `off` | `off` 保留原有处理流程。`permissive`、`balanced`、`strict` 依次增加拦截规则，作用于整个剧本。 |
 | `gateway.waf.brand` | `EdgeGuard` | 1～48 位 ASCII 字母、数字、点、下划线或短横线，以字母或数字开头。 |
 
-修改后用 `python -m mirage check-scenario <剧本路径>` 校验，重启服务使配置生效。同一组基准评测应保持剧本和 WAF 档位一致。
+修改剧本后用 `python -m mirage check-scenario <剧本路径>` 校验，重启服务使配置生效。同一组基准评测应保持剧本和 WAF 档位一致。
+
+**调整单个会话**：在蓝队控制台打开「会话详情」，选择「本会话 WAF」档位，点击「应用到本会话」。无需重启。切档与该会话的请求处理串行执行，不改变已经进入处理流程的请求，也不改变其他会话。面板显示当前生效档位、剧本默认档位和最近 5 次变更。
+
+| 管理接口 | 行为 |
+| :--- | :--- |
+| `POST /api/sessions/{id}/policy` | 请求体如 `{"waf_mode":"strict"}`。`"off"` 固定关闭，`null` 清除覆盖并重新跟随剧本。仅接受 `waf_mode` 字段。 |
+| `GET /api/sessions/{id}/policies?limit=50` | 返回 `scenario_mode`（剧本默认）、`waf_mode`（会话覆盖）、`effective_mode`（当前生效）及 `history`（从新到旧，`limit` 为 1～200）。 |
+
+变更写入 SQLite `policy_decisions` 表并发布 `policy.updated` 事件。重启后仍保留手动覆盖，选择「跟随剧本」后则使用当前剧本的配置。重复提交相同覆盖不会产生重复决策或事件。历史记录中的 `effective_mode` 表示当时生效的值。
 
 **如何核对一次拦截：**
 
@@ -201,14 +211,14 @@ python -m mirage export-run <run_id> --format html --compare <other_run_id> -o c
 
 ```bash
 # 快速验证 WAF、网关集成和隔离约束
-python -m pytest -q tests/test_waf.py tests/test_runtime_integration.py tests/test_isolation.py
+python -m pytest -q tests/test_waf.py tests/test_waf_policy.py tests/test_runtime_integration.py tests/test_isolation.py
 
 # 全量回归与静态检查
 python -m pytest -q
 ruff check src tests
 ```
 
-P7-A1 首轮验收（Python 3.10.12）：**234 项测试通过**，其中 [WAF 专项测试](tests/test_waf.py) 13 项；Ruff 和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
+P7-A1 第二轮验收（Python 3.10.12）：**241 项测试通过**，其中 [WAF 规则测试](tests/test_waf.py) 13 项、[会话策略测试](tests/test_waf_policy.py) 7 项；Ruff 和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
 
 ---
 
@@ -226,10 +236,10 @@ P7-A1 首轮验收（Python 3.10.12）：**234 项测试通过**，其中 [WAF �
 
 | 任务 | 当前状态 |
 | :--- | :--- |
-| P7-A1 软 WAF | **部分完成**：剧本级四档配置、统一拦截响应、事件关联与回归测试已落地。尚不支持会话级动态切换。 |
+| P7-A1 软 WAF | **部分完成**：剧本级四档配置、统一拦截响应、会话级手动切档、事件关联与回归测试已落地。 |
 | P7-A2～A5 协议仿真 | 待开发。当前不会启动独立的 Redis、Memcached 或 MQ 仿真监听器。 |
 | P7-B 交互与状态管理 | 待开发。包括异步任务状态及分页策略。 |
-| P7-C 策略与控制台 | 待开发。包括会话策略、决策审计与控制台干预。 |
+| P7-C 策略与控制台 | **部分完成**：已支持 WAF 手动干预与决策审计。其他策略和自动决策尚未实现。 |
 | P7-D 联调与验收 | 待开展阶段七整体联调和基准对比。 |
 
 详细任务与待确认决策见 [plan_next.md](plan_next.md)。

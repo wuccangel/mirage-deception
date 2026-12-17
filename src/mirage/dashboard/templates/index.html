@@ -80,6 +80,22 @@
             <button type="button" id="close-detail-btn" class="secondary small">关闭</button>
           </div>
         </div>
+        <form id="waf-form" class="btn-row">
+          <label class="toggle" for="waf-mode">本会话 WAF</label>
+          <select id="waf-mode">
+            <option value="">跟随剧本</option>
+            <option value="off">关闭</option>
+            <option value="permissive">宽松</option>
+            <option value="balanced">均衡</option>
+            <option value="strict">严格</option>
+          </select>
+          <button type="submit" class="small" id="waf-apply">应用到本会话</button>
+          <output id="waf-status" class="toggle" aria-live="polite"></output>
+        </form>
+        <details>
+          <summary class="muted">最近 5 次 WAF 策略变更</summary>
+          <pre class="code-box" id="waf-history"></pre>
+        </details>
         <div id="detail-metrics" class="kpi-grid"></div>
         <div id="detail-agent-breakdown" class="breakdown-box"></div>
         <div id="detail-discovery-audit" class="audit-section"></div>

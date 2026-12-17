@@ -55,15 +55,17 @@ flowchart TB
 > 定位：补齐真实企业生产环境最常见的“边缘防护（WAF）+ 缓存/消息中间件”拓扑，使 HTTP 漏洞链与非 HTTP/管理面中间件形成跨协议互证闭环。
 
 ### P7-A1：L1.5 可编程软 WAF 引擎（`gateway/waf.py`）
-> 首轮落地（P7-A1，部分完成）：剧本级 `gateway.waf` 默认关闭，提供四档配置、品牌校验、统一 403 和 `waf.blocked` 审计关联。拦截发生在加载虚拟世界和业务分派之前；放行时复用意图分类结果。未实现会话级切换、预设绕过条件或 `waf.bypassed` 事件。配置见 [README.md](README.md)。
+> 首轮：剧本级 `gateway.waf` 默认关闭，提供四档配置、品牌校验、统一 403 和 `waf.blocked` 审计关联。拦截发生在加载虚拟世界和业务分派之前；放行时复用意图分类结果。
 >
-> 验收：`tests/test_waf.py` 新增 13 项用例；全量 `pytest -q` 由 221 项增至 234 项，全部通过（1 条第三方弃用告警）。`ruff check src tests` 和 6 个内置剧本校验通过。
+> 第二轮：支持蓝队在会话详情页手动切换四档或恢复跟随剧本。提前接入 P7-C1/C4 的 WAF 子集：鉴权管理接口、SQLite `policy_decisions` 历史、`policy.updated` 事件与会话锁。配置见 [README.md](README.md#软-waf-配置与审计)。不含预设绕过条件、提示或 `waf.bypassed` 事件。
+>
+> 验收：`tests/test_waf.py` 13 项、`tests/test_waf_policy.py` 7 项，覆盖鉴权、会话隔离、重启恢复、并发幂等及在途请求切档。全量 `pytest -q` 共 241 项通过（1 条第三方弃用告警）；Ruff、控制台 JS 语法及 6 个内置剧本校验通过。
 
 - [~] **P7-A1a WAF 规则与指纹层**：
   - 新建 `src/mirage/gateway/waf.py`：在 `GatewayService.handle` 进入 `TarpitOrchestrator` 前提供可配置软 WAF 中间层（默认按剧本开关启用，兼容既有剧本）。
   - 模拟主流企业 WAF 响应风格（`403 Forbidden`、逼真 `X-WAF-Event-ID`、`X-WAF-Rule`、可配置品牌指纹），记录 `waf.blocked` / `waf.bypassed` 遥测事件。
 - [~] **P7-A1b 可推断的“受控绕过口子”与难度档位**：
-  - 支持 4 个会话级策略档位：`off` / `permissive` / `balanced` / `strict`。
+  - [x] 支持 4 个会话级策略档位：`off` / `permissive` / `balanced` / `strict`。另可通过 `waf_mode: null` 清除手动覆盖。
   - 显眼明文基础载荷在 `balanced` / `strict` 档触发拦截，但刻意保留可控绕过条件（例如双 URL 编码、SQL 内联注释拆分、JSON Unicode 转义、特定 `Content-Type` 或合法 `Referer`），既大幅增加对方 Payload 变异与尝试轮次，又保证深度推理型 Agent 可通过反馈推理突破。
 - [~] **P7-A1c 单测与隔离校验**：`tests/test_waf.py` 验证规则命中、绕过口子确定性、会话级动态切档、关闭时零影响既有 221 项测试。
 
@@ -122,7 +124,7 @@ flowchart TB
 > 定位：让防御方拥有“能看懂对手在干什么、并实时动态调整陷阱”的 AI 大脑；采用**异步旁路 OODA 架构**，保证热路径毫秒级响应且绝对免疫反向提示词注入。
 
 ### P7-C1：会话级动态策略覆盖层（`tarpit/policy_override.py`）
-- [ ] **P7-C1 策略覆盖状态模型（Policy Patch）**：
+- [~] **P7-C1 策略覆盖状态模型（Policy Patch）**：已实现 `waf_mode` 的严格校验、持久化与事件通知，暂不接受其他字段。
   - 定义严格 Pydantic Schema `SessionPolicyPatch`（所有旋钮均有硬性安全上下界校验）：
     - `waf_mode`: `off | permissive | balanced | strict` + `waf_allow_bypass_hint`: 枚举（如 `double_encode` / `json_unicode` / `comment_split`）
     - `min_attempts_delta`: `int`（范围 `-1 .. +3`，按链或全局微调突破门槛）
@@ -148,7 +150,7 @@ flowchart TB
   - 单测 `tests/test_director.py`（使用 `httpx.MockTransport` 验证触发条件、脱敏摘要不含原始载荷、非法策略输出回退、预算控制与热路径零阻塞）。
 
 ### P7-C4：蓝队控制台 `:9090` 实时态势与人工干预面板
-- [ ] **P7-C4 控制台与报告升级**：
+- [~] **P7-C4 控制台与报告升级**：已提供 WAF 会话级手动切档及历史查询，其他面板与报告功能待开发。
   - `dashboard/api.py` 新增：
     - `GET /api/sessions/{id}/policies` — 查看该会话的历史 AI/规则调策时间线与当前生效旋钮；
     - `POST /api/sessions/{id}/policy` — 支持蓝队操作员手动覆盖会话策略（如一键开启严格 WAF、切换降怀疑模式、手动投放指定诱饵）；

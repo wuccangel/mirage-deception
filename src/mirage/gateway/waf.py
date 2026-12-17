@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from mirage.config.scenario import WafMode
 from mirage.core.http import ShellResponse
 from mirage.core.shaping import Shaper
-from mirage.core.types import Intent
+from mirage.core.types import Intent, WafMode
 
 # Cumulative profiles. Rule identifiers are stable public references, not
 # expressions or user data. Classification order breaks ties deterministically.

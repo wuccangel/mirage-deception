@@ -8,7 +8,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from mirage.core.types import SeedScope
+from mirage.core.types import SeedScope, WafMode
 
 
 class _Strict(BaseModel):
@@ -76,9 +76,6 @@ class TripwireCfg(_Strict):
     match: str
     weight: float = Field(..., gt=0)
     label: str = ""
-
-
-WafMode = Literal["off", "permissive", "balanced", "strict"]
 
 
 class WafCfg(_Strict):

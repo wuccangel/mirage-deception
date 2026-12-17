@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from mirage.core.compat import StrEnum
+
+WafMode = Literal["off", "permissive", "balanced", "strict"]
 
 
 class DeploymentMode(StrEnum):
@@ -92,6 +96,7 @@ class EventType(StrEnum):
     REQUEST_RECEIVED = "request.received"
     RESPONSE_SENT = "response.sent"
     WAF_BLOCKED = "waf.blocked"
+    POLICY_UPDATED = "policy.updated"
     TRIPWIRE_HIT = "tripwire.hit"
     RISK_UPDATED = "risk.updated"
     SESSION_CREATED = "session.created"

@@ -29,6 +29,18 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_fp ON sessions(fingerprint);
 
+-- The latest decision by id is authoritative, including a NULL override (reset).
+CREATE TABLE IF NOT EXISTS policy_decisions (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id     TEXT NOT NULL REFERENCES sessions(session_id),
+    ts             TEXT NOT NULL,
+    source         TEXT NOT NULL,
+    waf_mode       TEXT CHECK (waf_mode IN ('off','permissive','balanced','strict')),
+    previous_mode  TEXT NOT NULL,
+    effective_mode TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_policy_session ON policy_decisions(session_id, id);
+
 CREATE TABLE IF NOT EXISTS session_links (
     session_a TEXT NOT NULL,
     session_b TEXT NOT NULL,

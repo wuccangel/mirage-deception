@@ -42,7 +42,7 @@ body {
 .muted { color: var(--muted); font-size: 12px; }
 
 .auth-form { display: flex; gap: 8px; align-items: center; }
-input[type="text"], input[type="password"], textarea {
+input[type="text"], input[type="password"], textarea, select {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);

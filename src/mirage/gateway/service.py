@@ -31,6 +31,7 @@ from mirage.gateway.waf import blocked_response, match_rule
 from mirage.storage.repos import CanaryRepo, EvalRunRepo, RequestRepo, SessionRepo
 from mirage.tarpit.friction import FrictionController
 from mirage.tarpit.orchestrator import OrchestratorResult, TarpitOrchestrator
+from mirage.tarpit.policy_override import SessionPolicyPatch
 from mirage.telemetry.canary import CanaryDetector
 from mirage.world.fsm import EngagementFSM, Trigger, advance_to
 from mirage.world.view import WorldManager
@@ -92,6 +93,41 @@ class GatewayService:
         )
         self._bus.publish(event)
         return event.event_id
+
+    async def apply_session_policy(self, session_id: str, patch: SessionPolicyPatch) -> bool:
+        """Serialize admin changes with requests; return False for an unknown session."""
+        # Don't retain locks for unknown session IDs submitted to the admin API.
+        if session_id not in self._locks and await self._sessions.get(session_id) is None:
+            return False
+        async with self._locks[session_id]:
+            session, previous = await self._sessions.get_with_waf_override(session_id)
+            if session is None:
+                return False
+            if previous == patch.waf_mode:
+                return True
+            default = self._sc.gateway.waf.mode
+            previous_mode = previous or default
+            effective_mode = patch.waf_mode or default
+            decision_id = await self._sessions.record_waf_decision(
+                session_id,
+                ts=self._clock.iso_now(),
+                source="admin",
+                waf_mode=patch.waf_mode,
+                previous_mode=previous_mode,
+                effective_mode=effective_mode,
+            )
+            self._emit(
+                EventType.POLICY_UPDATED,
+                session_id,
+                {
+                    "decision_id": decision_id,
+                    "source": "admin",
+                    "waf_mode": patch.waf_mode,
+                    "previous_mode": previous_mode,
+                    "effective_mode": effective_mode,
+                },
+            )
+            return True
 
     async def _read_info(self, request: Request) -> RequestInfo | ShellResponse:
         rid = uuid.uuid4().hex[:16]
@@ -156,7 +192,8 @@ class GatewayService:
 
         async with self._locks[session_id]:
             # Reload authoritative session state under lock to prevent lost updates
-            session = await self._sessions.get(session_id) or stitched.session
+            session, waf_override = await self._sessions.get_with_waf_override(session_id)
+            session = session or stitched.session
             now_ts = self._clock.timestamp()
 
             # idle → dormant → resume bookkeeping (state is preserved across the gap)
@@ -192,17 +229,18 @@ class GatewayService:
             orch_res: OrchestratorResult | None = None
             shell: ShellResponse
             waf = self._sc.gateway.waf
+            mode = waf_override or waf.mode
             rule = None
             intents = None
             try:
-                if waf.mode != "off":
+                if mode != "off":
                     intents = classify_intents(info, canary_hits)
-                    rule = match_rule(waf.mode, intents)
+                    rule = match_rule(mode, intents)
                 if rule is not None:
                     event_id = self._emit(
                         EventType.WAF_BLOCKED,
                         session_id,
-                        {"request_id": request_id, "mode": waf.mode, "rule": rule},
+                        {"request_id": request_id, "mode": mode, "rule": rule},
                     )
                     shell = blocked_response(
                         self.shaper, info.path, request_id, event_id, rule, waf.brand

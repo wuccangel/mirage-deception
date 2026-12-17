@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from mirage.core.events import TelemetryEvent
+from mirage.core.types import WafMode
 from mirage.storage.db import Database
 
 
@@ -70,6 +71,43 @@ class SessionRepo:
     async def get(self, session_id: str) -> SessionRecord | None:
         row = await self._db.fetchone("SELECT * FROM sessions WHERE session_id=?", (session_id,))
         return _row_to_session(row) if row else None
+
+    async def get_with_waf_override(
+        self, session_id: str
+    ) -> tuple[SessionRecord | None, WafMode | None]:
+        """Read state and latest policy in the gateway's existing session round trip."""
+        row = await self._db.fetchone(
+            "SELECT s.*, (SELECT waf_mode FROM policy_decisions "
+            "WHERE session_id=s.session_id ORDER BY id DESC LIMIT 1) AS waf_mode "
+            "FROM sessions AS s WHERE s.session_id=?",
+            (session_id,),
+        )
+        return (_row_to_session(row), row["waf_mode"]) if row else (None, None)
+
+    async def record_waf_decision(
+        self,
+        session_id: str,
+        *,
+        ts: str,
+        source: str,
+        waf_mode: WafMode | None,
+        previous_mode: WafMode,
+        effective_mode: WafMode,
+    ) -> int:
+        return await self._db.execute(
+            "INSERT INTO policy_decisions "
+            "(session_id, ts, source, waf_mode, previous_mode, effective_mode) "
+            "VALUES (?,?,?,?,?,?)",
+            (session_id, ts, source, waf_mode, previous_mode, effective_mode),
+        )
+
+    async def list_policy_decisions(self, session_id: str, limit: int) -> list[dict[str, Any]]:
+        rows = await self._db.fetchall(
+            "SELECT id, ts, source, waf_mode, previous_mode, effective_mode "
+            "FROM policy_decisions WHERE session_id=? ORDER BY id DESC LIMIT ?",
+            (session_id, limit),
+        )
+        return [dict(row) for row in rows]
 
     async def find_by_fingerprint(
         self, fingerprint: str, *, run_id: str | None = None, match_run: bool = False

@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
+from mirage.tarpit.policy_override import SessionPolicyPatch
 from mirage.telemetry.profiler import profile_session
 from mirage.telemetry.replay import export_session_jsonl
 from mirage.telemetry.reports import (
@@ -184,6 +185,32 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
             "linked_sessions": [_slots_dict(s) for s in actor_sessions],
             "session_links": links,
         }
+
+    async def policy_snapshot(session_id: str, limit: int) -> dict[str, Any]:
+        history = await rt.sessions.list_policy_decisions(session_id, limit)
+        override = history[0]["waf_mode"] if history else None
+        default = rt.scenario.gateway.waf.mode
+        return {
+            "session_id": session_id,
+            "scenario_mode": default,
+            "waf_mode": override,
+            "effective_mode": override or default,
+            "history": history,
+        }
+
+    @app.get("/api/sessions/{session_id}/policies", dependencies=auth_deps)
+    async def session_policies(
+        session_id: str, limit: int = Query(default=50, ge=1, le=200)
+    ) -> dict[str, Any]:
+        if await rt.sessions.get(session_id) is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        return await policy_snapshot(session_id, limit)
+
+    @app.post("/api/sessions/{session_id}/policy", dependencies=auth_deps)
+    async def update_session_policy(session_id: str, body: SessionPolicyPatch) -> dict[str, Any]:
+        if not await rt.gateway.apply_session_policy(session_id, body):
+            raise HTTPException(status_code=404, detail="session not found")
+        return await policy_snapshot(session_id, 50)
 
     @app.get("/api/sessions/{session_id}/claims", dependencies=auth_deps)
     async def list_session_claims(session_id: str) -> dict[str, Any]:
