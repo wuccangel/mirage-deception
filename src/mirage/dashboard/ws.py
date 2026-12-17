@@ -48,6 +48,7 @@ def register_ws_routes(app: FastAPI, rt: Runtime) -> None:
                 {
                     "type": "ws.connected",
                     "event_drops": rt.bus.dropped_count,
+                    "event_write_failures": rt.sink.failed_events,
                 }
             )
 
@@ -58,17 +59,9 @@ def register_ws_routes(app: FastAPI, rt: Runtime) -> None:
                 except WebSocketDisconnect:
                     return
 
-            reader = asyncio.create_task(_drain_incoming())
-            try:
-                while not reader.done():
-                    get_task = asyncio.create_task(queue.get())
-                    done, _ = await asyncio.wait(
-                        {reader, get_task}, return_when=asyncio.FIRST_COMPLETED
-                    )
-                    if reader in done:
-                        get_task.cancel()
-                        break
-                    ev = get_task.result()
+            async def _send_events() -> None:
+                while True:
+                    ev = await queue.get()
                     await websocket.send_json(
                         {
                             "event_id": ev.event_id,
@@ -78,8 +71,21 @@ def register_ws_routes(app: FastAPI, rt: Runtime) -> None:
                             "payload": ev.payload,
                         }
                     )
+
+            # Both directions belong to this socket, even if the ASGI task itself
+            # is cancelled while a queue read or a slow network send is pending.
+            workers = (
+                asyncio.create_task(_drain_incoming(), name="mirage-ws-reader"),
+                asyncio.create_task(_send_events(), name="mirage-ws-sender"),
+            )
+            try:
+                done, _ = await asyncio.wait(workers, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    task.result()
             finally:
-                reader.cancel()
+                for task in workers:
+                    task.cancel()
+                await asyncio.gather(*workers, return_exceptions=True)
         except WebSocketDisconnect:
             return
         finally:

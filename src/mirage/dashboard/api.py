@@ -66,7 +66,11 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
 
     @app.get("/healthz", dependencies=auth_deps)
     async def healthz() -> dict[str, Any]:
-        return {"status": "ok", "event_drops": rt.bus.dropped_count}
+        return {
+            "status": "ok",
+            "event_drops": rt.bus.dropped_count,
+            "event_write_failures": rt.sink.failed_events,
+        }
 
     @app.get("/api/protocols/status", dependencies=auth_deps)
     async def protocol_status() -> list[dict[str, Any]]:
@@ -173,6 +177,7 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
             "canaries_reused": len(reused),
             "active_runs": len(active_runs),
             "event_drops": rt.bus.dropped_count,
+            "event_write_failures": rt.sink.failed_events,
             "risk_distribution": risk_buckets,
             "chain_funnel": funnel,
             "recent_canary_alerts": reused[:15],

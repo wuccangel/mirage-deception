@@ -251,7 +251,8 @@
       ["已签发金丝雀", data.canaries_issued, ""],
       ["被重放金丝雀告警", data.canaries_reused, data.canaries_reused > 0 ? "alert" : ""],
       ["进行中评测批次", data.active_runs, ""],
-      ["事件队列丢弃数", data.event_drops, data.event_drops > 0 ? "alert" : ""],
+      ["订阅队列丢弃次数", data.event_drops, data.event_drops > 0 ? "alert" : ""],
+      ["写入失败批次涉及事件数", data.event_write_failures, data.event_write_failures > 0 ? "alert" : ""],
     ]
       .map(
         ([label, val, cls]) =>
