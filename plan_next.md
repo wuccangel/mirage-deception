@@ -70,10 +70,12 @@ flowchart TB
 - [~] **P7-A1c 单测与隔离校验**：`tests/test_waf.py` 验证规则命中、绕过口子确定性、会话级动态切档、关闭时零影响既有 221 项测试。
 
 ### P7-A2：协议级中间件仿真底座（`protocols/base.py`）
-- [ ] **P7-A2 统一协议接入与会话归因**：
+- [x] **P7-A2 统一协议接入与会话归因**：
   - 新建 `src/mirage/protocols/` 包，复用 `SessionStitcher`（按源 IP / 凭据金丝雀归并到同一 `actor_id` 与 `WorldView`）和 `EventBus`（新增 `protocol.connected` / `protocol.command` / `protocol.ceiling_hit` 事件类型）。
   - 在 `config/scenario.py` 与 `config/settings.py` 增加 `protocols` 配置项（端口默认关闭或仅显式开启，避免端口冲突；与 `Runtime.start()/stop()` 生命周期集成）。
   - 在 `tests/test_isolation.py` 明确 `protocols/` 依赖方向（仅允许依赖 `core`/`config`/`storage`/`world`/`telemetry` 事件类型，严禁真实磁盘写与子进程调用）。
+  - 实现说明：归因限制在当前 Eval Run 和活跃时间窗内，来源地址有歧义时隔离到协议专属会话。适配器仅允许回环地址，默认关闭；启动失败自动回滚，关闭时先停止适配器再关闭事件和存储服务。配置及状态说明见 [README.md](README.md#协议接入与状态)。
+  - 验收：新增 21 项测试，全量 `pytest -q` 262 项通过（1 条第三方弃用告警），Ruff、控制台 JS 语法及 6 套剧本校验通过。仅使用内存测试适配器，不包含 P7-A3～A5 监听器。
 
 ### P7-A3：Redis RESP 协议纯内存仿真（`protocols/redis_emu.py`，默认 `:6379`）
 - [ ] **P7-A3 内存 RESP 服务器**：
@@ -154,7 +156,7 @@ flowchart TB
   - `dashboard/api.py` 新增：
     - `GET /api/sessions/{id}/policies` — 查看该会话的历史 AI/规则调策时间线与当前生效旋钮；
     - `POST /api/sessions/{id}/policy` — 支持蓝队操作员手动覆盖会话策略（如一键开启严格 WAF、切换降怀疑模式、手动投放指定诱饵）；
-    - `GET /api/protocols/status` — 展示 Redis / Memcached / MQ 仿真监听端口状态与交互计数。
+    - [x] `GET /api/protocols/status` — P7-A2 已提供鉴权接口，分别返回配置、注册、运行状态与交互计数。
   - 前端面板新增“实时策略决策流（AI Director Log）”、“WAF 拦截/绕过统计”与“跨协议会话关联视图（HTTP ↔ Redis/MQ）”。
 
 ---

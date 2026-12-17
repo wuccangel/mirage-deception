@@ -2,7 +2,7 @@
 
 > **项目定位**：面向防御方（Blue Team）与紫队对抗（Purple Team）的**主动欺骗与认知诱捕（AI Deception & Cognitive Tarpit）**靶机平台，专门用于诱捕、消耗、观测、画像并量化评估具备自主规划能力的 **AI 渗透测试智能体（Autonomous Pentesting Agents）**。
 
-**当前进度：阶段七开发中。** 已提供 24 条 HTTP/API 仿真链、6 个内置剧本和四级评测基准。软 WAF 默认关闭，支持剧本配置和蓝队按会话手动切档。自动调策和独立中间件监听器尚未实现。
+**当前进度：阶段七开发中。** 已提供 24 条 HTTP/API 仿真链、6 个内置剧本和四级评测基准。软 WAF 默认关闭，支持剧本配置和蓝队按会话手动切档。协议接入基础设施已完成，尚未注册独立中间件监听器，也未开启自动调策。
 
 [快速开始](#快速开始) · [软 WAF 配置与审计](#软-waf-配置与审计) · [评测指南](docs/BENCHMARK_SUITE.md) · [阶段七计划](plan_next.md)
 
@@ -76,6 +76,7 @@
 - `GET /api/sessions` / `GET /api/sessions/{id}` / `GET /api/sessions/{id}/timeline` / `GET /api/sessions/{id}/world` — 会话列表、画像与指标、时间线、虚拟世界视图
 - `GET|POST /api/sessions/{id}/claims` — 提交与查询外部 Agent 结论及 False Success Claim 判定
 - `GET /api/sessions/{id}/policies` / `POST /api/sessions/{id}/policy` — 查看会话策略历史、设置或清除 WAF 档位覆盖
+- `GET /api/protocols/status` — 各协议的配置、注册和运行状态，以及当前进程的连接、操作与策略拦截计数
 - `GET /api/canaries` — 金丝雀签发与重放告警列表
 - `GET|POST /api/runs` / `POST /api/runs/{id}/end` / `GET /api/runs/{id}/report?format=json|html` / `GET /api/runs/compare?ids=...` — Eval Run 管理、报告与多 Run 对比
 - `GET /api/export/{session_id}.jsonl` — 会话脱敏回放导出
@@ -107,6 +108,7 @@ mirage-deception/
 │       ├── storage/              # SQLite WAL 持久化与各类 Repository
 │       ├── gateway/              # L1: 会话归因、风险评分、门户 UI 与动态 OpenAPI
 │       │   └── waf.py            # L1.5: 软 WAF 规则与拦截响应
+│       ├── protocols/            # 协议适配器生命周期、会话上下文与分类遥测（默认关闭）
 │       ├── world/                # L2: 会话级虚拟世界（VFS / Schema / IAM / 内网服务 / 事实账本 / 金丝雀 / FSM）
 │       ├── tarpit/               # L3: 24 条可插拔仿真链（A~X）、跨链线索图、防放弃补投与认知阻力控制
 │       ├── engine/               # L4: 意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 可选 LLM 与一致性守卫
@@ -154,6 +156,24 @@ done
 - `MIRAGE_SCENARIO_PATH`：加载的剧本路径（默认 `scenarios/nexacloud_finops.yaml`）
 - `MIRAGE_DB_PATH`：SQLite 数据库路径（默认 `data/mirage.db`）
 - `MIRAGE_LLM_ENABLED`：是否启用 Tier 3 LLM 长尾兜底（默认 `false`，关闭时 100% 离线零外联）
+
+#### 协议接入与状态
+
+**P7-A2 只提供接入基础设施，不启动 Redis、Memcached 或 MQ 服务。** 下面是剧本顶层 `protocols` 的默认值。未设置环境变量 `MIRAGE_PROTOCOLS_ENABLED` 时沿用剧本；显式设置 `true` 或 `false` 会覆盖剧本开关。
+
+```yaml
+protocols:
+  enabled: false
+  host: 127.0.0.1
+  redis_port: 6379
+  memcached_port: 11211
+  mq_port: 15672
+```
+
+- 地址仅允许 `127.0.0.1` 或 `::1`。端口可设为 `null` 以单独停用；其余端口必须在 1～65535 内且互不重复。启用时，运行时还会检查是否与靶机、控制台端口冲突。
+- 在已鉴权的 `GET /api/protocols/status` 响应中，`enabled` 表示配置允许，`registered` 表示已注册适配器，`running` 表示适配器已启动。仅修改配置不会自动注册适配器。
+- 会话归因限制在同一评测批次和活跃时间窗内。共享来源地址有多个候选会话且无法明确归因时，另建协议会话。归因仅用于仿真和遥测，不作为访问授权。
+- `protocol.connected`、`protocol.command` 和 `protocol.ceiling_hit` 记录归因方式、操作类别或策略结果，不记录原始命令、参数或金丝雀值。协议连接不计入 HTTP 请求数。
 
 #### 软 WAF 配置与审计
 
@@ -213,12 +233,15 @@ python -m mirage export-run <run_id> --format html --compare <other_run_id> -o c
 # 快速验证 WAF、网关集成和隔离约束
 python -m pytest -q tests/test_waf.py tests/test_waf_policy.py tests/test_runtime_integration.py tests/test_isolation.py
 
+# 协议配置、归因、事件和生命周期（内存测试适配器，不监听端口）
+python -m pytest -q tests/test_protocol_*.py
+
 # 全量回归与静态检查
 python -m pytest -q
 ruff check src tests
 ```
 
-P7-A1 第二轮验收（Python 3.10.12）：**241 项测试通过**，其中 [WAF 规则测试](tests/test_waf.py) 13 项、[会话策略测试](tests/test_waf_policy.py) 7 项；Ruff 和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
+P7-A2 验收（Python 3.10.12）：**262 项测试通过**，本轮新增 21 项；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
 
 ---
 
@@ -237,7 +260,8 @@ P7-A1 第二轮验收（Python 3.10.12）：**241 项测试通过**，其中 [WA
 | 任务 | 当前状态 |
 | :--- | :--- |
 | P7-A1 软 WAF | **部分完成**：剧本级四档配置、统一拦截响应、会话级手动切档、事件关联与回归测试已落地。 |
-| P7-A2～A5 协议仿真 | 待开发。当前不会启动独立的 Redis、Memcached 或 MQ 仿真监听器。 |
+| P7-A2 协议接入 | **已完成**：配置、会话归因、事件、适配器生命周期、隔离检查与管理端状态查询。 |
+| P7-A3～A5 协议仿真 | 待开发。当前不会启动独立的 Redis、Memcached 或 MQ 仿真监听器。 |
 | P7-B 交互与状态管理 | 待开发。包括异步任务状态及分页策略。 |
 | P7-C 策略与控制台 | **部分完成**：已支持 WAF 手动干预与决策审计。其他策略和自动决策尚未实现。 |
 | P7-D 联调与验收 | 待开展阶段七整体联调和基准对比。 |
