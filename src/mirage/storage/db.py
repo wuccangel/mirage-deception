@@ -44,11 +44,18 @@ class Database:
             raise RuntimeError("Database is not connected")
         return self._conn
 
-    async def execute(self, sql: str, params: Iterable[Any] = ()) -> int:
+    async def _write(self, sql: str, params: Iterable[Any]) -> aiosqlite.Cursor:
         async with self._lock:
             cur = await self.conn.execute(sql, tuple(params))
             await self.conn.commit()
-            return cur.lastrowid or 0
+            return cur
+
+    async def execute(self, sql: str, params: Iterable[Any] = ()) -> int:
+        return (await self._write(sql, params)).lastrowid or 0
+
+    async def execute_count(self, sql: str, params: Iterable[Any] = ()) -> int:
+        """Return the affected row count, including zero for conditional no-ops."""
+        return (await self._write(sql, params)).rowcount
 
     async def executemany(self, sql: str, seq: Iterable[Iterable[Any]]) -> None:
         async with self._lock:

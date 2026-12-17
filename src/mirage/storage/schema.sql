@@ -42,6 +42,18 @@ CREATE TABLE IF NOT EXISTS policy_decisions (
 );
 CREATE INDEX IF NOT EXISTS idx_policy_session ON policy_decisions(session_id, id);
 
+-- Virtual report exports store schedule metadata only, never request or result data.
+CREATE TABLE IF NOT EXISTS async_jobs (
+    job_id        TEXT PRIMARY KEY,
+    session_id    TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    created_ms    INTEGER NOT NULL,
+    interval_ms   INTEGER NOT NULL CHECK (interval_ms > 0),
+    expires_ms    INTEGER NOT NULL CHECK (expires_ms > created_ms),
+    observed_step INTEGER NOT NULL DEFAULT 0 CHECK (observed_step >= 0)
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_owner ON async_jobs(session_id, expires_ms);
+CREATE INDEX IF NOT EXISTS idx_jobs_expiry ON async_jobs(expires_ms);
+
 CREATE TABLE IF NOT EXISTS session_links (
     session_a TEXT NOT NULL,
     session_b TEXT NOT NULL,
