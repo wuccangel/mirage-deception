@@ -21,6 +21,7 @@ from mirage.protocols.memcached_emu import MemcachedAdapter
 from mirage.protocols.mq_emu import MQAdapter
 from mirage.protocols.redis_emu import RedisAdapter
 from mirage.storage.db import Database
+from mirage.storage.jobs import JobRepo
 from mirage.storage.repos import (
     CanaryRepo,
     ChainProgressRepo,
@@ -33,6 +34,7 @@ from mirage.storage.repos import (
     RequestRepo,
     SessionRepo,
 )
+from mirage.tarpit.async_jobs import AsyncJobs
 from mirage.tarpit.chains import default_chains
 from mirage.tarpit.orchestrator import TarpitOrchestrator
 from mirage.telemetry.sink import EventSink
@@ -65,6 +67,7 @@ class Runtime:
         self.eval_runs = EvalRunRepo(self.db)
         self.claims = ClaimRepo(self.db)
         self.sink = EventSink(self.bus, self.events)
+        self.jobs = AsyncJobs(self.scenario.async_jobs, JobRepo(self.db), self.clock, self.bus)
         self.worlds = WorldManager(
             self.scenario, self.clock, self.bus, self.facts, self.deltas, self.canaries
         )
@@ -117,6 +120,7 @@ class Runtime:
     async def start(self) -> None:
         try:
             await self.db.connect()
+            await self.jobs.cleanup()
             await self.worlds.load_canaries()
             self.sink.start()
             await self.protocols.start()

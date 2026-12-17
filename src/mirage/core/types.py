@@ -103,6 +103,8 @@ class EventType(StrEnum):
     RESPONSE_SENT = "response.sent"
     WAF_BLOCKED = "waf.blocked"
     POLICY_UPDATED = "policy.updated"
+    JOB_CREATED = "job.created"
+    JOB_STATE_CHANGED = "job.state_changed"
     PROTOCOL_CONNECTED = "protocol.connected"
     PROTOCOL_COMMAND = "protocol.command"
     PROTOCOL_CEILING_HIT = "protocol.ceiling_hit"

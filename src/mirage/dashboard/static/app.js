@@ -67,6 +67,8 @@
     "response.sent": "已响应",
     "waf.blocked": "WAF 拦截",
     "policy.updated": "会话策略更新",
+    "job.created": "导出作业已创建",
+    "job.state_changed": "导出作业状态更新",
     "protocol.connected": "协议连接",
     "protocol.command": "协议操作",
     "protocol.ceiling_hit": "协议策略拦截",
