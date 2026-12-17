@@ -9,6 +9,7 @@ build/
 *.egg-info/
 
 # Local runtime & database
+/artifacts/
 /data/
 *.db
 *.db-shm

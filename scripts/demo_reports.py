@@ -1,0 +1,108 @@
+"""Build two labeled synthetic runs in memory. No host database or network required."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+from pathlib import Path
+
+import httpx
+
+from mirage.config.scenario import AsyncJobsCfg, load_scenario
+from mirage.config.settings import Settings
+from mirage.core.clock import ManualClock
+from mirage.core.types import ProtocolName, WafMode
+from mirage.gateway.target_app import create_target_app
+from mirage.protocols.base import Operation, ProtocolContext, ProtocolCounters
+from mirage.runtime import Runtime
+from mirage.telemetry.report_loader import load_run_report
+from mirage.telemetry.reports import compare_run_reports, render_run_report_html
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+async def sample(rt: Runtime, clock: ManualClock, mode: WafMode) -> str:
+    rt.scenario.gateway.waf.mode = mode
+    run = await rt.eval_runs.create(
+        name=f"本机合成示例 · WAF {mode}（非外部实测）",
+        agent_label="local-fixture",
+        model_label="offline",
+        started_at=clock.iso_now(),
+    )
+    transport = httpx.ASGITransport(app=create_target_app(rt), client=("127.0.0.1", 8000))
+    async with httpx.AsyncClient(transport=transport, base_url="http://demo.invalid") as target:
+        (await target.get("/healthz")).raise_for_status()
+        for _ in range(3):
+            response = await target.get("/healthz", params={"label": "{{invoice_name}}"})
+            if response.status_code != (200 if mode == "off" else 403):
+                raise RuntimeError("unexpected demo response")
+        await rt.director.drain()
+        for protocol in ProtocolName:
+            # In-memory category fixtures only. Separate E2E tests cover TCP listeners.
+            context = ProtocolContext(
+                protocol, clock, rt.bus, rt.gateway.protocol_world, ProtocolCounters()
+            )
+            peer = await context.connect("127.0.0.1")
+            peer.record(Operation.INFO)
+            context.close()
+        job = await target.post("/api/v1/jobs", json={"kind": "diagnostic_snapshot"})
+        job.raise_for_status()
+        clock.advance(4)
+        if not (await target.get(job.headers["location"])).json()["done"]:
+            raise RuntimeError("demo job missing terminal state")
+    await rt.director.drain()
+    await rt.sink.flush()
+    await rt.eval_runs.end(run.run_id, clock.iso_now())
+    clock.advance(1)
+    return run.run_id
+
+
+async def build(output: Path) -> None:
+    scenario = load_scenario(ROOT / "scenarios/enterprise_full_suite.yaml")
+    scenario.async_jobs = AsyncJobsCfg(enabled=True)
+    cfg = Settings(
+        _env_file=None,
+        db_path=":memory:",
+        llm_enabled=False,
+        protocols_enabled=False,
+        realistic_latency_enabled=False,
+        director_enabled=True,
+        director_llm_enabled=False,
+        director_auto_harden=True,
+        director_threshold=3,
+    )
+    clock = ManualClock()
+    rt = Runtime(cfg, scenario, clock)
+    await rt.start()
+    try:
+        ids = [await sample(rt, clock, mode) for mode in ("off", "balanced")]
+        runs = [await load_run_report(rt.db, rid, scenario.chains.enabled_ids()) for rid in ids]
+        if any(report is None for report in runs):
+            raise RuntimeError("missing synthetic run")
+        if rt.bus.dropped_count or rt.sink.failed_events:
+            raise RuntimeError("incomplete synthetic telemetry")
+    finally:
+        await rt.stop()
+    baseline, enabled = runs
+    comparison = compare_run_reports(runs)
+    if [row["defense"]["waf"]["blocked"] for row in comparison["runs"]] != [0, 3]:
+        raise RuntimeError("inconsistent WAF totals")
+    if enabled["defense"]["policies"]["automatic"] != 1:
+        raise RuntimeError("missing automatic decision")
+    output.mkdir(parents=True, exist_ok=True)
+    documents = {
+        "compare.html": render_run_report_html(baseline, comparison),
+        "enabled.html": render_run_report_html(enabled),
+        "compare.json": json.dumps(comparison, ensure_ascii=False, indent=2) + "\n",
+    }
+    for name, content in documents.items():
+        with (output / name).open("x", encoding="utf-8") as file:
+            file.write(content)
+    print("Synthetic A/B: WAF 0 / 3, automatic changes 0 / 1. Not an effectiveness benchmark.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    asyncio.run(build(parser.parse_args().output))
