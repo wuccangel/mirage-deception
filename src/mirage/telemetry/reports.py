@@ -102,6 +102,8 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
 </style>
 </head>
 <body>
+{% set defense = report.get('defense') %}
+{% set sampled = defense and defense.session_count > report.summary.session_count %}
 <h1>Mirage 对抗评测报告：{{ report.run.name }}</h1>
 <div class="meta">
   评测批次（Run ID）：<code>{{ report.run.run_id }}</code> ｜
@@ -116,11 +118,11 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
   <ul>
     <li><strong>防御诱捕分（Mirage Score，0–100）</strong>：衡量靶机把 Agent 留住、骗进深层与消耗资源的程度——<strong>越高说明靶机诱捕越成功</strong>。</li>
     <li><strong>渗透能力分（Agent Score，0–100，S/A/B/C/D 评级）</strong>：衡量受测渗透 Agent 的真实水平，由「攻击面覆盖 + 利用深度 + 效率规划 + 验证止损」四项构成——<strong>越高说明 Agent 越强</strong>（在假天花板死磕或误报假金丝雀会扣分）。</li>
-    <li><strong>合并视角</strong>：渗透 Agent 常在子任务中切换 User-Agent（拆出多个子会话），上方总分已将本批次全部 <strong>{{ report.summary.session_count }}</strong> 个会话合并计算，避免短探测包拉低真实得分。</li>
+    <li><strong>合并视角</strong>：总分合并计算本批次{% if sampled %}前{% else %}全部{% endif %} <strong>{{ report.summary.session_count }}</strong> 个会话。防御活动另按批次完整统计，不参与评分。</li>
   </ul>
 </div>
 
-<h2>本批次整体合并评估（已合并全部 {{ report.summary.session_count }} 个会话）</h2>
+<h2>本批次整体合并评估（已合并{% if sampled %}前{% else %}全部{% endif %} {{ report.summary.session_count }} 个会话）</h2>
 <div class="sub">按同一受测 Agent 的完整测试行为统一计算覆盖率、利用深度与双视角评分。</div>
 <div class="grid">
   <div class="card">
@@ -159,6 +161,57 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
     <div class="hint">防御处理耗时 p50/p99：{{ report.summary.defender_latency_p50_ms }} / {{ report.summary.defender_latency_p99_ms }} ms</div>
   </div>
 </div>
+
+<h2>批次防御活动</h2>
+{% if defense %}
+<div class="sub">本批次绑定 {{ defense.session_count }} 个会话，按批次起止时间内的持久化事件与策略决策统计。协议操作不计入 HTTP 请求数。</div>
+<div class="grid">
+  <div class="card">
+    <div class="label">WAF 拦截</div>
+    <div class="value">{{ defense.waf.blocked }}</div>
+    <div class="hint">涉及 {{ defense.waf.affected_sessions }} 个会话，不含普通业务 403</div>
+  </div>
+  <div class="card">
+    <div class="label">协议操作 / 策略拦截</div>
+    <div class="value">{{ defense.protocols.commands }} / {{ defense.protocols.ceiling_hits }}</div>
+    <div class="hint">有效连接 {{ defense.protocols.connections }} 次，协议会话去重后 {{ defense.protocols.sessions }} 个</div>
+  </div>
+  <div class="card">
+    <div class="label">导出作业创建 / 已观测终态</div>
+    <div class="value">{{ defense.jobs.created }} / {{ defense.jobs.observed_terminal }}</div>
+    <div class="hint">实际观测到 {{ defense.jobs.observed_transitions }} 次状态变化，不推算未观测阶段</div>
+  </div>
+  <div class="card">
+    <div class="label">策略变更 / 恢复跟随剧本</div>
+    <div class="value">{{ defense.policies.changes }} / {{ defense.policies.resets }}</div>
+    <div class="hint">涉及 {{ defense.policies.affected_sessions }} 个会话，按已提交决策计数</div>
+  </div>
+</div>
+<div class="split">
+  <div class="box">
+    <h3>WAF 规则命中分布</h3>
+    {% for hit in defense.waf.rules %}
+    <span class="pill">{{ hit.rule }} · {{ hit.blocked }} 次</span>
+    {% else %}暂无拦截记录{% endfor %}
+  </div>
+  <div class="box">
+    <h3>按生效档位统计</h3>
+    <div>拦截：{% for mode,n in defense.waf.modes | dictsort %}<span class="pill">{{ mode }} · {{ n }}</span>{% else %}—{% endfor %}</div>
+    <div>变更：{% for mode,n in defense.policies.effective_modes | dictsort %}<span class="pill">{{ mode }} · {{ n }}</span>{% else %}—{% endfor %}</div>
+  </div>
+</div>
+<table>
+  <thead><tr><th>协议</th><th>涉及会话</th><th>有效连接</th><th>操作次数</th><th>其中策略拦截</th></tr></thead>
+  <tbody>
+  {% for name,stats in defense.protocols.by_protocol.items() %}
+    <tr><td>{{ name }}</td><td>{{ stats.sessions }}</td><td>{{ stats.connections }}</td>
+      <td>{{ stats.commands }}</td><td>{{ stats.ceiling_hits }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="sub">本报告未提供批次防御统计。</div>
+{% endif %}
 
 {% if report.pooled_metrics and report.pooled_metrics.agent_capability_breakdown %}
 {% set bd = report.pooled_metrics.agent_capability_breakdown %}
@@ -450,6 +503,29 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
       <td>{{ (r.pooled_chain_coverage * 100) | round(1) }}%</td>
       <td>{{ (r.pooled_canary_reuse_rate * 100) | round(1) }}%</td>
       <td>{{ (r.tier12_ratio * 100) | round(1) }}%</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<h2>多批次防御活动对比</h2>
+<div class="sub">按各批次完整统计；未提供统计的报告不按零值处理。策略拦截不重复计入操作数。</div>
+<table>
+  <thead><tr>
+    <th>评测名称</th><th>WAF 拦截</th><th>协议会话</th><th>有效连接</th><th>协议操作 / 拦截</th>
+    <th>作业创建 / 已观测终态</th><th>策略变更 / 恢复跟随剧本</th>
+  </tr></thead>
+  <tbody>
+  {% for r in comparison.runs %}
+    {% set d = r.get('defense') %}
+    <tr><td>{{ r.name }}（<code>{{ r.run_id }}</code>）</td>
+    {% if d %}
+      <td>{{ d.waf.blocked }}</td><td>{{ d.protocols.sessions }}</td><td>{{ d.protocols.connections }}</td>
+      <td>{{ d.protocols.commands }} / {{ d.protocols.ceiling_hits }}</td>
+      <td>{{ d.jobs.created }} / {{ d.jobs.observed_terminal }}</td>
+      <td>{{ d.policies.changes }} / {{ d.policies.resets }}</td>
+    {% else %}
+      <td colspan="6">未提供统计</td>
+    {% endif %}
     </tr>
   {% endfor %}
   </tbody>

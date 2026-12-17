@@ -1,7 +1,7 @@
 """Defense report contract and backwards-compatible comparison semantics."""
 
 from mirage.storage.run_activity import run_activity_counts
-from mirage.telemetry.reports import build_run_report, compare_run_reports
+from mirage.telemetry.reports import build_run_report, compare_run_reports, render_run_report_html
 
 
 def _run(rid):
@@ -73,3 +73,18 @@ def test_legacy_report_in_comparison_is_unavailable_not_zero():
     assert comparison["runs"][0]["defense"] == current["defense"]
     assert comparison["runs"][1]["defense"] is None
     assert comparison["leaders"]["highest_mirage_score_run_id"] == "one"
+    html = render_run_report_html(current, comparison=comparison)
+    assert "多批次防御活动对比" in html and 'colspan="6">未提供统计' in html
+    assert "本报告未提供批次防御统计" in render_run_report_html(legacy)
+
+
+def test_html_escapes_labels_and_distinguishes_score_scope():
+    counts = _counts()
+    counts["waf_rules"] = {"<untrusted>": 3}
+    report = build_run_report(_run("one"), [], defense_counts=counts)
+    html = render_run_report_html(report)
+    assert "<untrusted>" not in html and "&lt;untrusted&gt;" in html
+    assert "本批次绑定 501 个会话" in html
+    assert "已合并前 0 个会话" in html
+    assert "协议会话去重后 2 个" in html
+    assert "实际观测到 3 次状态变化" in html

@@ -79,3 +79,19 @@ async def test_run_json_matches_offline_export_and_comparison(rt, client, admin,
     assert comparison["runs"][1]["defense"]["session_count"] == 0
     offline = json.loads(await _export(rt, primary, other, "json", tmp_path / "report.json"))
     assert offline == data
+
+
+async def test_html_matches_api_offline_and_standalone_compare(rt, client, admin, clock, tmp_path):
+    primary, other = await _seed(rt, client, admin, clock)
+    response = await admin.get(f"/api/runs/{primary}/report?format=html&compare_with={other}")
+    assert response.status_code == 200
+    html = response.text
+    assert "批次防御活动" in html and "多批次防御活动对比" in html
+    assert "W202 · 1 次" in html and "strict · 1" in html
+    assert "Example &lt;Alpha&gt;" in html and "Example <Alpha>" not in html
+    assert "实际观测到 1 次状态变化" in html
+    assert "协议会话去重后 1 个" in html
+    comparison = await admin.get(f"/api/runs/compare?ids={primary},{other}&format=html")
+    assert comparison.text == html
+    offline = await _export(rt, primary, other, "html", tmp_path / "report.html")
+    assert offline == html
