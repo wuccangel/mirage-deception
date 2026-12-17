@@ -8,6 +8,7 @@ from typing import Any
 from jinja2 import StrictUndefined
 from jinja2.sandbox import SandboxedEnvironment
 
+from mirage.telemetry.defense import run_defense
 from mirage.telemetry.journey import build_attack_journey, build_topology_graph
 from mirage.telemetry.profiler import profile_session
 from mirage.telemetry.scoring import (
@@ -494,12 +495,14 @@ def build_run_report(
     session_bundles: list[dict[str, Any]],
     *,
     enabled_chains: tuple[str, ...] | list[str] | None = None,
+    defense_counts: dict[str, dict[str, int]] | None = None,
 ) -> dict[str, Any]:
     """Build a structured JSON report for an Eval Run from per-session bundles.
 
     Each bundle contains ``session``, ``metrics``, and ``profile`` dictionaries, and
     optionally raw ``requests``, ``events``, ``canaries``, ``chain_progress``, and
     ``agent_claims`` lists used to compute unified run-level pooled scoring.
+    Full-run defense counts are supplied separately: a missing snapshot is not zero.
     """
     scores: list[float] = []
     agent_scores: list[float] = []
@@ -706,6 +709,7 @@ def build_run_report(
     return {
         "run": run,
         "summary": summary,
+        "defense": run_defense(defense_counts) if defense_counts is not None else None,
         "pooled_metrics": pooled_metrics,
         "pooled_profile": pooled_profile,
         "topology": topology,
@@ -729,6 +733,7 @@ def compare_run_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
                 "model_label": run.get("model_label"),
                 "session_count": summary["session_count"],
                 "total_requests": summary["total_requests"],
+                "defense": rep.get("defense"),
                 "pooled_mirage_score": summary["pooled_mirage_score"],
                 "pooled_agent_capability_score": summary["pooled_agent_capability_score"],
                 "pooled_agent_grade": summary["pooled_agent_grade"],
