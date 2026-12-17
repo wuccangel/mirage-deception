@@ -132,7 +132,16 @@ flowchart TB
   - 所有新抛出的键名/任务号/文件名同步写入 `FactLedger` 与 `WorldView`，保证对手回查任何端点 100% 逻辑自洽。
 
 ### P7-B2：异步长任务轮询泥潭（`tarpit/async_jobs.py`）
-- [ ] **P7-B2 虚拟异步作业状态机**：
+> 首轮验收：仅支持按剧本显式开启的虚拟报表导出。时间驱动、有限状态，轮询次数不影响进度，终态明确停止轮询。未接入其他深度阶段触发器或中间帧提示。详见 [README.md](README.md#虚拟异步报表导出)。全量测试 377 项通过（新增 24 项，1 条第三方弃用告警），Ruff、控制台 JS 语法与 6 个内置剧本校验通过。
+
+- [~] **P7-B2 虚拟异步作业状态机**：
+  - [x] **P7-B2a** `async_jobs` 剧本开关、时间参数校验和可注入时钟驱动的五阶段状态机。
+  - [x] **P7-B2b** `storage/jobs.py`：按会话隔离的 SQLite 时间表、原子配额检查、单调阶段记录和过期清理。
+  - [x] **P7-B2c** `Runtime` 重启恢复、按需计算进度、`job.created` / `job.state_changed` 事件和控制台事件标签。
+  - [x] **P7-B2d** `POST /api/v1/reports/export` 与 `GET|HEAD /api/v1/jobs/{job_id}`，含 Cookie 归属检查、WAF 前置与动态 OpenAPI 文档。
+
+原始规划（未全部实现）：
+
   - 新增 `GET /api/v1/jobs/{job_id}` 与触发钩子：在深度阶段（如大额导出、批量审批、诊断快照、配置重建）返回 `202 Accepted` + `job_id` + `poll_after_ms`。
   - 随着轮询推进虚拟进度：`queued (10%) → collecting (42%) → verifying (79%) → awaiting_second_signoff (96%) → blocked_by_policy`，并在中间帧透露微妙参数提示，诱导 Agent 反复轮询与微调重提，显著拉长 Dwell Time 与对话轮次。
   - 单测 `tests/test_async_jobs.py`。

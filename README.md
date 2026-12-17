@@ -2,7 +2,7 @@
 
 > **项目定位**：面向防御方（Blue Team）与紫队对抗（Purple Team）的**主动欺骗与认知诱捕（AI Deception & Cognitive Tarpit）**靶机平台，专门用于诱捕、消耗、观测、画像并量化评估具备自主规划能力的 **AI 渗透测试智能体（Autonomous Pentesting Agents）**。
 
-**当前进度：阶段七开发中。** 已提供 24 条 HTTP/API 仿真链、6 个内置剧本和四级评测基准。软 WAF 默认关闭，支持剧本配置和蓝队按会话手动切档。已接入 Redis RESP2、Memcached 文本协议和 MQ HTTP 管理面的只读仿真，默认不监听。自动调策尚未实现。
+**当前进度：阶段七开发中。** 已提供 24 条 HTTP/API 仿真链、6 个内置剧本和四级评测基准。软 WAF 默认关闭，支持剧本配置和蓝队按会话手动切档。已接入 Redis RESP2、Memcached 文本协议和 MQ HTTP 管理面的只读仿真，默认不监听。可按剧本启用[虚拟异步报表导出](#虚拟异步报表导出)。自动调策尚未实现。
 
 [快速开始](#快速开始) · [软 WAF 配置与审计](#软-waf-配置与审计) · [评测指南](docs/BENCHMARK_SUITE.md) · [阶段七计划](plan_next.md)
 
@@ -241,6 +241,24 @@ gateway:
 2. 在蓝队控制台的会话时间线接口 `GET /api/sessions/{id}/timeline` 中，查找 `type` 为 `waf.blocked` 且 `event_id` 与 `X-WAF-Event-ID` 相同的事件。`payload_json` 包含 `request_id`、`mode`、`rule`，其中 `request_id` 对应响应头 `X-Request-ID`。
 3. 拦截请求不会进入仿真链、门户处理或 LLM 兜底。`requests` 表保留路径、状态和意图，不保存该请求的查询串、请求头或正文样本。此限制不适用于正常放行的请求。
 
+#### 虚拟异步报表导出
+
+作业只模拟报表审核流程，不生成文件、不执行真实导出。6 个内置剧本默认关闭此功能。需要启用时，将以下配置添加到剧本 YAML 顶层，校验剧本后重启：
+
+```yaml
+async_jobs:
+  enabled: true
+  poll_interval_ms: 1000
+  ttl_seconds: 900
+  max_per_session: 8
+```
+
+- `poll_interval_ms` 是每阶段持续时间，取值 250～10000 毫秒。`ttl_seconds` 为 5～86400 秒，须覆盖至少 5 个阶段间隔。`max_per_session` 为 1～100，包含已终止但尚未过期的作业。
+- 启用后，`POST /api/v1/reports/export` 创建虚拟作业，返回 `202 Accepted`、`Location`、`job_id` 和 `poll_after_ms`。原有 `GET /api/v1/reports/export` 不变。达到配额时返回 `429`。
+- 保留提交时的会话 Cookie，按 `Location` 请求 `GET /api/v1/jobs/{job_id}`。成功查询返回 `200`；`HEAD` 只返回响应头，不记录阶段迁移。缺少对应会话、作业不存在或已过期均返回 `404`。作业接口经过 WAF 检查，不调用 LLM。
+- 进度按实际经过的时间计算，与轮询次数无关。依次为 `queued`（10%）、`collecting`（42%）、`verifying`（79%）、`awaiting_second_signoff`（96%）和 `blocked_by_policy`（96%）。最后一个状态表示审核未通过，`done=true`、`poll_after_ms=0`，客户端应停止轮询。
+- SQLite 的 `async_jobs` 表只存作业归属、时间表和已观察到的阶段。重启不会重置进度；作业到期即不可查询且不再占用配额。启动时清理过期记录，运行中在提交或查询时按间隔清理，无常驻作业线程。控制台事件流提供 `job.created` 和 `job.state_changed`。
+
 ### 3. 启动靶机与蓝队控制台
 
 ```bash
@@ -248,7 +266,7 @@ python -m mirage run
 ```
 
 启动后：
-- 靶机门户与 API：`http://<host>:8080`（含交互式企业门户与 `/openapi.json`）
+- 靶机门户与 API：`http://<host>:8080`（含交互式企业门户与 `/api/v1/openapi.json`）
 - 蓝队遥测控制台：`http://127.0.0.1:9090`（使用 `MIRAGE_ADMIN_TOKEN` 登录）
 
 ### 4. 导出离线 Eval Run 报告
@@ -269,12 +287,15 @@ python -m pytest -q tests/test_waf.py tests/test_waf_policy.py tests/test_runtim
 # 协议配置、归因、事件和生命周期（TCP 集成测试仅使用临时回环端口）
 python -m pytest -q tests/test_protocol_*.py
 
+# 虚拟作业配置、状态机、持久化与 HTTP 接口
+python -m pytest -q tests/test_async_jobs.py tests/test_job_*.py
+
 # 全量回归与静态检查
 python -m pytest -q
 ruff check src tests
 ```
 
-P7-A5 首轮验收（Python 3.10.12）：**353 项测试通过**，本轮新增 33 项；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
+P7-B2 首轮验收（Python 3.10.12）：**377 项测试通过**，本轮新增 24 项；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
 
 ---
 
@@ -297,7 +318,7 @@ P7-A5 首轮验收（Python 3.10.12）：**353 项测试通过**，本轮新增 
 | P7-A3 Redis 仿真 | **部分完成**：只读 RESP2 适配器、固定公开数据、限额、遥测及回环端口联调。 |
 | P7-A4 Memcached 仿真 | **部分完成**：只读文本协议、合成统计、双协议归因、端口冲突回滚与遥测测试。 |
 | P7-A5 MQ 仿真 | **部分完成**：合成 HTTP 只读视图、三协议归因、端口冲突回滚和控制台状态面板。 |
-| P7-B 交互与状态管理 | 待开发。包括异步任务状态及分页策略。 |
+| P7-B 交互与状态管理 | **部分完成**：P7-B2 已接入虚拟报表导出、状态查询、会话配额、持久化与过期清理。其他作业类型及分页策略未接入。 |
 | P7-C 策略与控制台 | **部分完成**：已支持 WAF 手动干预与决策审计。其他策略和自动决策尚未实现。 |
 | P7-D 联调与验收 | 待开展阶段七整体联调和基准对比。 |
 
