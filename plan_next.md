@@ -92,7 +92,15 @@ flowchart TB
   - 单测 `tests/test_protocol_redis.py`：RESP 编解码、密码与 HTTP `app.yaml` 跨协议一致、金丝雀签发与天花板拦截。
 
 ### P7-A4：Memcached 文本协议纯内存仿真（`protocols/memcached_emu.py`，默认 `:11211`）
-- [ ] **P7-A4 内存 Memcached 服务器**：
+> 首轮验收：完成只读子任务。`tests/test_protocol_memcached.py` 和 `tests/test_protocol_memcached_server.py` 新增 24 项测试，全量 320 项通过（1 条第三方弃用告警）。Ruff、控制台 JS 语法与 6 个内置剧本校验通过。当前仅返回两个合成公开条目，不支持写入、缓存导出或访问私有会话数据，不签发凭据。详见 [README.md](README.md#协议接入与状态)。
+
+- [~] **P7-A4 内存 Memcached 服务器**：
+  - [x] **P7-A4a** `protocols/stream.py`：复用回环 TCP 监听、限额、超时和连接清理机制。
+  - [x] **P7-A4b** `protocols/memcached_emu.py`：只读文本命令、合成统计、公开条目与拒绝事件。
+  - [x] **P7-A4c** Runtime 注册、双协议独立计数、与 HTTP 共享归因及端口冲突回滚。
+
+原始规划（未全部实现）：
+
   - 实现轻量文本协议解析：`version`、`stats`、`stats items`、`stats slabs`、`stats cachedump <slab> <limit>`、`get` / `gets`、`set`（仅写入当前会话隔离虚拟缓存）、`quit`。
   - 预置与 `WorldView` 一致的缓存条目（如 `finops:session:<user>`、`sso:state:<id>`、`report:cache:q4`），签发 `memcached_token_canary`，对 `flush_all` / 管理写操作触发只读策略天花板。
   - 单测 `tests/test_protocol_memcached.py`。
