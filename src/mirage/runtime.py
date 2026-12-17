@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from asyncio import Lock
 from collections.abc import Mapping
 from contextlib import AsyncExitStack
 
@@ -51,6 +52,8 @@ class Runtime:
         *,
         protocol_adapters: Mapping[ProtocolName, ProtocolAdapter] | None = None,
     ) -> None:
+        self._lifecycle_lock = Lock()
+        self._running = False
         self.settings = settings
         self.scenario = scenario or load_scenario(settings.scenario_path)
         protocol_cfg = settings.resolve_protocols(self.scenario.protocols)
@@ -121,17 +124,30 @@ class Runtime:
             self.protocols.register(name, adapter)
 
     async def start(self) -> None:
-        try:
-            await self.db.connect()
-            await self.jobs.cleanup()
-            await self.worlds.load_canaries()
-            self.sink.start()
-            await self.protocols.start()
-        except BaseException:
-            await self.stop()
-            raise
+        async with self._lifecycle_lock:
+            if self._running:
+                return
+            try:
+                await self.db.connect()
+                await self.jobs.cleanup()
+                await self.worlds.load_canaries()
+                self.sink.start()
+                await self.protocols.start()
+            except BaseException:
+                await self._close_resources()
+                raise
+            self._running = True
 
     async def stop(self) -> None:
+        async with self._lifecycle_lock:
+            if not self._running:
+                # The sink subscribes at construction, even before first startup.
+                await self.sink.stop()
+                return
+            self._running = False
+            await self._close_resources()
+
+    async def _close_resources(self) -> None:
         # Stop event producers before the sink; close the DB even when teardown fails.
         async with AsyncExitStack() as cleanup:
             cleanup.push_async_callback(self.db.close)
