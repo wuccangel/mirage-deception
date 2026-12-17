@@ -27,6 +27,19 @@ async def _create(rt, client):
     return job["job_id"], client.cookies[rt.gateway.stitcher.cookie_name]
 
 
+async def test_job_panel_uses_admin_routes_and_contains_no_embedded_job_data(rt, client, admin):
+    job_id, session_id = await _create(rt, client)
+    html = (await admin.get("/")).text
+    assert job_id not in html and session_id not in html
+    assert 'data-tab="jobs"' in html
+    for element in ("job-rows", "job-counts", "job-filter", "job-timeline", "job-cleanup"):
+        assert f'id="{element}"' in html
+    assert html.index("/static/jobs.js") < html.index("/static/app.js")
+    script = (await admin.get("/static/jobs.js")).text
+    assert "/api/jobs" in script and "/api/v1/jobs" not in script
+    assert "innerHTML" not in script
+
+
 async def test_admin_auth_and_target_route_isolation(admin, client):
     admin.headers.clear()
     for path in ("/api/jobs", "/api/jobs/unknown/timeline"):

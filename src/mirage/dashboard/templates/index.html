@@ -23,6 +23,7 @@
   <nav class="tabs" id="nav-tabs">
     <button data-tab="overview" class="active">态势总览</button>
     <button data-tab="sessions">会话追踪</button>
+    <button data-tab="jobs">导出作业</button>
     <button data-tab="canaries">金丝雀告警</button>
     <button data-tab="runs">评测运行与报告</button>
   </nav>
@@ -155,6 +156,59 @@
       </div>
     </section>
 
+    <section id="tab-jobs" class="tab-panel">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>虚拟报表导出</h2>
+          <span id="job-enabled" class="muted"></span>
+        </div>
+        <form id="job-filter" class="btn-row">
+          <input id="job-session" type="text" maxlength="128" placeholder="会话 ID（留空查全部）" aria-label="会话 ID">
+          <select id="job-status" aria-label="作业状态"><option value="">全部状态</option></select>
+          <button type="submit">筛选</button>
+          <button type="button" id="job-reset" class="secondary">重置</button>
+        </form>
+        <p id="job-scope" class="muted"></p>
+        <div id="job-counts" class="kpi-grid"></div>
+        <div class="btn-row">
+          <button type="button" id="job-cleanup" class="secondary small" disabled>仅清理已过期记录</button>
+          <output id="job-cleanup-result" class="toggle" aria-live="polite"></output>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>未过期作业</h2>
+          <div class="btn-row">
+            <span class="toggle" id="job-page" aria-live="polite"></span>
+            <button type="button" id="job-prev" class="secondary small" disabled>上一页</button>
+            <button type="button" id="job-next" class="secondary small" disabled>下一页</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>作业 ID</th><th>会话 ID</th><th>当前阶段</th><th>进度</th><th>最近观测阶段</th>
+              <th>创建时间 (UTC)</th><th>过期时间 (UTC)</th><th>详情</th>
+            </tr></thead>
+            <tbody id="job-rows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="job-detail" class="panel hidden">
+        <div class="panel-head">
+          <h2 id="job-detail-title">作业时间线</h2>
+          <button type="button" id="job-close" class="secondary small">关闭</button>
+        </div>
+        <p class="muted">计划时间按创建时的配置计算。实际观测只显示创建或查询时记录的事件，跳过的阶段不补记。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>阶段</th><th>进度</th><th>计划时间 (UTC)</th><th>实际观测 (UTC)</th></tr></thead>
+            <tbody id="job-timeline"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <!-- 金丝雀告警 -->
     <section id="tab-canaries" class="tab-panel">
       <div class="panel">
@@ -221,6 +275,7 @@
     </section>
   </main>
 
+  <script src="/static/jobs.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

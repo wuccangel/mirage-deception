@@ -67,6 +67,7 @@ button.small { padding: 4px 9px; font-size: 12px; }
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 10px 20px 0;
   border-bottom: 1px solid var(--border);
@@ -189,6 +190,12 @@ button.small { padding: 4px 9px; font-size: 12px; }
   gap: 16px;
 }
 
+#tab-jobs .panel-head { flex-wrap: wrap; gap: 8px; }
+#tab-jobs button:disabled { cursor: not-allowed; opacity: 0.5; }
+#tab-jobs td { white-space: nowrap; }
+#tab-jobs .job-id { font-family: ui-monospace, monospace; font-size: 12px; }
+#job-detail-title, #job-scope { overflow-wrap: anywhere; }
+#job-timeline .current { color: var(--accent); font-weight: 600; }
 .table-wrap { overflow-x: auto; }
 .table-wrap.compact { max-height: 360px; overflow-y: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }

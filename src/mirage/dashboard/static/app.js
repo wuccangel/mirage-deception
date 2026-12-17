@@ -69,6 +69,7 @@
     "policy.updated": "会话策略更新",
     "job.created": "导出作业已创建",
     "job.state_changed": "导出作业状态更新",
+    "jobs.cleaned": "已清理过期导出作业",
     "protocol.connected": "协议连接",
     "protocol.command": "协议操作",
     "protocol.ceiling_hit": "协议策略拦截",
@@ -613,11 +614,14 @@
     $("run-report-panel").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  let jobPanel;
+
   async function refreshCurrentTab() {
     try {
       showBanner("");
       if (state.activeTab === "overview") await Promise.all([loadOverview(), loadProtocolStatus()]);
       else if (state.activeTab === "sessions") await loadSessions();
+      else if (state.activeTab === "jobs") await jobPanel.load();
       else if (state.activeTab === "canaries") await loadCanaries();
       else if (state.activeTab === "runs") await loadRuns();
     } catch (err) {
@@ -626,6 +630,7 @@
   }
 
   function setupEvents() {
+    jobPanel = createJobPanel($, apiFetch, showBanner);
     if (state.token) $("token-input").value = state.token;
 
     $("auth-form").addEventListener("submit", async (e) => {
