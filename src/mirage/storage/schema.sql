@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_seen    TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_fp ON sessions(fingerprint);
+CREATE INDEX IF NOT EXISTS idx_sessions_run ON sessions(run_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_peer ON sessions(first_ip, run_id, last_seen);
 
 -- The latest decision by id is authoritative, including a NULL override (reset).
