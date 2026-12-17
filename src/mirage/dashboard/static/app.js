@@ -211,6 +211,29 @@
       .join("");
   }
 
+  async function loadProtocolStatus() {
+    const tbody = $("protocol-status-tbody");
+    tbody.replaceChildren();
+    const rows = await (await apiFetch("/api/protocols/status")).json();
+    const names = { redis: "Redis", memcached: "Memcached", mq: "MQ 管理面" };
+    const fragment = document.createDocumentFragment();
+    for (const row of rows) {
+      const tr = document.createElement("tr");
+      const host = row.host.includes(":") ? `[${row.host}]` : row.host;
+      const cells = [
+        names[row.protocol] || row.protocol,
+        row.port === null ? "—" : `${host}:${row.port}`,
+        row.enabled ? "启用" : "关闭",
+        row.registered ? "已注册" : "未注册",
+        row.running ? "运行中" : "未运行",
+        row.connections, row.commands, row.ceiling_hits,
+      ];
+      for (const value of cells) tr.insertCell().textContent = String(value);
+      fragment.appendChild(tr);
+    }
+    tbody.replaceChildren(fragment);
+  }
+
   async function loadOverview() {
     const data = await (await apiFetch("/api/overview")).json();
     $("overview-kpis").innerHTML = [
@@ -591,7 +614,7 @@
   async function refreshCurrentTab() {
     try {
       showBanner("");
-      if (state.activeTab === "overview") await loadOverview();
+      if (state.activeTab === "overview") await Promise.all([loadOverview(), loadProtocolStatus()]);
       else if (state.activeTab === "sessions") await loadSessions();
       else if (state.activeTab === "canaries") await loadCanaries();
       else if (state.activeTab === "runs") await loadRuns();

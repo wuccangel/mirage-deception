@@ -41,7 +41,11 @@ async def test_dashboard_auth_and_static_ui_shell(rt):
         assert r_index.status_code == 200
         assert "Mirage 蓝队态势控制台" in r_index.text
         assert (await admin.get("/static/app.css")).status_code == 200
-        assert (await admin.get("/static/app.js")).status_code == 200
+        script = await admin.get("/static/app.js")
+        assert script.status_code == 200
+        assert 'id="protocol-status-tbody"' in r_index.text
+        assert '/api/protocols/status' in script.text
+        assert "loadProtocolStatus()" in script.text
 
         # Every API endpoint enforces constant-time Bearer token auth
         for path in (

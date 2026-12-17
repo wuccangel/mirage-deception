@@ -33,6 +33,23 @@
     <!-- 态势总览 -->
     <section id="tab-overview" class="tab-panel active">
       <div class="kpi-grid" id="overview-kpis"></div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>协议仿真状态</h2>
+          <span class="muted">当前进程累计 · 点击「刷新数据」更新</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>协议</th><th>配置地址</th><th>开关</th><th>适配器</th><th>运行状态</th>
+                <th>有效连接</th><th>操作</th><th>策略拦截</th>
+              </tr>
+            </thead>
+            <tbody id="protocol-status-tbody"></tbody>
+          </table>
+        </div>
+      </div>
       <div class="two-col">
         <div class="panel">
           <h2>诱捕链推进漏斗</h2>
