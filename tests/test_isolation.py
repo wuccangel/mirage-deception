@@ -142,6 +142,7 @@ def test_layer_dependency_direction():
     gateway -> tarpit -> engine -> world -> storage -> core, with telemetry decoupled.
     """
     forbidden_by_layer: dict[str, set[str]] = {
+        "director": {"gateway", "dashboard", "runtime", "app", "world", "storage"},
         "core": {
             "config", "storage", "world", "engine", "tarpit",
             "gateway", "telemetry", "dashboard", "runtime", "app",
@@ -165,6 +166,8 @@ def test_layer_dependency_direction():
         assert layer_dir.is_dir(), f"missing layer dir: {layer}"
         for py in layer_dir.rglob("*.py"):
             bad = _imported_mirage_packages(py) & (forbidden | {"protocols"})
+            if layer != "director":
+                bad |= _imported_mirage_packages(py) & {"director"}
             for pkg in sorted(bad):
                 violations.append((str(py.relative_to(SRC)), pkg))
     assert not violations, f"layer dependency violations: {violations}"

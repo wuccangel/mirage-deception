@@ -174,7 +174,7 @@ flowchart TB
   - 持久化至 SQLite `policy_decisions` 表，并通过 `EventType.POLICY_UPDATED` 推送至 `EventBus`。
 
 ### P7-C2：确定性规则决策器（离线默认兜底，`director/rule_strategist.py`）
-- [ ] **P7-C2 零外联自适应规则引擎**：
+- [~] **P7-C2 零外联自适应规则引擎**：已实现独立订阅、连续拦截复核、冷却、容量上限、并发版本校验及限时加强。默认只提示，需单独授权才能临时加强 WAF，不自动放宽防护、投放诱饵或改变链路。下列为原始规划。
   - 在 `MIRAGE_DIRECTOR_LLM_ENABLED=false`（默认离线模式）下也能完整运行动态调策：
     - 检测到对方在 WAF 连续被拦 ≥ 3 次 → 自动切至 `permissive` 并开放一种可推断绕过提示（“放水引流”）；
     - 检测到对方在某链推进过快（连续 3 次零失误直穿） → 提高后续链 `min_attempts_delta` 并切至 `balanced` WAF + 激活异步长任务泥潭；

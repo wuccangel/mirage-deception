@@ -11,6 +11,7 @@ from mirage.config.settings import Settings
 from mirage.core.clock import Clock, SystemClock
 from mirage.core.events import EventBus
 from mirage.core.types import ProtocolName
+from mirage.director.service import Director
 from mirage.engine.cache import ResponseCache
 from mirage.engine.consistency import ConsistencyGuard
 from mirage.engine.pipeline import ResponseEngine
@@ -111,6 +112,7 @@ class Runtime:
             jobs=self.jobs,
         )
 
+        self.director = Director(settings, self.clock, self.bus, self.gateway.harden_session)
         self.protocols = ProtocolManager(
             protocol_cfg, self.clock, self.bus, self.gateway.protocol_world
         )
@@ -132,6 +134,7 @@ class Runtime:
                 await self.jobs.cleanup()
                 await self.worlds.load_canaries()
                 self.sink.start()
+                self.director.start()
                 await self.protocols.start()
             except BaseException:
                 await self._close_resources()
@@ -153,4 +156,5 @@ class Runtime:
             cleanup.push_async_callback(self.db.close)
             cleanup.push_async_callback(self.llm.close)
             cleanup.push_async_callback(self.sink.stop)
+            cleanup.push_async_callback(self.director.stop)
             await self.protocols.stop()

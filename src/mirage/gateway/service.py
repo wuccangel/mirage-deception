@@ -129,6 +129,15 @@ class GatewayService:
             "history": history,
         }
 
+    async def harden_session(self, session_id: str, version: int) -> bool:
+        """The only automatic change is an opt-in, expiring strict profile."""
+        if not self._s.director_enabled or not self._s.director_auto_harden:
+            return False
+        patch = SessionPolicyPatch(
+            waf_mode="strict", expected_version=version, ttl_seconds=self._s.director_ttl_seconds
+        )
+        return await self.apply_session_policy(session_id, patch, source="rule") is not None
+
     async def apply_session_policy(
         self,
         session_id: str,
@@ -169,7 +178,10 @@ class GatewayService:
                         timespec="milliseconds"
                     )
             if source == "rule" and (
-                previous.waf_mode is not None
+                not self._s.director_enabled
+                or not self._s.director_auto_harden
+                or patch.expected_version is None
+                or previous.waf_mode is not None
                 or default not in ("permissive", "balanced")
                 or rollback is not None
                 or expires_at is None
@@ -470,6 +482,16 @@ class GatewayService:
                 "tier": shell.tier.value,
                 "defender_latency_ms": defender_latency_ms,
                 "artificial_delay_ms": artificial_delay_ms,
+                **(
+                    {
+                        "waf_blocked": rule is not None,
+                        "waf_mode": mode,
+                        "policy_version": revision["id"] if revision else 0,
+                        "request_number": session.request_count + 1,
+                    }
+                    if self._s.director_enabled
+                    else {}
+                ),
             },
         )
 

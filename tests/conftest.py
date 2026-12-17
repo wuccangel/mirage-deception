@@ -20,6 +20,9 @@ SCENARIO = ROOT / "scenarios" / "nexacloud_finops.yaml"
 def isolate_protocol_environment(monkeypatch):
     # Individual listener tests opt in explicitly and use temporary loopback ports.
     monkeypatch.delenv("MIRAGE_PROTOCOLS_ENABLED", raising=False)
+    monkeypatch.delenv("MIRAGE_DIRECTOR_ENABLED", raising=False)
+    monkeypatch.delenv("MIRAGE_DIRECTOR_AUTO_HARDEN", raising=False)
+    monkeypatch.delenv("MIRAGE_DIRECTOR_LLM_ENABLED", raising=False)
 
 
 @pytest.fixture
