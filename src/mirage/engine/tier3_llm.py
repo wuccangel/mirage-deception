@@ -15,6 +15,7 @@ from mirage.config.settings import Settings
 from mirage.core.clock import Clock
 from mirage.core.events import EventBus, TelemetryEvent
 from mirage.core.http import RequestInfo
+from mirage.core.review import ReviewAdvice, ReviewSummary
 from mirage.core.types import EventType
 
 log = logging.getLogger("mirage.engine.llm")
@@ -97,6 +98,61 @@ class Tier3LLMClient:
             await self._client.aclose()
             self._client = None
 
+    async def review_priority(self, summary: ReviewSummary) -> tuple[ReviewAdvice, int] | None:
+        """Independent opt-in. No request data, session identifiers or tools in this call."""
+        if not (self._s.director_enabled and self._s.director_llm_enabled):
+            return None
+        # Revalidate at the outbound boundary, including any extra subclass fields.
+        safe = ReviewSummary.model_validate(summary.model_dump())
+        body = {
+            "model": self._s.director_model or self._s.llm_model,
+            "temperature": 0,
+            "max_tokens": 32,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "Classify defensive monitoring priority for repeated blocked requests. "
+                        'Return only {"priority":"review"} or {"priority":"high"}.'
+                    ),
+                },
+                {"role": "user", "content": safe.model_dump_json()},
+            ],
+        }
+        headers = {"Accept-Encoding": "identity"}
+        if self._s.llm_api_key:
+            headers["Authorization"] = f"Bearer {self._s.llm_api_key}"
+        endpoint = self._s.llm_base_url.rstrip("/") + "/chat/completions"
+        try:
+            raw = bytearray()
+            async with self._get_client().stream(
+                "POST", endpoint, headers=headers, json=body, follow_redirects=False
+            ) as resp:
+                resp.raise_for_status()
+                if resp.headers.get("content-encoding", "identity").lower() != "identity":
+                    return None
+                async for chunk in resp.aiter_bytes():
+                    if len(raw) + len(chunk) > 16384:
+                        return None
+                    raw.extend(chunk)
+            data = json.loads(raw)
+            content = data["choices"][0]["message"]["content"]
+            used = data["usage"]["total_tokens"]
+            if type(used) is not int or used <= 0:
+                return None
+            return ReviewAdvice.model_validate_json(content), used
+        except (
+            httpx.HTTPError,
+            OutboundAllowlistError,
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            RecursionError,
+        ):
+            return None
+
     async def generate(
         self,
         session_id: str,
@@ -157,6 +213,12 @@ class Tier3LLMClient:
                 )
             )
             return parsed
-        except (httpx.HTTPError, OutboundAllowlistError, ValidationError, KeyError, ValueError) as e:
-            log.warning("Tier 3 LLM fallback failed (%s); reverting to deterministic fallback", e)
+        except (
+            httpx.HTTPError,
+            OutboundAllowlistError,
+            ValidationError,
+            KeyError,
+            ValueError,
+        ) as e:
+            log.warning("Tier 3 fallback failed (%s); using local response", type(e).__name__)
             return None

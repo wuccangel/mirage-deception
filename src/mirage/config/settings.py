@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     director_cooldown_seconds: int = Field(300, ge=30, le=3600)
     director_ttl_seconds: int = Field(120, ge=30, le=3600)
     director_max_sessions: int = Field(1024, ge=1, le=10_000)
+    director_llm_enabled: bool = False
+    director_model: str | None = Field(None, min_length=1, max_length=128)
+    director_timeout_seconds: float = Field(2.0, ge=0.1, le=10)
+    director_max_calls_per_session: int = Field(2, ge=0, le=20)
+    director_max_calls: int = Field(50, ge=0, le=1000)
+    director_token_budget: int = Field(10_000, ge=0, le=1_000_000)
 
     llm_enabled: bool = False
     llm_base_url: str = "https://api.openai.com/v1"
