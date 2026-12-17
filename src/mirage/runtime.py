@@ -20,6 +20,7 @@ from mirage.protocols.manager import ProtocolAdapter, ProtocolManager
 from mirage.protocols.memcached_emu import MemcachedAdapter
 from mirage.protocols.mq_emu import MQAdapter
 from mirage.protocols.redis_emu import RedisAdapter
+from mirage.storage.activity import ActivityRepo
 from mirage.storage.db import Database
 from mirage.storage.jobs import JobRepo
 from mirage.storage.repos import (
@@ -62,6 +63,7 @@ class Runtime:
         self.facts = FactRepo(self.db)
         self.canaries = CanaryRepo(self.db)
         self.events = EventRepo(self.db)
+        self.activity = ActivityRepo(self.db)
         self.chain_progress = ChainProgressRepo(self.db)
         self.llm_cache_repo = LLMCacheRepo(self.db)
         self.eval_runs = EvalRunRepo(self.db)

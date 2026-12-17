@@ -42,3 +42,57 @@ class ActivityRepo:
             (since, until, round(datetime.fromisoformat(until).timestamp() * 1000), bucket_ms),
         )
         return [dict(row) for row in rows]
+
+    async def session_activity(self, session_id: str) -> dict[str, Any]:
+        """Count a single session's HTTP and adapter activity without loading raw requests."""
+        rows = await self._db.fetchall(
+            """
+            WITH protocol_events AS (
+                SELECT type, ts, CASE WHEN json_valid(payload_json) THEN payload_json
+                                      ELSE '{}' END AS data
+                FROM events WHERE session_id = ?
+                    AND type IN ('protocol.connected', 'protocol.command', 'protocol.ceiling_hit')
+            ), classified AS (
+                SELECT type, ts, json_extract(data, '$.protocol') AS name,
+                       json_extract(data, '$.via') AS via FROM protocol_events
+            )
+            SELECT name, MIN(ts) AS first_ts, MAX(ts) AS last_ts,
+                   SUM(type='protocol.connected') AS connections,
+                   SUM(type='protocol.command') AS commands,
+                   SUM(type='protocol.ceiling_hit') AS ceiling_hits,
+                   SUM(CASE WHEN type='protocol.connected' AND via='ip' THEN 1 ELSE 0 END) AS ip,
+                   SUM(CASE WHEN type='protocol.connected' AND via='canary' THEN 1 ELSE 0 END) AS marker,
+                   SUM(CASE WHEN type='protocol.connected' AND via='new' THEN 1 ELSE 0 END) AS fresh,
+                   SUM(CASE WHEN type='protocol.connected' AND via='protocol' THEN 1 ELSE 0 END) AS reused
+            FROM classified WHERE name IN ('redis', 'memcached', 'mq') GROUP BY name
+            ORDER BY name
+            """,
+            (session_id,),
+        )
+        http = await self._db.fetchone(
+            "SELECT COUNT(*) AS requests, MIN(ts) AS first_ts, MAX(ts) AS last_ts, "
+            "(SELECT COUNT(*) FROM events WHERE session_id=? AND type='waf.blocked') AS waf_blocked "
+            "FROM requests WHERE session_id=?",
+            (session_id, session_id),
+        )
+        protocols = []
+        for row in rows:
+            counts = dict(row)
+            via = {
+                "ip": counts.pop("ip"),
+                "canary": counts.pop("marker"),
+                "new": counts.pop("fresh"),
+                "protocol": counts.pop("reused"),
+            }
+            via["unknown"] = counts["connections"] - sum(via.values())
+            protocols.append({**counts, "via": via})
+        return {"http": dict(http), "protocols": protocols}
+
+    async def recent_policies(self, limit: int) -> list[dict[str, Any]]:
+        """Use committed decisions rather than the best-effort live queue."""
+        rows = await self._db.fetchall(
+            "SELECT id, session_id, ts, source, previous_mode, waf_mode, effective_mode "
+            "FROM policy_decisions ORDER BY id DESC LIMIT ?",
+            (limit,),
+        )
+        return [dict(row) for row in rows]

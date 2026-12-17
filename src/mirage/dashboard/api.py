@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from mirage.tarpit.async_jobs import JOB_STATUSES
 from mirage.tarpit.policy_override import SessionPolicyPatch
+from mirage.telemetry.defense import WafWindow, waf_summary
 from mirage.telemetry.profiler import profile_session
 from mirage.telemetry.replay import export_session_jsonl
 from mirage.telemetry.reports import (
@@ -108,6 +109,27 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
     @app.get("/api/protocols/status", dependencies=auth_deps)
     async def protocol_status() -> list[dict[str, Any]]:
         return rt.protocols.status()
+
+    @app.get("/api/waf/summary", dependencies=auth_deps)
+    async def waf_metrics(window: WafWindow = "1h") -> dict[str, Any]:
+        await rt.sink.flush()
+        return await waf_summary(rt.activity, rt.clock.now(), window)
+
+    @app.get("/api/policies/recent", dependencies=auth_deps)
+    async def recent_policies(limit: int = Query(default=20, ge=1, le=100)) -> list[dict[str, Any]]:
+        return await rt.activity.recent_policies(limit)
+
+    @app.get("/api/sessions/{session_id}/activity", dependencies=auth_deps)
+    async def session_activity(session_id: str) -> dict[str, Any]:
+        rec = await rt.sessions.get(session_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        await rt.sink.flush()
+        return {
+            "session_id": session_id,
+            "actor_id": rec.actor_id,
+            **await rt.activity.session_activity(session_id),
+        }
 
     @app.get("/api/jobs", dependencies=auth_deps)
     async def list_jobs(
