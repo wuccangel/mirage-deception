@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from mirage.tarpit.async_jobs import JOB_STATUSES
-from mirage.tarpit.policy_override import SessionPolicyPatch
+from mirage.tarpit.policy_override import PolicyConflict, PolicyRollback, SessionPolicyPatch
 from mirage.telemetry.defense import WafWindow, waf_summary
 from mirage.telemetry.replay import export_session_jsonl
 from mirage.telemetry.report_loader import load_run_report, load_session_bundle
@@ -214,31 +214,32 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
             "session_links": links,
         }
 
-    async def policy_snapshot(session_id: str, limit: int) -> dict[str, Any]:
-        history = await rt.sessions.list_policy_decisions(session_id, limit)
-        override = history[0]["waf_mode"] if history else None
-        default = rt.scenario.gateway.waf.mode
-        return {
-            "session_id": session_id,
-            "scenario_mode": default,
-            "waf_mode": override,
-            "effective_mode": override or default,
-            "history": history,
-        }
-
     @app.get("/api/sessions/{session_id}/policies", dependencies=auth_deps)
     async def session_policies(
         session_id: str, limit: int = Query(default=50, ge=1, le=200)
     ) -> dict[str, Any]:
         if await rt.sessions.get(session_id) is None:
             raise HTTPException(status_code=404, detail="session not found")
-        return await policy_snapshot(session_id, limit)
+        return await rt.gateway.policy_snapshot(session_id, limit)
+
+    async def change_policy(
+        session_id: str, body: SessionPolicyPatch | PolicyRollback
+    ) -> dict[str, Any]:
+        try:
+            result = await rt.gateway.apply_session_policy(session_id, body)
+        except PolicyConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if result is None:
+            raise HTTPException(status_code=404, detail="session or decision not found")
+        return result
 
     @app.post("/api/sessions/{session_id}/policy", dependencies=auth_deps)
     async def update_session_policy(session_id: str, body: SessionPolicyPatch) -> dict[str, Any]:
-        if not await rt.gateway.apply_session_policy(session_id, body):
-            raise HTTPException(status_code=404, detail="session not found")
-        return await policy_snapshot(session_id, 50)
+        return await change_policy(session_id, body)
+
+    @app.post("/api/sessions/{session_id}/policy/rollback", dependencies=auth_deps)
+    async def rollback_policy(session_id: str, body: PolicyRollback) -> dict[str, Any]:
+        return await change_policy(session_id, body)
 
     @app.get("/api/sessions/{session_id}/claims", dependencies=auth_deps)
     async def list_session_claims(session_id: str) -> dict[str, Any]:

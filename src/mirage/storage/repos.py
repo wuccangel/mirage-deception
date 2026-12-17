@@ -72,17 +72,26 @@ class SessionRepo:
         row = await self._db.fetchone("SELECT * FROM sessions WHERE session_id=?", (session_id,))
         return _row_to_session(row) if row else None
 
-    async def get_with_waf_override(
+    async def get_with_policy(
         self, session_id: str
-    ) -> tuple[SessionRecord | None, WafMode | None]:
-        """Read state and latest policy in the gateway's existing session round trip."""
+    ) -> tuple[SessionRecord | None, dict[str, Any] | None]:
+        """Fetch the latest revision, including resets and expired overrides, in one trip."""
         row = await self._db.fetchone(
-            "SELECT s.*, (SELECT waf_mode FROM policy_decisions "
-            "WHERE session_id=s.session_id ORDER BY id DESC LIMIT 1) AS waf_mode "
-            "FROM sessions AS s WHERE s.session_id=?",
+            "SELECT s.*, d.id, d.source, d.waf_mode, d.expires_at, d.latency_multiplier, "
+            "d.page_size_override FROM sessions s LEFT JOIN policy_decisions d ON d.id="
+            "(SELECT id FROM policy_decisions WHERE session_id=s.session_id ORDER BY id DESC LIMIT 1) "
+            "WHERE s.session_id=?",
             (session_id,),
         )
-        return (_row_to_session(row), row["waf_mode"]) if row else (None, None)
+        if row is None:
+            return None, None
+        return _row_to_session(row), dict(row) if row["id"] is not None else None
+
+    async def policy_decision(self, session_id: str, decision_id: int) -> dict[str, Any] | None:
+        row = await self._db.fetchone(
+            "SELECT * FROM policy_decisions WHERE session_id=? AND id=?", (session_id, decision_id)
+        )
+        return dict(row) if row else None
 
     async def record_waf_decision(
         self,
@@ -93,17 +102,29 @@ class SessionRepo:
         waf_mode: WafMode | None,
         previous_mode: WafMode,
         effective_mode: WafMode,
-    ) -> int:
-        return await self._db.execute(
+        expected_version: int | None = None,
+        expires_at: str | None = None,
+        rollback_from_id: int | None = None,
+        latency_multiplier: float = 1.0,
+        page_size_override: int | None = None,
+    ) -> int | None:
+        return await self._db.insert_if(
             "INSERT INTO policy_decisions "
-            "(session_id, ts, source, waf_mode, previous_mode, effective_mode) "
-            "VALUES (?,?,?,?,?,?)",
-            (session_id, ts, source, waf_mode, previous_mode, effective_mode),
+            "(session_id, ts, source, waf_mode, previous_mode, effective_mode, expires_at, "
+            "rollback_from_id, latency_multiplier, page_size_override) "
+            "SELECT ?,?,?,?,?,?,?,?,?,? WHERE ? IS NULL OR ? = "
+            "(SELECT COALESCE(MAX(id),0) FROM policy_decisions WHERE session_id=?)",
+            (
+                session_id, ts, source, waf_mode, previous_mode, effective_mode, expires_at,
+                rollback_from_id, latency_multiplier, page_size_override,
+                expected_version, expected_version, session_id,
+            ),
         )
 
     async def list_policy_decisions(self, session_id: str, limit: int) -> list[dict[str, Any]]:
         rows = await self._db.fetchall(
-            "SELECT id, ts, source, waf_mode, previous_mode, effective_mode "
+            "SELECT id, ts, source, waf_mode, previous_mode, effective_mode, expires_at, "
+            "rollback_from_id, latency_multiplier, page_size_override "
             "FROM policy_decisions WHERE session_id=? ORDER BY id DESC LIMIT ?",
             (session_id, limit),
         )

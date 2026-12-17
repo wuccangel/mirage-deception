@@ -83,6 +83,7 @@ class TarpitOrchestrator:
         request_id: str,
         now_ts: float,
         intents: list[tuple[Intent, float]] | None = None,
+        page_size_override: int | None = None,
     ) -> OrchestratorResult:
         if intents is None:
             intents = classify_intents(req, canary_hits)
@@ -150,7 +151,7 @@ class TarpitOrchestrator:
                 intents=intents,
                 progress=prog,
                 required_attempts=decision.required_attempts,
-                page_size=decision.page_size,
+                page_size=page_size_override or decision.page_size,
                 request_id=request_id,
                 now=now_ts,
             )

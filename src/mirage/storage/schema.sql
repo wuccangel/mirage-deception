@@ -39,7 +39,11 @@ CREATE TABLE IF NOT EXISTS policy_decisions (
     source         TEXT NOT NULL,
     waf_mode       TEXT CHECK (waf_mode IN ('off','permissive','balanced','strict')),
     previous_mode  TEXT NOT NULL,
-    effective_mode TEXT NOT NULL
+    effective_mode TEXT NOT NULL,
+    expires_at TEXT,
+    rollback_from_id INTEGER REFERENCES policy_decisions(id),
+    latency_multiplier REAL NOT NULL DEFAULT 1.0 CHECK (latency_multiplier BETWEEN 0.5 AND 2.5),
+    page_size_override INTEGER CHECK (page_size_override BETWEEN 1 AND 10)
 );
 CREATE INDEX IF NOT EXISTS idx_policy_session ON policy_decisions(session_id, id);
 

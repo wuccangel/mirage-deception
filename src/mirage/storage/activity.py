@@ -91,7 +91,8 @@ class ActivityRepo:
     async def recent_policies(self, limit: int) -> list[dict[str, Any]]:
         """Use committed decisions rather than the best-effort live queue."""
         rows = await self._db.fetchall(
-            "SELECT id, session_id, ts, source, previous_mode, waf_mode, effective_mode "
+            "SELECT id, session_id, ts, source, previous_mode, waf_mode, effective_mode, "
+            "expires_at, rollback_from_id, latency_multiplier, page_size_override "
             "FROM policy_decisions ORDER BY id DESC LIMIT ?",
             (limit,),
         )

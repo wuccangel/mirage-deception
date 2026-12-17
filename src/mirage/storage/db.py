@@ -31,7 +31,32 @@ class Database:
         self._conn.row_factory = aiosqlite.Row
         schema = resources.files("mirage.storage").joinpath("schema.sql").read_text("utf-8")
         await self._conn.executescript(schema)
-        await self._conn.commit()
+        await self._migrate_policy_columns()
+
+    async def _migrate_policy_columns(self) -> None:
+        """Additive upgrade for existing v1.5 databases, including offline export copies."""
+        additions = {
+            "expires_at": "TEXT",
+            "rollback_from_id": "INTEGER REFERENCES policy_decisions(id)",
+            "latency_multiplier": (
+                "REAL NOT NULL DEFAULT 1.0 CHECK (latency_multiplier BETWEEN 0.5 AND 2.5)"
+            ),
+            "page_size_override": "INTEGER CHECK (page_size_override BETWEEN 1 AND 10)",
+        }
+        await self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            async with self.conn.execute("PRAGMA table_info(policy_decisions)") as cursor:
+                columns = {row["name"] for row in await cursor.fetchall()}
+            for name, declaration in additions.items():
+                if name not in columns:
+                    # Identifiers and declarations are exclusively the constants above.
+                    await self.conn.execute(
+                        f"ALTER TABLE policy_decisions ADD COLUMN {name} {declaration}"
+                    )
+            await self.conn.commit()
+        except BaseException:
+            await self.conn.rollback()
+            raise
 
     async def close(self) -> None:
         if self._conn is not None:
@@ -52,6 +77,11 @@ class Database:
 
     async def execute(self, sql: str, params: Iterable[Any] = ()) -> int:
         return (await self._write(sql, params)).lastrowid or 0
+
+    async def insert_if(self, sql: str, params: Iterable[Any]) -> int | None:
+        """Conditional inserts must not report the connection's previous lastrowid."""
+        cursor = await self._write(sql, params)
+        return cursor.lastrowid if cursor.rowcount == 1 else None
 
     async def execute_count(self, sql: str, params: Iterable[Any] = ()) -> int:
         """Return the affected row count, including zero for conditional no-ops."""

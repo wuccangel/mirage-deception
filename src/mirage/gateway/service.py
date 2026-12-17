@@ -9,7 +9,8 @@ import random
 import time
 import uuid
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import Any, Literal
 
 from starlette.requests import Request
 from starlette.responses import Response
@@ -33,7 +34,13 @@ from mirage.storage.repos import CanaryRepo, EvalRunRepo, RequestRepo, SessionRe
 from mirage.tarpit.async_jobs import AsyncJobs
 from mirage.tarpit.friction import FrictionController
 from mirage.tarpit.orchestrator import OrchestratorResult, TarpitOrchestrator
-from mirage.tarpit.policy_override import SessionPolicyPatch
+from mirage.tarpit.policy_override import (
+    PolicyConflict,
+    PolicyRollback,
+    PolicyValues,
+    SessionPolicyPatch,
+    active_values,
+)
 from mirage.telemetry.canary import CanaryDetector
 from mirage.world.fsm import EngagementFSM, Trigger, advance_to
 from mirage.world.view import WorldManager, WorldView
@@ -106,40 +113,103 @@ class GatewayService:
         async with self._locks[result.session.session_id]:
             return await self._worlds.view_for(result.session), result.via
 
-    async def apply_session_policy(self, session_id: str, patch: SessionPolicyPatch) -> bool:
-        """Serialize admin changes with requests; return False for an unknown session."""
-        # Don't retain locks for unknown session IDs submitted to the admin API.
+    async def policy_snapshot(self, session_id: str, limit: int = 50) -> dict[str, Any]:
+        history = await self._sessions.list_policy_decisions(session_id, limit)
+        latest = history[0] if history else None
+        values = active_values(latest, self._clock.now())
+        default = self._sc.gateway.waf.mode
+        return {
+            "session_id": session_id,
+            "scenario_mode": default,
+            "effective_mode": values.waf_mode or default,
+            "version": latest["id"] if latest else 0,
+            "expires_at": latest["expires_at"] if latest else None,
+            "expired": bool(latest and latest["expires_at"] and values.waf_mode is None),
+            **values.model_dump(),
+            "history": history,
+        }
+
+    async def apply_session_policy(
+        self,
+        session_id: str,
+        patch: SessionPolicyPatch | PolicyRollback,
+        *,
+        source: Literal["admin", "rule"] = "admin",
+    ) -> dict[str, Any] | None:
+        """Compare and append a revision under the request lock, never rewrite history."""
         if session_id not in self._locks and await self._sessions.get(session_id) is None:
-            return False
+            return None
         async with self._locks[session_id]:
-            session, previous = await self._sessions.get_with_waf_override(session_id)
+            session, latest = await self._sessions.get_with_policy(session_id)
             if session is None:
-                return False
-            if previous == patch.waf_mode:
-                return True
+                return None
+            version = latest["id"] if latest else 0
+            if patch.expected_version is not None and patch.expected_version != version:
+                raise PolicyConflict("policy version changed")
+            now = self._clock.now()
+            previous = active_values(latest, now)
             default = self._sc.gateway.waf.mode
-            previous_mode = previous or default
-            effective_mode = patch.waf_mode or default
+            rollback = None
+            expires_at = None
+            if isinstance(patch, PolicyRollback):
+                rollback = patch.decision_id
+                target = await self._sessions.policy_decision(session_id, rollback)
+                if target is None:
+                    return None
+                values = active_values(target, now)
+                expires_at = target["expires_at"]
+                if rollback == version or (expires_at and values.waf_mode is None):
+                    raise PolicyConflict("current or expired rollback target")
+            else:
+                values = PolicyValues.model_validate(
+                    patch.model_dump(include=set(PolicyValues.model_fields))
+                )
+                if patch.ttl_seconds is not None:
+                    expires_at = (now + timedelta(seconds=patch.ttl_seconds)).isoformat(
+                        timespec="milliseconds"
+                    )
+            if source == "rule" and (
+                previous.waf_mode is not None
+                or default not in ("permissive", "balanced")
+                or rollback is not None
+                or expires_at is None
+                or values != PolicyValues(waf_mode="strict")
+            ):
+                raise PolicyConflict("automatic changes require an unpinned, enabled profile")
+            if (
+                rollback is None
+                and previous == values
+                and expires_at == (latest["expires_at"] if latest else None)
+            ):
+                return await self.policy_snapshot(session_id)
+            details = {
+                "source": source,
+                "waf_mode": values.waf_mode,
+                "previous_mode": previous.waf_mode or default,
+                "effective_mode": values.waf_mode or default,
+            }
             decision_id = await self._sessions.record_waf_decision(
                 session_id,
-                ts=self._clock.iso_now(),
-                source="admin",
-                waf_mode=patch.waf_mode,
-                previous_mode=previous_mode,
-                effective_mode=effective_mode,
+                ts=now.isoformat(timespec="milliseconds"),
+                expected_version=version,
+                expires_at=expires_at,
+                rollback_from_id=rollback,
+                latency_multiplier=values.latency_multiplier,
+                page_size_override=values.page_size_override,
+                **details,
             )
+            if decision_id is None:
+                raise PolicyConflict("policy version changed")
+            if expires_at:
+                details["expires_at"] = expires_at
+            if rollback is not None:
+                details["rollback_from_id"] = rollback
+            if values.latency_multiplier != 1.0 or values.page_size_override is not None:
+                details.update(values.model_dump())
             self._emit(
-                EventType.POLICY_UPDATED,
-                session_id,
-                {
-                    "decision_id": decision_id,
-                    "source": "admin",
-                    "waf_mode": patch.waf_mode,
-                    "previous_mode": previous_mode,
-                    "effective_mode": effective_mode,
-                },
+                EventType.POLICY_UPDATED, session_id, {"decision_id": decision_id, **details}
             )
-            return True
+            return await self.policy_snapshot(session_id)
 
     async def _read_info(self, request: Request) -> RequestInfo | ShellResponse:
         rid = uuid.uuid4().hex[:16]
@@ -177,7 +247,7 @@ class GatewayService:
                 return fallback
         return shell
 
-    async def _latency(self, depth: int = 0) -> float:
+    async def _latency(self, depth: int = 0, multiplier: float = 1.0) -> float:
         """Apply adaptive tarpit latency via FrictionController and return delay in ms."""
         if not self._s.realistic_latency_enabled:
             return 0.0
@@ -186,7 +256,7 @@ class GatewayService:
         )
         jitter = self._rng.lognormvariate(math.log(max(target, 1) * 0.35), 0.6)
         cap = min(self._s.max_tarpit_delay_ms, self._sc.friction.max_delay_ms)
-        delay_ms = min(target + jitter, float(cap))
+        delay_ms = min((target + jitter) * multiplier, float(cap))
         await asyncio.sleep(delay_ms / 1000.0)
         return round(delay_ms, 2)
 
@@ -207,7 +277,8 @@ class GatewayService:
 
         async with self._locks[session_id]:
             # Reload authoritative session state under lock to prevent lost updates
-            session, waf_override = await self._sessions.get_with_waf_override(session_id)
+            session, revision = await self._sessions.get_with_policy(session_id)
+            policy = active_values(revision, self._clock.now())
             session = session or stitched.session
             now_ts = self._clock.timestamp()
 
@@ -244,7 +315,7 @@ class GatewayService:
             orch_res: OrchestratorResult | None = None
             shell: ShellResponse
             waf = self._sc.gateway.waf
-            mode = waf_override or waf.mode
+            mode = policy.waf_mode or waf.mode
             rule = None
             intents = None
             try:
@@ -277,6 +348,7 @@ class GatewayService:
                             request_id=request_id,
                             now_ts=now_ts,
                             intents=intents,
+                            page_size_override=policy.page_size_override,
                         )
                         intents = orch_res.intents
                     if orch_res and orch_res.handled and orch_res.response is not None:
@@ -388,7 +460,7 @@ class GatewayService:
                 chain_stage=chain_stage,
             )
 
-        artificial_delay_ms = await self._latency(depth)
+        artificial_delay_ms = await self._latency(depth, policy.latency_multiplier)
         self._emit(
             EventType.RESPONSE_SENT,
             session_id,
