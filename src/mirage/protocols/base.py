@@ -80,6 +80,11 @@ class ProtocolSession:
     context: ProtocolContext
     world: WorldView
 
+    @property
+    def public_portal(self) -> bytes:
+        """Bounded public label shared by the read-only cache projections."""
+        return self.world.base.scenario.persona.name[:256].encode("utf-8")
+
     def record(self, operation: Operation, *, ceiling_hit: bool = False) -> None:
         """Adapters supply categories, never command text, arguments or secrets."""
         self.context._check_active()

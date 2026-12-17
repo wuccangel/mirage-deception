@@ -37,8 +37,7 @@ def handle_command(session: ProtocolSession, args: tuple[bytes, ...]) -> Reply:
             if key == b"public:health":
                 return Reply(_WRONG_TYPE)
             if key == b"public:portal":
-                name = session.world.base.scenario.persona.name
-                return Reply(bulk(name[:256].encode("utf-8")))
+                return Reply(bulk(session.public_portal))
             return Reply(bulk(None))
         if key == b"public:portal":
             return Reply(_WRONG_TYPE)
