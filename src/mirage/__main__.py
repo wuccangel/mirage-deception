@@ -10,26 +10,8 @@ from typing import Any
 from mirage.config.scenario import load_scenario
 from mirage.config.settings import Settings
 from mirage.storage.db import Database
-from mirage.storage.repos import (
-    CanaryRepo,
-    ChainProgressRepo,
-    ClaimRepo,
-    EvalRunRepo,
-    EventRepo,
-    RequestRepo,
-    SessionRepo,
-)
-from mirage.telemetry.profiler import profile_session
-from mirage.telemetry.reports import (
-    build_run_report,
-    compare_run_reports,
-    render_run_report_html,
-)
-from mirage.telemetry.scoring import score_session
-
-
-def _slots_dict(obj: Any) -> dict[str, Any]:
-    return {slot: getattr(obj, slot) for slot in obj.__slots__}
+from mirage.telemetry.report_loader import load_run_report
+from mirage.telemetry.reports import compare_run_reports, render_run_report_html
 
 
 def _check(path: str) -> int:
@@ -59,55 +41,7 @@ async def _export_run_async(
     db = Database(db_path)
     await db.connect()
     try:
-        runs = EvalRunRepo(db)
-        sessions_repo = SessionRepo(db)
-        requests_repo = RequestRepo(db)
-        events_repo = EventRepo(db)
-        canaries_repo = CanaryRepo(db)
-        progress_repo = ChainProgressRepo(db)
-        claims_repo = ClaimRepo(db)
-
-        async def _build_one(rid: str) -> dict[str, Any] | None:
-            run_rec = await runs.get(rid)
-            if run_rec is None:
-                return None
-            sess_list = await sessions_repo.list_for_run(rid)
-            bundles: list[dict[str, Any]] = []
-            for s in sess_list:
-                sid = s.session_id
-                reqs = await requests_repo.list_for_session(sid, limit=1000)
-                evs = await events_repo.list_for_session(sid, limit=2000)
-                cans = await canaries_repo.list_for_session(sid)
-                progs = [_slots_dict(p) for p in await progress_repo.list_for_session(sid)]
-                claim_rows = await claims_repo.list_for_session(sid)
-                claim_texts = [c["claim_text"] for c in claim_rows] if claim_rows else None
-                bundles.append(
-                    {
-                        "session": _slots_dict(s),
-                        "requests": reqs,
-                        "events": evs,
-                        "canaries": cans,
-                        "chain_progress": progs,
-                        "agent_claims": claim_rows,
-                        "profile": profile_session(reqs, evs, canaries=cans, chain_progress=progs),
-                        "metrics": score_session(
-                            reqs,
-                            evs,
-                            cans,
-                            progs,
-                            agent_claims=claim_texts,
-                            total_request_count=s.request_count,
-                            enabled_chains=enabled_chains,
-                        ),
-                    }
-                )
-            return build_run_report(
-                _slots_dict(run_rec),
-                bundles,
-                enabled_chains=enabled_chains,
-            )
-
-        primary = await _build_one(run_id)
+        primary = await load_run_report(db, run_id, enabled_chains)
         if primary is None:
             print(f"ERROR: eval run '{run_id}' not found in {db_path}", file=sys.stderr)
             return 1
@@ -118,7 +52,7 @@ async def _export_run_async(
             for oid in compare_ids:
                 if oid == run_id:
                     continue
-                rep = await _build_one(oid)
+                rep = await load_run_report(db, oid, enabled_chains)
                 if rep is None:
                     print(f"ERROR: comparison run '{oid}' not found in {db_path}", file=sys.stderr)
                     return 1

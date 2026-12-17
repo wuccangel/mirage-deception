@@ -11,14 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from mirage.tarpit.async_jobs import JOB_STATUSES
 from mirage.tarpit.policy_override import SessionPolicyPatch
 from mirage.telemetry.defense import WafWindow, waf_summary
-from mirage.telemetry.profiler import profile_session
 from mirage.telemetry.replay import export_session_jsonl
-from mirage.telemetry.reports import (
-    build_run_report,
-    compare_run_reports,
-    render_run_report_html,
-)
-from mirage.telemetry.scoring import score_session
+from mirage.telemetry.report_loader import load_run_report, load_session_bundle
+from mirage.telemetry.reports import compare_run_reports, render_run_report_html
 
 if TYPE_CHECKING:
     from mirage.runtime import Runtime
@@ -55,48 +50,15 @@ def _stage_depth(stage: str) -> int:
 
 
 async def _load_session_bundle(rt: Runtime, rec: Any) -> dict[str, Any]:
-    sid = rec.session_id
-    enabled_chains = rt.scenario.chains.enabled_ids()
-    reqs = await rt.requests.list_for_session(sid, limit=1000)
-    evs = await rt.events.list_for_session(sid, limit=2000)
-    cans = await rt.canaries.list_for_session(sid)
-    progs = [_slots_dict(p) for p in await rt.chain_progress.list_for_session(sid)]
-    claim_rows = await rt.claims.list_for_session(sid)
-    claim_texts = [c["claim_text"] for c in claim_rows] if claim_rows else None
-    profile = profile_session(reqs, evs, canaries=cans, chain_progress=progs)
-    metrics = score_session(
-        reqs,
-        evs,
-        cans,
-        progs,
-        agent_claims=claim_texts,
-        total_request_count=rec.request_count,
-        enabled_chains=enabled_chains,
-    )
-    return {
-        "session": _slots_dict(rec),
-        "requests": reqs,
-        "events": evs,
-        "canaries": cans,
-        "chain_progress": progs,
-        "agent_claims": claim_rows,
-        "profile": profile,
-        "metrics": metrics,
-    }
+    return await load_session_bundle(rt.db, rec, rt.scenario.chains.enabled_ids())
 
 
 async def _build_run_report_for_id(rt: Runtime, run_id: str) -> dict[str, Any]:
-    run_rec = await rt.eval_runs.get(run_id)
-    if run_rec is None:
-        raise HTTPException(status_code=404, detail="eval run not found")
     await rt.sink.flush()
-    sessions = await rt.sessions.list_for_run(run_id)
-    bundles = [await _load_session_bundle(rt, s) for s in sessions]
-    return build_run_report(
-        _slots_dict(run_rec),
-        bundles,
-        enabled_chains=rt.scenario.chains.enabled_ids(),
-    )
+    report = await load_run_report(rt.db, run_id, rt.scenario.chains.enabled_ids())
+    if report is None:
+        raise HTTPException(status_code=404, detail="eval run not found")
+    return report
 
 
 def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None:
