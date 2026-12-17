@@ -7,6 +7,7 @@ from pathlib import Path
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from mirage.config.scenario import ProtocolsCfg
 from mirage.core.types import DeploymentMode
 
 DEFAULT_ADMIN_TOKEN = "change-me-in-production"
@@ -30,6 +31,9 @@ class Settings(BaseSettings):
     db_path: Path = Path("data/mirage.db")
     scenario_path: Path = Path("scenarios/nexacloud_finops.yaml")
 
+    # Unset inherits the scenario; an explicit False is a deployment-wide kill switch.
+    protocols_enabled: bool | None = None
+
     llm_enabled: bool = False
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: str = ""
@@ -45,6 +49,14 @@ class Settings(BaseSettings):
     max_body_bytes: int = 1_048_576
     max_url_length: int = 4096
     body_sample_bytes: int = 4096
+
+    def resolve_protocols(self, cfg: ProtocolsCfg) -> ProtocolsCfg:
+        enabled = cfg.enabled if self.protocols_enabled is None else self.protocols_enabled
+        if enabled:
+            for name, port in cfg.ports().items():
+                if port in (self.target_port, self.admin_port):
+                    raise ValueError(f"protocols.{name}_port conflicts with target or admin port")
+        return cfg.model_copy(update={"enabled": enabled})
 
     @model_validator(mode="after")
     def _guard_admin_surface(self) -> Settings:

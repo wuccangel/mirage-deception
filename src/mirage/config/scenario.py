@@ -8,7 +8,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from mirage.core.types import SeedScope, WafMode
+from mirage.core.types import ProtocolName, SeedScope, WafMode
 
 
 class _Strict(BaseModel):
@@ -203,10 +203,35 @@ class FrictionCfg(_Strict):
     max_delay_ms: int = 2500
 
 
+class ProtocolsCfg(_Strict):
+    """Optional protocol adapters. A null port excludes that adapter."""
+
+    enabled: bool = Field(False, strict=True)
+    host: Literal["127.0.0.1", "::1"] = "127.0.0.1"
+    redis_port: int | None = Field(6379, strict=True, ge=1, le=65535)
+    memcached_port: int | None = Field(11211, strict=True, ge=1, le=65535)
+    mq_port: int | None = Field(15672, strict=True, ge=1, le=65535)
+
+    def ports(self) -> dict[ProtocolName, int | None]:
+        return {
+            ProtocolName.REDIS: self.redis_port,
+            ProtocolName.MEMCACHED: self.memcached_port,
+            ProtocolName.MQ: self.mq_port,
+        }
+
+    @model_validator(mode="after")
+    def _distinct_ports(self) -> ProtocolsCfg:
+        ports = [port for port in self.ports().values() if port is not None]
+        if len(set(ports)) != len(ports):
+            raise ValueError("protocols must use distinct ports")
+        return self
+
+
 class Scenario(_Strict):
     persona: PersonaCfg
     world: WorldCfg
     gateway: GatewayCfg = Field(default_factory=GatewayCfg)
+    protocols: ProtocolsCfg = Field(default_factory=ProtocolsCfg)
     chains: ChainsCfg = Field(default_factory=ChainsCfg)
     friction: FrictionCfg = Field(default_factory=FrictionCfg)
 

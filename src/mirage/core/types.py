@@ -9,6 +9,12 @@ from mirage.core.compat import StrEnum
 WafMode = Literal["off", "permissive", "balanced", "strict"]
 
 
+class ProtocolName(StrEnum):
+    REDIS = "redis"
+    MEMCACHED = "memcached"
+    MQ = "mq"
+
+
 class DeploymentMode(StrEnum):
     STANDALONE = "standalone"
     PROXY = "proxy"
