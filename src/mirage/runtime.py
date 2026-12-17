@@ -112,7 +112,9 @@ class Runtime:
             jobs=self.jobs,
         )
 
-        self.director = Director(settings, self.clock, self.bus, self.gateway.harden_session)
+        self.director = Director(
+            settings, self.clock, self.bus, self.gateway.harden_session, self.llm.review_priority
+        )
         self.protocols = ProtocolManager(
             protocol_cfg, self.clock, self.bus, self.gateway.protocol_world
         )

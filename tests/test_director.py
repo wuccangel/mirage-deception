@@ -121,6 +121,75 @@ async def test_manual_pin_and_normal_response_prevent_automatic_changes(scenario
         assert pinned["source"] == "admin" and pinned["waf_mode"] == "balanced"
 
 
+async def test_slow_model_does_not_block_http_or_other_reviews(scenario, clock):
+    entered, release = asyncio.Event(), asyncio.Event()
+    seen = []
+
+    async def delayed(req):
+        seen.append(json.loads(req.content))
+        entered.set()
+        await release.wait()
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"priority":"high"}'}}],
+                "usage": {"total_tokens": 81},
+            },
+        )
+
+    async with running(scenario, clock, director_llm_enabled=True) as (rt, target, admin, sid):
+        rt.llm._client = httpx.AsyncClient(transport=httpx.MockTransport(delayed))
+        try:
+            await _blocks(target)
+            await asyncio.wait_for(entered.wait(), 1)
+            assert (await asyncio.wait_for(target.get("/healthz"), 1)).status_code == 200
+            async with make_client(rt, ip="198.51.100.54") as other:
+                await _blocks(other)
+                other_sid = other.cookies[rt.gateway.stitcher.cookie_name]
+            await asyncio.wait_for(rt.director._queue.join(), 1)
+            status = (await admin.get("/api/director/status")).json()
+            assert status["model_calls"] == status["model_fallbacks"] == status["reviewed"] == 1
+        finally:
+            release.set()
+        [llm] = await _reviews(rt, sid)
+        [local] = await _reviews(rt, other_sid)
+        assert llm["source"] == "llm" and llm["priority"] == "high"
+        assert local["source"] == "rule" and local["fallback"] == "busy"
+        assert not await rt.sessions.list_policy_decisions(sid, 10)
+        assert len(seen) == 1
+        assert json.loads(seen[0]["messages"][1]["content"]) == {
+            "consecutive_blocks": 3,
+            "window_seconds": 60,
+            "mode": "balanced",
+        }
+
+
+async def test_rejected_advice_cannot_change_rule_outcome_and_stop_drains(scenario, clock):
+    async with running(scenario, clock, director_llm_enabled=True, director_auto_harden=True) as (
+        rt,
+        target,
+        _admin,
+        sid,
+    ):
+
+        def unexpected(req):
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"content": '{"waf_mode":"off"}'}}],
+                    "usage": {"total_tokens": 42},
+                },
+            )
+
+        rt.llm._client = httpx.AsyncClient(transport=httpx.MockTransport(unexpected))
+        await _blocks(target)
+        [review] = await _reviews(rt, sid)
+        assert review["action"] == "temporary_strict" and review["fallback"] == "invalid"
+        assert (await rt.gateway.policy_snapshot(sid))["effective_mode"] == "strict"
+        await rt.director.stop()
+        assert rt.bus.subscriber_count == 1 and not rt.director.status()["running"]
+
+
 async def test_worker_does_not_block_http_and_stale_review_loses_to_admin(scenario, clock):
     async with running(scenario, clock, director_auto_harden=True) as (rt, target, admin, sid):
         entered = asyncio.Event()
