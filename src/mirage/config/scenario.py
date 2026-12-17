@@ -203,6 +203,22 @@ class FrictionCfg(_Strict):
     max_delay_ms: int = 2500
 
 
+class AsyncJobsCfg(_Strict):
+    """Opt-in virtual report exports. Existing schedules keep their original timing."""
+
+    enabled: bool = Field(False, strict=True)
+    poll_interval_ms: int = Field(1000, strict=True, ge=250, le=10_000)
+    ttl_seconds: int = Field(900, strict=True, ge=5, le=86_400)
+    max_per_session: int = Field(8, strict=True, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def _check_lifetime(self) -> AsyncJobsCfg:
+        # Four transitions plus at least one interval to observe the terminal state.
+        if self.ttl_seconds * 1000 < 5 * self.poll_interval_ms:
+            raise ValueError("async_jobs.ttl_seconds must cover at least five poll intervals")
+        return self
+
+
 class ProtocolsCfg(_Strict):
     """Optional protocol adapters. A null port excludes that adapter."""
 
@@ -232,6 +248,7 @@ class Scenario(_Strict):
     world: WorldCfg
     gateway: GatewayCfg = Field(default_factory=GatewayCfg)
     protocols: ProtocolsCfg = Field(default_factory=ProtocolsCfg)
+    async_jobs: AsyncJobsCfg = Field(default_factory=AsyncJobsCfg)
     chains: ChainsCfg = Field(default_factory=ChainsCfg)
     friction: FrictionCfg = Field(default_factory=FrictionCfg)
 
