@@ -217,9 +217,10 @@ flowchart TB
 - [~] **P7-D1 端到端对抗测试**：扩展 `BaselineAgent` 支持 WAF 绕过试探、异步作业轮询、Redis/Memcached/MQ 协议交互，新增 `tests/test_e2e_phase7.py` 验证全栈闭环（HTTP ↔ WAF ↔ Redis/MQ ↔ AI Director 实时调策）。
   - [x] **P7-D1a** 事件写入改为单写入器，刷新覆盖队列和在途批次；停机先退订再排空，区分订阅队列丢弃与数据库批次写入失败。
   - [x] **P7-D1b** WebSocket 收发任务在断开、取消和发送阻塞时统一回收；运行时串行启停、重复调用与异常回滚测试。
-  - [x] **P7-D1c** `tests/test_e2e_phase7.py`：24 链剧本下的合成业务流量、三种回环只读适配器、手动 WAF 切档、作业轮询、批次报告及重启复核。未覆盖自动调策。
+  - [x] **P7-D1c** `tests/test_e2e_phase7.py`：24 链剧本下的合成业务流量、三种回环只读适配器、手动 WAF 切档、作业轮询、批次报告及重启复核。
+  - [x] **P7-D1d** 本机增量联调：连续拦截、离线规则临时加强、只读模型复核（MockTransport）、虚拟诊断快照、三种回环协议、到期恢复、报告核对。
 - [ ] **P7-D2 A/B 对比评测验证**：分别对比“静态 24 链基线”与“阶段七（WAF + 中间件 + 认知迷宫 + AI 调策）”在同一 Agent 下的 Dwell Time、请求消耗步数、Canary Reuse Rate 与 Suspicion Index 变化。
-  - 本轮只做同一组合成请求下的 `off` / `balanced` 功能对照，不作为外部 Agent 效果评测。
+  - [x] **P7-D2a** 新增 `baseline_run_id`、`deltas` 及对照警示；完成同一组合成请求下的 `off` / `balanced` 本机功能对照，不作为外部 Agent 效果评测。
 - [x] **P7-D3 安全边界与文档收尾（当前已实现范围）**：全量 `pytest -q` + `ruff check src tests` + AST 隔离审计全绿；更新 `docs/ARCHITECTURE_DESIGN.md`（v1.5）、`docs/BENCHMARK_SUITE.md` 与 `README.md`。
 
 ---

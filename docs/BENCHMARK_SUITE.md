@@ -98,7 +98,10 @@ python -m mirage export-run <run_id_a> --format html --compare <run_id_b> -o com
 | `waf` | `blocked` 为 `waf.blocked` 事件数，不含普通业务 403。`affected_sessions` 按会话去重；`rules` 按次数降序排列；`modes` 按拦截时的生效档位统计。 |
 | `protocols` | `by_protocol` 分别记录 Redis、Memcached 和 MQ 的会话数、连接数、操作数和策略拦截数。总 `sessions` 跨协议去重，同一会话使用多个协议仍只计一次。`ceiling_hits` 不再加到 `commands` 中。 |
 | `jobs` | `created`、`observed_transitions` 和 `observed_terminal` 分别为实际记录的创建作业数、状态变化事件数及观测到终态的作业数。没有轮询到的阶段不补记；清理过期作业时间表不影响历史事件。 |
-| `policies` | `changes` 按 `policy_decisions` 已提交记录统计，不重复累计事件总线通知。`resets` 是恢复跟随剧本的次数，包含在变更总数内；`effective_modes` 统计变更后实际生效的档位。 |
+| `policies` | `changes` 按 `policy_decisions` 已提交记录统计，不重复累计事件总线通知。`resets` 为显式恢复跟随剧本，`automatic` 为规则临时加强，`rollbacks` 为人工回滚（均包含在变更总数内，分类可能重叠）。自然到期不产生新决策。`effective_modes` 按变更后生效的档位统计。 |
+| `director` | `reviewed` 为复核事件数，`high_priority` 为高优先级数，`model_reviews` 只计成功采用的模型优先级，`fallbacks` 统计繁忙、超时、无效、超预算等回退。模型未开启时的正常离线规则不算回退。 |
+
+`comparison.baseline_run_id` 是首个批次，`comparison.deltas` 依次列出其余批次与首批次的差值：请求总数、平均驻留秒数、合并金丝雀重放率（百分点，不是增长百分比）、平均怀疑指数。差值对应已有评分样本，不是全量事件统计。空批次或缺失字段不推算数值；`notes` 提醒核实标签、结束状态、报告中可见的链集合和会话截断。相同标签不代表相同实验条件，报告不推断因果或显著性。
 
 **比较时注意**：评分输入仍使用原有上限（每批次前 500 个会话，每会话前 1000 条请求、2000 条事件）。`defense` 不受这些上限影响，但依赖实际落库的数据，事件丢失可能导致计数偏低。旧报告未提供防御数据时对比行显示「未提供统计」，不同于有统计但所有计数为零的空批次。核对控制台与离线结果时请使用相同剧本和同一份已完成写入的数据库。
 
@@ -122,6 +125,8 @@ MIRAGE_LLM_ENABLED=false PYTHONASYNCIODEBUG=1 python -m pytest -q \
 | 生命周期与资源 | 21 项专项测试连续 3 轮通过。覆盖队列溢出、在途写入、停机、WebSocket 发送中断、回滚重试、重复启停及 500 条事件的逐条顺序核对。 |
 
 `event_drops` 统计每个订阅队列的丢弃次数，`event_write_failures` 统计写入失败批次涉及的事件数。两者都不是持久化记录的精确缺失量。正式核对报告时，请在同一进程内记录测试前后两个指标的变化，并排查写入异常。
+
+新增闭环检查：用模拟模型响应验证三次连续拦截、规则临时加强、只读优先级、四类作业中的诊断快照、三协议公开视图、策略到期恢复及批次统计。模型接口使用 `MockTransport`，不发送外部请求。
 
 **适用范围**：以上是本机功能验收，不是吞吐量、性能或外部 Agent 效果评测。不能据此推断驻留时间、成本或其他评测指标的提升。P7-D2 的外部对比仍待开展。
 
