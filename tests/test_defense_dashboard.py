@@ -29,6 +29,16 @@ async def test_defense_views_require_admin_and_are_absent_on_target(admin, clien
         assert (await client.get(path)).status_code == 404
 
 
+async def test_overview_waf_panel_is_a_static_shell(admin):
+    admin.headers.clear()
+    page = (await admin.get("/")).text
+    assert page.index("/static/defense.js") < page.index("/static/app.js")
+    for element in ("waf-window", "waf-totals", "waf-trend", "waf-rules", "waf-modes"):
+        assert f'id="{element}"' in page
+    script = (await admin.get("/static/defense.js")).text
+    assert "/api/waf/summary" in script and "innerHTML" not in script
+
+
 async def test_defense_query_validation_and_empty_results(admin):
     assert (await admin.get("/api/waf/summary?window=all")).status_code == 422
     assert (await admin.get("/api/policies/recent?limit=0")).status_code == 422

@@ -34,6 +34,33 @@
     <!-- 态势总览 -->
     <section id="tab-overview" class="tab-panel active">
       <div class="kpi-grid" id="overview-kpis"></div>
+      <div class="panel" id="waf-panel">
+        <div class="panel-head">
+          <h2>WAF 拦截趋势</h2>
+          <label class="toggle">统计范围
+            <select id="waf-window">
+              <option value="15m">最近 15 分钟</option>
+              <option value="1h" selected>最近 1 小时</option>
+              <option value="24h">最近 24 小时</option>
+              <option value="7d">最近 7 天</option>
+            </select>
+          </label>
+        </div>
+        <p id="waf-totals" aria-live="polite">登录后查看拦截统计</p>
+        <div class="two-col">
+          <div>
+            <div id="waf-trend" role="list" aria-label="各时段拦截次数"></div>
+            <div id="waf-range" class="muted"></div>
+            <p id="waf-modes" class="muted"></p>
+          </div>
+          <div class="table-wrap compact">
+            <table>
+              <thead><tr><th>命中规则</th><th>拦截次数</th><th>占全部拦截</th></tr></thead>
+              <tbody id="waf-rules"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
       <div class="panel">
         <div class="panel-head">
           <h2>协议仿真状态</h2>
@@ -275,6 +302,7 @@
     </section>
   </main>
 
+  <script src="/static/defense.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/app.js"></script>
 </body>

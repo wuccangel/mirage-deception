@@ -190,7 +190,26 @@ button.small { padding: 4px 9px; font-size: 12px; }
   gap: 16px;
 }
 
-#tab-jobs .panel-head { flex-wrap: wrap; gap: 8px; }
+#waf-panel .panel-head, #tab-jobs .panel-head { flex-wrap: wrap; gap: 8px; }
+#waf-panel .two-col { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+#waf-trend {
+  display: flex;
+  align-items: end;
+  gap: 3px;
+  height: 120px;
+  border-bottom: 1px solid var(--border);
+}
+#waf-trend .waf-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 2px;
+  background: var(--accent);
+  border-radius: 3px 3px 0 0;
+}
+#waf-trend .waf-column.empty { background: var(--border); }
+#waf-trend .waf-column:hover { background: var(--warn); }
+#waf-range { display: flex; justify-content: space-between; margin-top: 6px; gap: 8px; flex-wrap: wrap; }
+#waf-rules progress { width: min(90px, 40%); margin-right: 8px; accent-color: var(--accent); }
 #tab-jobs button:disabled { cursor: not-allowed; opacity: 0.5; }
 #tab-jobs td { white-space: nowrap; }
 #tab-jobs .job-id { font-family: ui-monospace, monospace; font-size: 12px; }

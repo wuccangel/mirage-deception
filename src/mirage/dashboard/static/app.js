@@ -614,12 +614,14 @@
     $("run-report-panel").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  let jobPanel;
+  let jobPanel, defensePanel;
 
   async function refreshCurrentTab() {
     try {
       showBanner("");
-      if (state.activeTab === "overview") await Promise.all([loadOverview(), loadProtocolStatus()]);
+      if (state.activeTab === "overview") {
+        await Promise.all([loadOverview(), loadProtocolStatus(), defensePanel.loadWaf()]);
+      }
       else if (state.activeTab === "sessions") await loadSessions();
       else if (state.activeTab === "jobs") await jobPanel.load();
       else if (state.activeTab === "canaries") await loadCanaries();
@@ -631,6 +633,7 @@
 
   function setupEvents() {
     jobPanel = createJobPanel($, apiFetch, showBanner);
+    defensePanel = createDefensePanel($, apiFetch);
     if (state.token) $("token-input").value = state.token;
 
     $("auth-form").addEventListener("submit", async (e) => {
