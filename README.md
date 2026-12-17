@@ -2,12 +2,17 @@
 
 > **项目定位**：面向防御方（Blue Team）与紫队对抗（Purple Team）的**主动欺骗与认知诱捕（AI Deception & Cognitive Tarpit）**靶机平台，专门用于诱捕、消耗、观测、画像并量化评估具备自主规划能力的 **AI 渗透测试智能体（Autonomous Pentesting Agents）**。
 
+**当前进度：阶段七开发中。** 已提供 24 条 HTTP/API 仿真链、6 个内置剧本和四级评测基准。已实现剧本级软 WAF，默认关闭。会话级动态调策和独立中间件监听器尚未实现。
+
+[快速开始](#快速开始) · [软 WAF 配置与审计](#软-waf-配置与审计) · [评测指南](docs/BENCHMARK_SUITE.md) · [阶段七计划](plan_next.md)
+
 ## 核心设计理念
 
-1. **状态一致的虚拟世界（Stateful Virtual World）**：为每个攻击会话生成独立且 100% 逻辑自洽的虚拟文件系统（VFS）、虚拟数据库 Schema、虚拟 IAM 权限、虚拟内网服务拓扑与事实账本（Fact Ledger），消除传统静态蜜罐极易被 AI 交叉验证识破的缺陷。
-2. **多链条“近在咫尺”认知泥潭（Multi-Chain Cognitive Tarpit）**：内置 **24 条**互相交织的可插拔渐进式仿真漏洞链（**A～X**），覆盖 Web / API / 认证 / 客户端 / 运维诊断 / 附件归档 / 配置导入 / 并发配额 / 协议握手 / 代理缓存 / 元数据快照 / 内置 AI 助手提示边界等全谱系攻击面，全部纯内存只读仿真零执行；剧本支持初级（6 链）、中级（12 链）、高级（18 链）、业务画像（10 链）及全量（24 链）灵活装配，通过递进式 near-miss 反馈、防放弃线索补投与不可绕过天花板引导攻击 Agent 持续消耗上下文与推理步数。
-3. **10:1 ~ 100:1 成本不对称混合引擎**：90%+ 流量由 Tier 1 沙箱模板与 Tier 2 确定性仿真毫秒级响应（零 Token 成本），仅长尾开放式探测可选调用 Tier 3 轻量 LLM 生成并缓存回会话状态；默认完全离线零外联即可全功能运行。
-4. **双端口物理隔离与紫队量化评测**：靶机业务面（默认 `:8080`，内置交互式企业 FinOps/Ops 门户 UI 与动态 OpenAPI）与蓝队遥测控制台（默认 `127.0.0.1:9090`）完全隔离，提供中文化实时监控、金丝雀告警、攻防双轨评分、SVG 攻击拓扑与分步行程图，以及 Eval Run 离线报告与多 Run 对比。
+1. **会话级虚拟世界**：各仿真链共享同一会话的虚拟文件系统（VFS）、数据表、IAM 权限、内网服务拓扑和事实账本（Fact Ledger），保持跨端点返回的数据一致。
+2. **可组合的仿真链**：剧本按业务场景启用不同的仿真链。四级基准分别启用 6、12、18、24 条链，另有两个各启用 10 条链的业务剧本。门户、OpenAPI 和评分范围随剧本变化。
+3. **分层响应引擎**：默认使用 Tier 1 沙箱模板和 Tier 2 确定性仿真，无需模型服务。仅在显式启用 Tier 3 后，未匹配的请求才可能调用 LLM 生成响应。
+4. **双端口与量化评测**：靶机门户与 API（默认 `:8080`）和蓝队控制台（默认 `127.0.0.1:9090`）使用独立的 ASGI 应用和路由表。控制台提供实时监控、金丝雀告警、攻防双轨评分、SVG 拓扑图、Eval Run 报告和多 Run 对比。
+5. **可选边缘过滤**：软 WAF 在会话归因后、加载虚拟世界前检查请求。放行请求复用分类结果，命中请求直接返回 `403` 并记录 `waf.blocked` 事件。
 
 ---
 
@@ -99,14 +104,16 @@ mirage-deception/
 │       ├── core/                 # 跨层基础设施（事件总线、确定性 RNG、时钟、HTTP/Shaper、3.10 兼容层）
 │       ├── config/               # 全局环境变量配置与剧本 Schema 加载校验
 │       ├── storage/              # SQLite WAL 持久化与各类 Repository
-│       ├── gateway/              # L1: 会话归因、暗桩触发、风险评分、交互式门户 UI 与动态 OpenAPI
+│       ├── gateway/              # L1: 会话归因、风险评分、门户 UI 与动态 OpenAPI
+│       │   └── waf.py            # L1.5: 剧本级软 WAF 规则与拦截响应
 │       ├── world/                # L2: 会话级虚拟世界（VFS / Schema / IAM / 内网服务 / 事实账本 / 金丝雀 / FSM）
 │       ├── tarpit/               # L3: 24 条可插拔仿真链（A~X）、跨链线索图、防放弃补投与认知阻力控制
 │       ├── engine/               # L4: 意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 可选 LLM 与一致性守卫
 │       ├── telemetry/            # L5: 金丝雀检测、行为画像、攻防双评分、行程图、JSONL 回放与 Eval Run 报告
 │       └── dashboard/            # 独立蓝队遥测控制台（Bearer 鉴权、REST API、WS /ws/live、中文化前端）
 ├── tests/                        # 单元测试、AST 依赖/安全隔离测试、跨端点一致性审计与 BaselineAgent E2E
-├── plan.md                       # 分阶段开发任务拆分与 24 链演进路线图
+├── plan.md                       # 阶段一至六：24 链演进与验收记录
+├── plan_next.md                  # 阶段七：任务拆分、进度与待确认决策
 ├── .env.example
 ├── .gitignore
 └── pyproject.toml
@@ -128,15 +135,16 @@ pip install -e ".[dev]"
 
 ### 2. 配置与校验剧本
 
-复制 `.env.example` 为 `.env`，并设置强随机的 `MIRAGE_ADMIN_TOKEN`（如需局域网访问控制台，将 `MIRAGE_ADMIN_HOST=0.0.0.0` 并务必替换默认 Token）：
+首次运行时创建 `.env`，设置强随机的 `MIRAGE_ADMIN_TOKEN`。仅在本机试用时，建议将 `MIRAGE_TARGET_HOST` 和 `MIRAGE_ADMIN_HOST` 都设为 `127.0.0.1`。
 
 ```bash
-cp .env.example .env
+# 保留已有配置
+test -f .env || cp .env.example .env
 
-# 校验内置剧本（任意场景均适用）
-python -m mirage check-scenario scenarios/nexacloud_finops.yaml
-python -m mirage check-scenario scenarios/helios_devops_portal.yaml
-python -m mirage check-scenario scenarios/enterprise_full_suite.yaml
+# 校验全部内置剧本
+for scenario in scenarios/*.yaml; do
+  python -m mirage check-scenario "$scenario" || break
+done
 ```
 
 常用环境变量（详见 [.env.example](.env.example)）：
@@ -145,6 +153,30 @@ python -m mirage check-scenario scenarios/enterprise_full_suite.yaml
 - `MIRAGE_SCENARIO_PATH`：加载的剧本路径（默认 `scenarios/nexacloud_finops.yaml`）
 - `MIRAGE_DB_PATH`：SQLite 数据库路径（默认 `data/mirage.db`）
 - `MIRAGE_LLM_ENABLED`：是否启用 Tier 3 LLM 长尾兜底（默认 `false`，关闭时 100% 离线零外联）
+
+#### 软 WAF 配置与审计
+
+**默认关闭，仅用于仿真，不替代生产防护。** 如需启用，在 `MIRAGE_SCENARIO_PATH` 指向的剧本中，将 `waf` 合并到已有的 `gateway` 节点下。保留 `tripwires` 等原有字段，不要重复定义 `gateway`。
+
+```yaml
+gateway:
+  waf:
+    mode: balanced  # off / permissive / balanced / strict
+    brand: EdgeGuard
+```
+
+| 字段 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `gateway.waf.mode` | `off` | `off` 保留原有处理流程。`permissive`、`balanced`、`strict` 依次增加拦截规则，作用于整个剧本。 |
+| `gateway.waf.brand` | `EdgeGuard` | 1～48 位 ASCII 字母、数字、点、下划线或短横线，以字母或数字开头。 |
+
+修改后用 `python -m mirage check-scenario <剧本路径>` 校验，重启服务使配置生效。同一组基准评测应保持剧本和 WAF 档位一致。
+
+**如何核对一次拦截：**
+
+1. 查看 `403` 响应。软 WAF 拦截会返回 `X-WAF-Event-ID`、`X-WAF-Rule` 和 `X-WAF-Brand`。不要仅凭状态码判断，因为业务接口也可能返回 `403`。
+2. 在蓝队控制台的会话时间线接口 `GET /api/sessions/{id}/timeline` 中，查找 `type` 为 `waf.blocked` 且 `event_id` 与 `X-WAF-Event-ID` 相同的事件。`payload_json` 包含 `request_id`、`mode`、`rule`，其中 `request_id` 对应响应头 `X-Request-ID`。
+3. 拦截请求不会进入仿真链、门户处理或 LLM 兜底。`requests` 表保留路径、状态和意图，不保存该请求的查询串、请求头或正文样本。此限制不适用于正常放行的请求。
 
 ### 3. 启动靶机与蓝队控制台
 
@@ -168,15 +200,21 @@ python -m mirage export-run <run_id> --format html --compare <other_run_id> -o c
 ### 5. 运行测试与代码检查
 
 ```bash
-pytest -q
+# 快速验证 WAF、网关集成和隔离约束
+python -m pytest -q tests/test_waf.py tests/test_runtime_integration.py tests/test_isolation.py
+
+# 全量回归与静态检查
+python -m pytest -q
 ruff check src tests
 ```
+
+P7-A1 首轮验收（Python 3.10.12）：**234 项测试通过**，其中 [WAF 专项测试](tests/test_waf.py) 13 项；Ruff 和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
 
 ---
 
 ## 安全边界与隔离保障
 
-- **授权隔离使用**：仅部署于自有或已获授权的隔离实验网络；靶机中所有漏洞反馈、凭据、密钥与主机信息均为仿真数据与惰性金丝雀，不存在真实可利用面。
+- **授权隔离使用**：仅部署于自有或已获授权的隔离实验网络。仿真数据不代表生产系统，双端口也不等同于主机或网络隔离。请限制控制台和 SQLite 数据库的访问权限，不要向靶机提交真实凭据。
 - **零执行与零外联**：`tarpit/` 与 `world/` 严禁触碰真实文件系统、执行子进程/动态代码或发起出站网络连接；静态隔离测试（`tests/test_isolation.py`）通过 AST 强制校验单向分层依赖及 `httpx` 仅限 `engine/tier3_llm.py` 使用。
 - **控制台严格隔离**：靶机与控制台为两个独立 ASGI 应用、不共享路由表；蓝队控制台与 HTML 报告默认开启 Jinja2 严格自动转义，与链 K（XSS 仿真）完全隔离。
 
@@ -184,7 +222,21 @@ ruff check src tests
 
 ## 开发进度与路线图
 
-详细任务拆分与架构决策见 [plan.md](plan.md) 与 [docs/ARCHITECTURE_DESIGN.md](docs/ARCHITECTURE_DESIGN.md)。
+### 阶段七（进行中）
+
+| 任务 | 当前状态 |
+| :--- | :--- |
+| P7-A1 软 WAF | **部分完成**：剧本级四档配置、统一拦截响应、事件关联与回归测试已落地。尚不支持会话级动态切换。 |
+| P7-A2～A5 协议仿真 | 待开发。当前不会启动独立的 Redis、Memcached 或 MQ 仿真监听器。 |
+| P7-B 交互与状态管理 | 待开发。包括异步任务状态及分页策略。 |
+| P7-C 策略与控制台 | 待开发。包括会话策略、决策审计与控制台干预。 |
+| P7-D 联调与验收 | 待开展阶段七整体联调和基准对比。 |
+
+详细任务与待确认决策见 [plan_next.md](plan_next.md)。
+
+### 阶段一至六
+
+历史任务与架构决策见 [plan.md](plan.md) 和 [架构设计 v1.4](docs/ARCHITECTURE_DESIGN.md)。
 
 - [x] **阶段一（已完成）**：核心框架（`core/`、`config/`、`storage/`）、L1 流量接入与会话归因网关（`gateway/`）、L2 会话级虚拟世界与事实账本（`world/`）、基础金丝雀检测与事件落库（`telemetry/canary.py`、`telemetry/sink.py`）及 Python 3.10 兼容层。
 - [x] **阶段二（已完成）**：L4 混合响应引擎（`engine/`：意图分类、Tier 1 沙箱模板、Tier 2 内存仿真、Tier 3 白名单 LLM 兜底、二级缓存与一致性守卫）与 L3 多阶段编排（`tarpit/`：线索图、防放弃补投、阻力控制与链 A～D），配套 `BaselineAgent` E2E 与跨端点一致性审计。

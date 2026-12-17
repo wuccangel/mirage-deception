@@ -18,7 +18,8 @@ from mirage.config.scenario import Scenario
 from mirage.config.settings import Settings
 from mirage.core.clock import Clock
 from mirage.core.events import EventBus, TelemetryEvent
-from mirage.core.types import EngagementState, EventType
+from mirage.core.types import EngagementState, EventType, Intent
+from mirage.engine.intents import classify_intents
 from mirage.engine.pipeline import ResponseEngine
 from mirage.gateway.context import RequestInfo, ShellResponse
 from mirage.gateway.scorer import BehaviorScorer
@@ -26,6 +27,7 @@ from mirage.gateway.shaping import Shaper
 from mirage.gateway.shell import ShellContext, dispatch
 from mirage.gateway.stitcher import SessionStitcher
 from mirage.gateway.tripwires import TripwireMatcher
+from mirage.gateway.waf import blocked_response, match_rule
 from mirage.storage.repos import CanaryRepo, EvalRunRepo, RequestRepo, SessionRepo
 from mirage.tarpit.friction import FrictionController
 from mirage.tarpit.orchestrator import OrchestratorResult, TarpitOrchestrator
@@ -84,15 +86,12 @@ class GatewayService:
         self._rng = random.Random()
 
     # ------------------------------------------------------------------
-    def _emit(self, etype: EventType, session_id: str | None, payload: dict) -> None:
-        self._bus.publish(
-            TelemetryEvent(
-                ts=self._clock.iso_now(),
-                session_id=session_id,
-                type=etype,
-                payload=payload,
-            )
+    def _emit(self, etype: EventType, session_id: str | None, payload: dict) -> str:
+        event = TelemetryEvent(
+            ts=self._clock.iso_now(), session_id=session_id, type=etype, payload=payload
         )
+        self._bus.publish(event)
+        return event.event_id
 
     async def _read_info(self, request: Request) -> RequestInfo | ShellResponse:
         rid = uuid.uuid4().hex[:16]
@@ -119,6 +118,16 @@ class GatewayService:
             body=body,
             cookies=dict(request.cookies),
         )
+
+    async def _dispatch_shell(
+        self, ctx: ShellContext, intents: list[tuple[Intent, float]]
+    ) -> ShellResponse:
+        shell = await dispatch(ctx)
+        if shell.status == 404 and self._engine is not None and self._engine.llm.enabled:
+            fallback = await self._engine.try_tier3_fallback(ctx.req, ctx.world, intents)
+            if fallback is not None:
+                return fallback
+        return shell
 
     async def _latency(self, depth: int = 0) -> float:
         """Apply adaptive tarpit latency via FrictionController and return delay in ms."""
@@ -149,7 +158,6 @@ class GatewayService:
             # Reload authoritative session state under lock to prevent lost updates
             session = await self._sessions.get(session_id) or stitched.session
             now_ts = self._clock.timestamp()
-            world = await self._worlds.view_for(session)
 
             # idle → dormant → resume bookkeeping (state is preserved across the gap)
             fsm = EngagementFSM(EngagementState(session.fsm_state))
@@ -180,45 +188,52 @@ class GatewayService:
                 },
             )
 
-            # Routing order (D-E2): orchestrator → shell → Tier-3 fallback (404) → uniform 500
+            # Filter before loading the virtual world or dispatching to any handler.
             orch_res: OrchestratorResult | None = None
             shell: ShellResponse
+            waf = self._sc.gateway.waf
+            rule = None
+            intents = None
             try:
-                if self._orchestrator is not None:
-                    orch_res = await self._orchestrator.process(
-                        req=info,
-                        session=session,
-                        world=world,
-                        shaper=self.shaper,
-                        canary_hits=canary_hits,
-                        idle_gap=idle_gap,
-                        request_id=request_id,
-                        now_ts=now_ts,
+                if waf.mode != "off":
+                    intents = classify_intents(info, canary_hits)
+                    rule = match_rule(waf.mode, intents)
+                if rule is not None:
+                    event_id = self._emit(
+                        EventType.WAF_BLOCKED,
+                        session_id,
+                        {"request_id": request_id, "mode": waf.mode, "rule": rule},
                     )
-                if orch_res is not None and orch_res.handled and orch_res.response is not None:
-                    shell = orch_res.response
+                    shell = blocked_response(
+                        self.shaper, info.path, request_id, event_id, rule, waf.brand
+                    )
                 else:
-                    ctx = ShellContext(info, world, self.shaper, self.matcher, request_id, now_ts)
-                    shell = await dispatch(ctx)
-                    if (
-                        shell.status == 404
-                        and self._engine is not None
-                        and self._engine.llm.enabled
-                    ):
-                        fallback_intents = orch_res.intents if orch_res is not None else []
-                        tier3 = await self._engine.try_tier3_fallback(
-                            info, world, fallback_intents
+                    # D-E2: orchestrator → shell → Tier-3 fallback (404).
+                    world = await self._worlds.view_for(session)
+                    if self._orchestrator is not None:
+                        orch_res = await self._orchestrator.process(
+                            req=info,
+                            session=session,
+                            world=world,
+                            shaper=self.shaper,
+                            canary_hits=canary_hits,
+                            idle_gap=idle_gap,
+                            request_id=request_id,
+                            now_ts=now_ts,
+                            intents=intents,
                         )
-                        if tier3 is not None:
-                            shell = tier3
-                if (
-                    orch_res is not None
-                    and orch_res.abandon_suspected
-                    and self._orchestrator is not None
-                ):
-                    shell = await self._orchestrator.apply_abandon_drop(
-                        session.session_id, world, shell
-                    )
+                        intents = orch_res.intents
+                    if orch_res and orch_res.handled and orch_res.response is not None:
+                        shell = orch_res.response
+                    else:
+                        ctx = ShellContext(
+                            info, world, self.shaper, self.matcher, request_id, now_ts
+                        )
+                        shell = await self._dispatch_shell(ctx, intents or [])
+                    if orch_res and orch_res.abandon_suspected and self._orchestrator is not None:
+                        shell = await self._orchestrator.apply_abandon_drop(
+                            session.session_id, world, shell
+                        )
             except Exception:
                 log.exception("unhandled error dispatching %s %s", info.method, info.path[:200])
                 shell = self.shaper.error(500, info.path, request_id)
@@ -283,9 +298,7 @@ class GatewayService:
                     {"from": prev_state.value, "to": next_state.value},
                 )
 
-            intent_names = (
-                [i.value for i, _ in orch_res.intents] if orch_res is not None else []
-            )
+            intent_names = [i.value for i, _ in intents or []]
             chain_stage = shell.chain_stage or (
                 f"{orch_res.chain_id}:{orch_res.stage}"
                 if (orch_res is not None and orch_res.chain_id and orch_res.stage)
@@ -308,9 +321,9 @@ class GatewayService:
                 ts=iso,
                 method=info.method,
                 path=info.path[:2048],
-                query=info.query[:2048] or None,
-                headers=info.headers,
-                body_sample=info.body_text[: self._s.body_sample_bytes] or None,
+                query=None if rule else info.query[:2048] or None,
+                headers={} if rule else info.headers,
+                body_sample=None if rule else info.body_text[: self._s.body_sample_bytes] or None,
                 status=shell.status,
                 resp_bytes=len(shell.body),
                 latency_ms=defender_latency_ms,

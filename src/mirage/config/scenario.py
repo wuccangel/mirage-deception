@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from mirage.core.types import SeedScope
 
@@ -78,7 +78,22 @@ class TripwireCfg(_Strict):
     label: str = ""
 
 
+WafMode = Literal["off", "permissive", "balanced", "strict"]
+
+
+class WafCfg(_Strict):
+    mode: WafMode = "off"
+    brand: str = Field("EdgeGuard", pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$")
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _yaml_off(cls, value: Any) -> Any:
+        # PyYAML's YAML 1.1 resolver treats unquoted `off` as False.
+        return "off" if value is False else value
+
+
 class GatewayCfg(_Strict):
+    waf: WafCfg = Field(default_factory=WafCfg)
     tripwires: list[TripwireCfg] = Field(default_factory=list)
     engage_threshold: float = 60.0
     enum_window_seconds: float = 10.0

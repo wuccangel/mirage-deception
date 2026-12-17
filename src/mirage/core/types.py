@@ -91,6 +91,7 @@ class CanaryKind(StrEnum):
 class EventType(StrEnum):
     REQUEST_RECEIVED = "request.received"
     RESPONSE_SENT = "response.sent"
+    WAF_BLOCKED = "waf.blocked"
     TRIPWIRE_HIT = "tripwire.hit"
     RISK_UPDATED = "risk.updated"
     SESSION_CREATED = "session.created"

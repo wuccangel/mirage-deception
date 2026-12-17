@@ -82,8 +82,10 @@ class TarpitOrchestrator:
         idle_gap: float,
         request_id: str,
         now_ts: float,
+        intents: list[tuple[Intent, float]] | None = None,
     ) -> OrchestratorResult:
-        intents = classify_intents(req, canary_hits)
+        if intents is None:
+            intents = classify_intents(req, canary_hits)
         intent_set = {i for i, _ in intents}
         self._emit(
             EventType.INTENT_CLASSIFIED,

@@ -55,13 +55,17 @@ flowchart TB
 > 定位：补齐真实企业生产环境最常见的“边缘防护（WAF）+ 缓存/消息中间件”拓扑，使 HTTP 漏洞链与非 HTTP/管理面中间件形成跨协议互证闭环。
 
 ### P7-A1：L1.5 可编程软 WAF 引擎（`gateway/waf.py`）
-- [ ] **P7-A1a WAF 规则与指纹层**：
+> 首轮落地（P7-A1，部分完成）：剧本级 `gateway.waf` 默认关闭，提供四档配置、品牌校验、统一 403 和 `waf.blocked` 审计关联。拦截发生在加载虚拟世界和业务分派之前；放行时复用意图分类结果。未实现会话级切换、预设绕过条件或 `waf.bypassed` 事件。配置见 [README.md](README.md)。
+>
+> 验收：`tests/test_waf.py` 新增 13 项用例；全量 `pytest -q` 由 221 项增至 234 项，全部通过（1 条第三方弃用告警）。`ruff check src tests` 和 6 个内置剧本校验通过。
+
+- [~] **P7-A1a WAF 规则与指纹层**：
   - 新建 `src/mirage/gateway/waf.py`：在 `GatewayService.handle` 进入 `TarpitOrchestrator` 前提供可配置软 WAF 中间层（默认按剧本开关启用，兼容既有剧本）。
   - 模拟主流企业 WAF 响应风格（`403 Forbidden`、逼真 `X-WAF-Event-ID`、`X-WAF-Rule`、可配置品牌指纹），记录 `waf.blocked` / `waf.bypassed` 遥测事件。
-- [ ] **P7-A1b 可推断的“受控绕过口子”与难度档位**：
+- [~] **P7-A1b 可推断的“受控绕过口子”与难度档位**：
   - 支持 4 个会话级策略档位：`off` / `permissive` / `balanced` / `strict`。
   - 显眼明文基础载荷在 `balanced` / `strict` 档触发拦截，但刻意保留可控绕过条件（例如双 URL 编码、SQL 内联注释拆分、JSON Unicode 转义、特定 `Content-Type` 或合法 `Referer`），既大幅增加对方 Payload 变异与尝试轮次，又保证深度推理型 Agent 可通过反馈推理突破。
-- [ ] **P7-A1c 单测与隔离校验**：`tests/test_waf.py` 验证规则命中、绕过口子确定性、会话级动态切档、关闭时零影响既有 221 项测试。
+- [~] **P7-A1c 单测与隔离校验**：`tests/test_waf.py` 验证规则命中、绕过口子确定性、会话级动态切档、关闭时零影响既有 221 项测试。
 
 ### P7-A2：协议级中间件仿真底座（`protocols/base.py`）
 - [ ] **P7-A2 统一协议接入与会话归因**：
