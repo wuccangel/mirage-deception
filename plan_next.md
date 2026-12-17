@@ -106,7 +106,15 @@ flowchart TB
   - 单测 `tests/test_protocol_memcached.py`。
 
 ### P7-A5：消息队列（RabbitMQ Management / 虚拟队列）仿真（`protocols/mq_emu.py`，默认 `:15672` 或 HTTP 管理子面）
-- [ ] **P7-A5 MQ 队列与管理 API 仿真**：
+> 首轮验收：完成独立的只读 HTTP 管理面仿真。只提供合成统计，不支持 AMQP、凭据校验、消息发布或消费。`tests/test_protocol_mq*.py` 新增 33 项测试，全量 353 项通过（1 条第三方弃用告警）。Ruff、控制台 JS 语法、模拟 DOM 渲染及 6 个内置剧本校验通过。详见 [README.md](README.md#协议接入与状态)。
+
+- [~] **P7-A5 MQ 队列与管理 API 仿真**：
+  - [x] **P7-A5a** `protocols/mq_http.py`：有界 HTTP 解析、单连接单请求、JSON 响应与敏感头拒绝。
+  - [x] **P7-A5b** `protocols/mq_emu.py`：概览、虚拟主机、队列和交换机合成视图，验证汇总一致性。
+  - [x] **P7-A5c** Runtime 注册、三协议遥测归因与独立计数、端口占用时逆序回滚、蓝队控制台协议状态表。
+
+原始规划（未全部实现）：
+
   - 仿真 RabbitMQ Management HTTP API（`/api/overview`、`/api/vhosts`、`/api/queues`、`/api/queues/%2f/{name}/get`、`/api/exchanges`）与轻量 AMQP 握手指纹。
   - Basic Auth 校验与 `WorldView` 运维账号/配置一致；消费 `finops.approvals` / `alerts.webhooks` 队列消息时吐出待审工单、内部回调地址与 `mq_broker_canary`，对删除队列/发布高危出款消息触发只读天花板。
   - 单测 `tests/test_protocol_mq.py`。
@@ -171,7 +179,7 @@ flowchart TB
   - `dashboard/api.py` 新增：
     - `GET /api/sessions/{id}/policies` — 查看该会话的历史 AI/规则调策时间线与当前生效旋钮；
     - `POST /api/sessions/{id}/policy` — 支持蓝队操作员手动覆盖会话策略（如一键开启严格 WAF、切换降怀疑模式、手动投放指定诱饵）；
-    - [x] `GET /api/protocols/status` — P7-A2 已提供鉴权接口，分别返回配置、注册、运行状态与交互计数。
+    - [x] `GET /api/protocols/status` — P7-A2 已提供鉴权接口，分别返回配置、注册、运行状态与交互计数；P7-A5 已接入控制台「态势总览」面板。
   - 前端面板新增“实时策略决策流（AI Director Log）”、“WAF 拦截/绕过统计”与“跨协议会话关联视图（HTTP ↔ Redis/MQ）”。
 
 ---
