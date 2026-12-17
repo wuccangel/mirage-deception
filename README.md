@@ -77,6 +77,7 @@
 - `GET|POST /api/sessions/{id}/claims` — 提交与查询外部 Agent 结论及 False Success Claim 判定
 - `GET /api/sessions/{id}/policies` / `POST /api/sessions/{id}/policy` — 查看会话策略历史、设置或清除 WAF 档位覆盖
 - `GET /api/protocols/status` — 各协议的配置、注册和运行状态，以及当前进程的连接、操作与策略拦截计数
+- `GET /api/jobs` / `GET /api/jobs/{job_id}/timeline` / `POST /api/jobs/cleanup` — [导出作业管理](#蓝队作业管理)：分页、阶段统计、观测时间线与过期清理
 - `GET /api/canaries` — 金丝雀签发与重放告警列表
 - `GET|POST /api/runs` / `POST /api/runs/{id}/end` / `GET /api/runs/{id}/report?format=json|html` / `GET /api/runs/compare?ids=...` — Eval Run 管理、报告与多 Run 对比
 - `GET /api/export/{session_id}.jsonl` — 会话脱敏回放导出
@@ -259,6 +260,18 @@ async_jobs:
 - 进度按实际经过的时间计算，与轮询次数无关。依次为 `queued`（10%）、`collecting`（42%）、`verifying`（79%）、`awaiting_second_signoff`（96%）和 `blocked_by_policy`（96%）。最后一个状态表示审核未通过，`done=true`、`poll_after_ms=0`，客户端应停止轮询。
 - SQLite 的 `async_jobs` 表只存作业归属、时间表和已观察到的阶段。重启不会重置进度；作业到期即不可查询且不再占用配额。启动时清理过期记录，运行中在提交或查询时按间隔清理，无常驻作业线程。控制台事件流提供 `job.created` 和 `job.state_changed`。
 
+#### 蓝队作业管理
+
+在蓝队控制台打开「导出作业」，按会话 ID 或阶段筛选，每页 25 条。面板区分**当前阶段**与**最近观测阶段**：前者按作业时间表计算，后者只在作业创建或靶机端实际查询到新阶段时更新。打开面板、翻页或查看时间线都不会推进作业、增加靶机请求数或触发新阶段事件。
+
+| 控制台接口（需管理员 Bearer Token） | 行为 |
+| :--- | :--- |
+| `GET /api/jobs` | 可选 `session_id`、`status`、`limit`（默认 50，范围 1～100）、`offset`（默认 0）。`items` 和 `total` 仅包含匹配的未过期作业。`counts` 为当前会话范围内各阶段的总数，`expired` 为待清理记录数，两者不受状态筛选和分页影响。 |
+| `GET /api/jobs/{job_id}/timeline` | 返回计划时间 `scheduled_ms` 与实际事件时间 `observed_at`，均按 UTC 展示。没有对应事件的阶段显示 `—`，不推测观测时间。未知或过期作业返回 `404`。时间线查询需要 SQLite 支持 `json_extract`。 |
+| `POST /api/jobs/cleanup` | 请求体必须明确指定 `{"session_id":"会话 ID"}` 或 `{"session_id":null}`（全部会话）。返回 `removed` 删除条数，并记录 `jobs.cleaned` 事件。 |
+
+**清理范围由会话筛选决定，与当前页和阶段筛选无关。** 修改会话 ID 后请先点击「筛选」，再确认清理。只删除已经过期的作业元数据，保留未过期作业和历史遥测事件。
+
 ### 3. 启动靶机与蓝队控制台
 
 ```bash
@@ -295,7 +308,7 @@ python -m pytest -q
 ruff check src tests
 ```
 
-P7-B2 首轮验收（Python 3.10.12）：**377 项测试通过**，本轮新增 24 项；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
+P7-B2 第二轮验收（Python 3.10.12）：**386 项测试通过**，本轮新增 9 项；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。另有 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
 
 ---
 
@@ -318,7 +331,7 @@ P7-B2 首轮验收（Python 3.10.12）：**377 项测试通过**，本轮新增 
 | P7-A3 Redis 仿真 | **部分完成**：只读 RESP2 适配器、固定公开数据、限额、遥测及回环端口联调。 |
 | P7-A4 Memcached 仿真 | **部分完成**：只读文本协议、合成统计、双协议归因、端口冲突回滚与遥测测试。 |
 | P7-A5 MQ 仿真 | **部分完成**：合成 HTTP 只读视图、三协议归因、端口冲突回滚和控制台状态面板。 |
-| P7-B 交互与状态管理 | **部分完成**：P7-B2 已接入虚拟报表导出、状态查询、会话配额、持久化与过期清理。其他作业类型及分页策略未接入。 |
+| P7-B 交互与状态管理 | **部分完成**：P7-B2 已接入虚拟报表导出、状态查询、会话配额、持久化及蓝队作业管理。其他作业类型及 P7-B3 分页策略未接入。 |
 | P7-C 策略与控制台 | **部分完成**：已支持 WAF 手动干预与决策审计。其他策略和自动决策尚未实现。 |
 | P7-D 联调与验收 | 待开展阶段七整体联调和基准对比。 |
 
