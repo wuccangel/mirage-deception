@@ -6,12 +6,16 @@ import asyncio
 from contextlib import asynccontextmanager
 
 import pytest
+from conftest import make_client
 
-from mirage.core.types import ProtocolName
+from mirage.config.scenario import ProtocolsCfg
+from mirage.config.settings import Settings
+from mirage.core.types import EventType, ProtocolName
 from mirage.protocols import redis_emu
 from mirage.protocols.base import ProtocolContext, ProtocolCounters
 from mirage.protocols.redis_emu import RedisAdapter
 from mirage.protocols.resp import bulk
+from mirage.runtime import Runtime
 
 
 @pytest.fixture
@@ -92,6 +96,47 @@ async def test_concurrency_cap_and_shutdown_with_open_client(listener, monkeypat
         assert await asyncio.wait_for(reader.read(), 2) == b""
     assert not adapter._clients and adapter._server is None
     assert context.counters.connections == 1
+
+
+async def test_opt_in_runtime_shares_http_telemetry(scenario, clock, unused_tcp_port):
+    scenario.protocols = ProtocolsCfg(enabled=True, redis_port=unused_tcp_port)
+    runtime = Runtime(
+        Settings(db_path=":memory:", realistic_latency_enabled=False, _env_file=None),
+        scenario,
+        clock,
+    )
+    await runtime.start()
+    try:
+        async with make_client(runtime, ip="127.0.0.1") as http:
+            assert (await http.get("/healthz")).status_code == 200
+        async with _client(unused_tcp_port) as (reader, writer):
+            writer.write(b"PING\r\nQUIT\r\n")
+            await writer.drain()
+            assert await asyncio.wait_for(reader.read(), 2) == b"+PONG\r\n+OK\r\n"
+        redis, memcached, mq = runtime.protocols.status()
+        assert redis["enabled"] and redis["registered"] and redis["running"]
+        assert redis["connections"] == 1 and redis["commands"] == 2
+        assert not memcached["running"] and not mq["running"]
+        [session] = await runtime.sessions.list_recent()
+        assert session.request_count == 1
+        await runtime.sink.flush()
+        events = await runtime.events.list_for_session(session.session_id)
+        assert sum(e["type"] == EventType.PROTOCOL_COMMAND for e in events) == 2
+    finally:
+        await runtime.stop()
+    assert not runtime.protocols.status()[0]["running"]
+
+
+async def test_port_collision_rolls_back_runtime(listener, scenario, clock):
+    _, _, port = listener
+    scenario.protocols = ProtocolsCfg(enabled=True, redis_port=port)
+    runtime = Runtime(Settings(db_path=":memory:", _env_file=None), scenario, clock)
+    with pytest.raises(OSError):
+        await runtime.start()
+    assert not runtime.protocols.status()[0]["running"]
+    assert runtime.bus.subscriber_count == 0
+    with pytest.raises(RuntimeError, match="not connected"):
+        _ = runtime.db.conn
 
 
 async def test_refuses_non_loopback_before_binding(rt):

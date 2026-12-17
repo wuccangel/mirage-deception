@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import AsyncExitStack
 
 from mirage.config.scenario import Scenario, load_scenario
 from mirage.config.settings import Settings
 from mirage.core.clock import Clock, SystemClock
 from mirage.core.events import EventBus
+from mirage.core.types import ProtocolName
 from mirage.engine.cache import ResponseCache
 from mirage.engine.consistency import ConsistencyGuard
 from mirage.engine.pipeline import ResponseEngine
 from mirage.engine.tier1_templates import TemplateRenderer
 from mirage.engine.tier3_llm import Tier3LLMClient
 from mirage.gateway.service import GatewayService
-from mirage.protocols.manager import ProtocolManager
+from mirage.protocols.manager import ProtocolAdapter, ProtocolManager
+from mirage.protocols.redis_emu import RedisAdapter
 from mirage.storage.db import Database
 from mirage.storage.repos import (
     CanaryRepo,
@@ -36,7 +39,12 @@ from mirage.world.view import WorldManager
 
 class Runtime:
     def __init__(
-        self, settings: Settings, scenario: Scenario | None = None, clock: Clock | None = None
+        self,
+        settings: Settings,
+        scenario: Scenario | None = None,
+        clock: Clock | None = None,
+        *,
+        protocol_adapters: Mapping[ProtocolName, ProtocolAdapter] | None = None,
     ) -> None:
         self.settings = settings
         self.scenario = scenario or load_scenario(settings.scenario_path)
@@ -95,6 +103,10 @@ class Runtime:
         self.protocols = ProtocolManager(
             protocol_cfg, self.clock, self.bus, self.gateway.protocol_world
         )
+        if protocol_adapters is None:
+            protocol_adapters = {ProtocolName.REDIS: RedisAdapter()}
+        for name, adapter in protocol_adapters.items():
+            self.protocols.register(name, adapter)
 
     async def start(self) -> None:
         try:

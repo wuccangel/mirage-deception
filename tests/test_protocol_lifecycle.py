@@ -36,6 +36,7 @@ def _runtime(scenario, clock, enabled=True):
         Settings(db_path=":memory:", protocols_enabled=enabled, llm_enabled=False, _env_file=None),
         scenario,
         clock,
+        protocol_adapters={},
     )
 
 

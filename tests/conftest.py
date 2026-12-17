@@ -16,6 +16,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SCENARIO = ROOT / "scenarios" / "nexacloud_finops.yaml"
 
 
+@pytest.fixture(autouse=True)
+def isolate_protocol_environment(monkeypatch):
+    # Individual listener tests opt in explicitly and use temporary loopback ports.
+    monkeypatch.delenv("MIRAGE_PROTOCOLS_ENABLED", raising=False)
+
+
 @pytest.fixture
 def scenario():
     return load_scenario(SCENARIO)
