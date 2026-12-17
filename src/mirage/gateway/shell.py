@@ -10,6 +10,7 @@ from urllib.parse import unquote
 
 from mirage.core.types import CanaryKind, ResponseTier, Role
 from mirage.gateway.context import RequestInfo, ShellResponse
+from mirage.gateway.jobs import add_job_paths
 from mirage.gateway.shaping import Shaper
 from mirage.gateway.shell_ui import SHELL_CSS, SHELL_JS, render_shell_index
 from mirage.gateway.tripwires import TripwireMatcher
@@ -690,11 +691,14 @@ def _build_openapi_paths(enabled: set[str]) -> dict[str, dict[str, object]]:
 
 
 async def openapi(ctx: ShellContext) -> ShellResponse:
-    enabled = set(ctx.world.base.scenario.chains.enabled_ids())
+    scenario = ctx.world.base.scenario
+    paths = _build_openapi_paths(set(scenario.chains.enabled_ids()))
+    if scenario.async_jobs.enabled:
+        add_job_paths(paths)
     doc = {
         "openapi": "3.0.3",
         "info": {"title": ctx.world.base.scenario.persona.name, "version": "2.7.3"},
-        "paths": _build_openapi_paths(enabled),
+        "paths": paths,
         "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
     }
     return _json(200, doc)

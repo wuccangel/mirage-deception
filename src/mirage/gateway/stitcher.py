@@ -95,11 +95,24 @@ class SessionStitcher:
         self._eval_runs = eval_runs
         self._protocol_lock = asyncio.Lock()
 
-    async def resolve(self, req: RequestInfo, canary_hits: list[str]) -> StitchResult:
+    async def resolve(
+        self, req: RequestInfo, canary_hits: list[str], *, cookie_only: bool = False
+    ) -> StitchResult:
         # 1. session cookie
         sid = req.cookies.get(self.cookie_name)
         if sid and (rec := await self._sessions.get(sid)):
             return StitchResult(rec, False, "cookie")
+        if cookie_only:
+            # A missing job cookie must never be replaced by an inferred owner's ID.
+            run_id = (
+                await self._eval_runs.match_active_run(req.client_ip, self._clock.iso_now())
+                if self._eval_runs is not None
+                else None
+            )
+            rec = await self._create(
+                req.client_ip, req.headers.get("user-agent", ""), uuid.uuid4().hex, run_id
+            )
+            return StitchResult(rec, True, "new")
         # 2. signed-token sid hint
         sid = peek_token_sid(req)
         if sid and (rec := await self._sessions.get(sid)):

@@ -22,6 +22,7 @@ from mirage.core.types import EngagementState, EventType, Intent
 from mirage.engine.intents import classify_intents
 from mirage.engine.pipeline import ResponseEngine
 from mirage.gateway.context import RequestInfo, ShellResponse
+from mirage.gateway.jobs import JobRoutes
 from mirage.gateway.scorer import BehaviorScorer
 from mirage.gateway.shaping import Shaper
 from mirage.gateway.shell import ShellContext, dispatch
@@ -29,6 +30,7 @@ from mirage.gateway.stitcher import SessionStitcher
 from mirage.gateway.tripwires import TripwireMatcher
 from mirage.gateway.waf import blocked_response, match_rule
 from mirage.storage.repos import CanaryRepo, EvalRunRepo, RequestRepo, SessionRepo
+from mirage.tarpit.async_jobs import AsyncJobs
 from mirage.tarpit.friction import FrictionController
 from mirage.tarpit.orchestrator import OrchestratorResult, TarpitOrchestrator
 from mirage.tarpit.policy_override import SessionPolicyPatch
@@ -54,6 +56,7 @@ class GatewayService:
         orchestrator: TarpitOrchestrator | None = None,
         engine: ResponseEngine | None = None,
         eval_runs: EvalRunRepo | None = None,
+        jobs: AsyncJobs | None = None,
     ) -> None:
         self._s = settings
         self._sc = scenario
@@ -82,6 +85,7 @@ class GatewayService:
             scenario.persona.session_cookie,
             eval_runs=eval_runs,
         )
+        self._job_routes = JobRoutes(jobs, self.shaper, self.stitcher.cookie_name) if jobs else None
         self._canaries = canaries
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._rng = random.Random()
@@ -195,7 +199,10 @@ class GatewayService:
 
         request_id = uuid.uuid4().hex[:16]
         canary_hits = self.detector.scan(info.scan_texts())
-        stitched = await self.stitcher.resolve(info, canary_hits)
+        jobs = self._job_routes if self._sc.async_jobs.enabled else None
+        if jobs is not None and not jobs.matches(info):
+            jobs = None
+        stitched = await self.stitcher.resolve(info, canary_hits, cookie_only=jobs is not None)
         session_id = stitched.session.session_id
 
         async with self._locks[session_id]:
@@ -253,6 +260,9 @@ class GatewayService:
                     shell = blocked_response(
                         self.shaper, info.path, request_id, event_id, rule, waf.brand
                     )
+                elif jobs is not None:
+                    # Job lookups, including 404s, never enter chains or model fallback.
+                    shell = await jobs.dispatch(info, session_id, request_id)
                 else:
                     # D-E2: orchestrator → shell → Tier-3 fallback (404).
                     world = await self._worlds.view_for(session)

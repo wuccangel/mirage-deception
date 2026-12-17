@@ -103,6 +103,7 @@ class Runtime:
             orchestrator=self.orchestrator,
             engine=self.engine,
             eval_runs=self.eval_runs,
+            jobs=self.jobs,
         )
 
         self.protocols = ProtocolManager(
