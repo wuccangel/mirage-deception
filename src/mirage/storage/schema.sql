@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS events (
     payload_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, id);
+CREATE INDEX IF NOT EXISTS idx_events_waf_ts ON events(ts) WHERE type='waf.blocked';
 
 CREATE TABLE IF NOT EXISTS llm_cache (
     key_hash      TEXT PRIMARY KEY,
