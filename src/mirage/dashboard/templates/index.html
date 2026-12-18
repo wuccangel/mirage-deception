@@ -189,6 +189,28 @@
             <tbody id="activity-rows"></tbody>
           </table>
         </div>
+        <details id="clue-panel" class="clue-panel">
+          <summary>跨协议线索 · 一致性与告警</summary>
+          <p id="clue-summary" aria-live="polite"></p>
+          <p class="muted" id="clue-scope"></p>
+          <p class="muted">数字表示已记录的观测次数，横线表示无观测。仅补投不计入直接覆盖率。告警与线索同会话出现不代表因果关系。</p>
+          <label class="toggle"><input type="checkbox" id="clue-only" checked>仅展示有观测或异常的线索</label>
+          <div class="table-wrap compact">
+            <table>
+              <thead><tr><th>线索 ID</th><th>跟踪状态</th><th>HTTP</th><th>Redis</th><th>Memcached</th><th>MQ</th><th>首次 / 最近观测 (UTC)</th><th>审计</th><th>管理</th></tr></thead>
+              <tbody id="clue-rows"></tbody>
+            </table>
+          </div>
+          <h3>脱敏事件回放</h3>
+          <div class="table-wrap compact">
+            <table>
+              <thead><tr><th>时间 (UTC)</th><th>事件</th><th>线索 ID</th><th>协议</th></tr></thead>
+              <tbody id="clue-events"></tbody>
+            </table>
+          </div>
+          <button type="button" class="small secondary" id="clue-more" disabled>加载更早事件</button>
+          <output class="muted" id="clue-notice" aria-live="polite"></output>
+        </details>
         <div id="detail-metrics" class="kpi-grid"></div>
         <div id="detail-agent-breakdown" class="breakdown-box"></div>
         <div id="detail-discovery-audit" class="audit-section"></div>
@@ -350,6 +372,7 @@
     </section>
   </main>
 
+  <script src="/static/clues.js"></script>
   <script src="/static/defense.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/app.js"></script>

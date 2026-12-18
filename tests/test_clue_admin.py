@@ -28,6 +28,16 @@ async def _path(rt, client):
     return sid, f"/api/sessions/{sid}/clues"
 
 
+async def test_clue_panel_contains_no_embedded_session_data(admin, client, rt):
+    sid, _ = await _path(rt, client)
+    admin.headers.clear()
+    page = (await admin.get("/")).text
+    assert sid not in page and page.index("/static/clues.js") < page.index("/static/app.js")
+    assert 'id="clue-rows"' in page and 'id="clue-events"' in page
+    script = (await admin.get("/static/clues.js")).text
+    assert "innerHTML" not in script and "payload_json" not in script
+
+
 async def test_surface_and_access_controls(admin, client, rt):
     _, base = await _path(rt, client)
     admin.headers.clear()

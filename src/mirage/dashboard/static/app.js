@@ -82,6 +82,8 @@
     "chain.stage_entered": "进入链阶段",
     "chain.near_miss": "渐进试探",
     "clue.revealed": "线索揭示",
+    "clue.observed": "公开事实观测",
+    "clue.revoked": "已撤销线索跟踪",
     "canary.issued": "金丝雀签发",
     "canary.reused": "金丝雀重放告警",
     "llm.called": "调用 Tier-3 LLM",
@@ -379,6 +381,7 @@
 
   async function openSessionDetail(sid) {
     const revision = ++state.detailRevision;
+    cluePanel.select(null);
     state.selectedSessionId = null;
     $("session-detail-panel").classList.add("hidden");
     const base = "/api/sessions/" + encodeURIComponent(sid);
@@ -389,6 +392,7 @@
     );
     if (revision !== state.detailRevision) return;
     state.selectedSessionId = sid;
+    cluePanel.select(sid);
     state.policyVersion = 0;
     $("waf-mode").disabled = $("waf-apply").disabled = false;
     renderWafPolicy(policy);
@@ -669,7 +673,7 @@
     $("run-report-panel").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  let jobPanel, defensePanel;
+  let jobPanel, defensePanel, cluePanel;
 
   async function refreshCurrentTab() {
     try {
@@ -691,6 +695,7 @@
           if (revision === state.detailRevision) {
             defensePanel.renderActivity(activity);
             renderWafPolicy(policy);
+            cluePanel.select(sid);
           }
         }
       }
@@ -703,6 +708,7 @@
   }
 
   function setupEvents() {
+    cluePanel = createCluePanel($, apiFetch);
     jobPanel = createJobPanel($, apiFetch, showBanner);
     defensePanel = createDefensePanel($, apiFetch);
     if (state.token) $("token-input").value = state.token;
@@ -722,6 +728,7 @@
     });
     $("close-detail-btn").addEventListener("click", () => {
       state.detailRevision++;
+      cluePanel.select(null);
       state.selectedSessionId = null;
       $("session-detail-panel").classList.add("hidden");
     });

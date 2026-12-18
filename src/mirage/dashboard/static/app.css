@@ -216,6 +216,13 @@ button.small { padding: 4px 9px; font-size: 12px; }
 #tab-jobs .job-id { font-family: ui-monospace, monospace; font-size: 12px; }
 #job-detail-title, #job-scope { overflow-wrap: anywhere; }
 #job-timeline .current { color: var(--accent); font-weight: 600; }
+.clue-panel { margin: 14px 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.clue-panel summary { cursor: pointer; font-weight: 600; }
+.clue-panel .table-wrap { margin: 10px 0; }
+.clue-panel td { white-space: pre; }
+.clue-panel .observed { background: #103953; color: #bae6fd; text-align: center; }
+.clue-panel .conflict { color: var(--warn); }
+.clue-panel button:disabled { opacity: 0.5; cursor: not-allowed; }
 .table-wrap { overflow-x: auto; }
 .table-wrap.compact { max-height: 360px; overflow-y: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
