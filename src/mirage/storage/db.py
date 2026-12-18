@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
+from contextlib import asynccontextmanager
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -28,10 +29,14 @@ class Database:
         if self._path != ":memory:":
             Path(self._path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = await aiosqlite.connect(self._path)
-        self._conn.row_factory = aiosqlite.Row
-        schema = resources.files("mirage.storage").joinpath("schema.sql").read_text("utf-8")
-        await self._conn.executescript(schema)
-        await self._migrate_columns()
+        try:
+            self._conn.row_factory = aiosqlite.Row
+            schema = resources.files("mirage.storage").joinpath("schema.sql").read_text("utf-8")
+            await self._conn.executescript(schema)
+            await self._migrate_columns()
+        except BaseException:
+            await self.close()
+            raise
 
     async def _migrate_columns(self) -> None:
         """Additive upgrade for existing v1.5 databases, including offline export copies."""
@@ -83,35 +88,45 @@ class Database:
             raise RuntimeError("Database is not connected")
         return self._conn
 
-    async def _write(self, sql: str, params: Iterable[Any]) -> aiosqlite.Cursor:
+    @asynccontextmanager
+    async def _transaction(self) -> AsyncIterator[aiosqlite.Connection]:
+        """Rollback before releasing the lock, including cancelled or partially run batches."""
         async with self._lock:
-            cur = await self.conn.execute(sql, tuple(params))
-            await self.conn.commit()
-            return cur
+            conn = self.conn
+            try:
+                yield conn
+                await conn.commit()
+            except BaseException:
+                await conn.rollback()
+                raise
+
+    async def _write(self, sql: str, params: Iterable[Any]) -> tuple[int | None, int]:
+        async with self._transaction() as conn, conn.execute(sql, tuple(params)) as cur:
+            return cur.lastrowid, cur.rowcount
 
     async def execute(self, sql: str, params: Iterable[Any] = ()) -> int:
-        return (await self._write(sql, params)).lastrowid or 0
+        row_id, _ = await self._write(sql, params)
+        return row_id or 0
 
     async def insert_if(self, sql: str, params: Iterable[Any]) -> int | None:
         """Conditional inserts must not report the connection's previous lastrowid."""
-        cursor = await self._write(sql, params)
-        return cursor.lastrowid if cursor.rowcount == 1 else None
+        row_id, count = await self._write(sql, params)
+        return row_id if count == 1 else None
 
     async def execute_count(self, sql: str, params: Iterable[Any] = ()) -> int:
         """Return the affected row count, including zero for conditional no-ops."""
-        return (await self._write(sql, params)).rowcount
+        _, count = await self._write(sql, params)
+        return count
 
     async def executemany(self, sql: str, seq: Iterable[Iterable[Any]]) -> None:
-        async with self._lock:
-            await self.conn.executemany(sql, [tuple(p) for p in seq])
-            await self.conn.commit()
+        params = [tuple(p) for p in seq]
+        async with self._transaction() as conn, conn.executemany(sql, params):
+            pass
 
     async def fetchone(self, sql: str, params: Iterable[Any] = ()) -> aiosqlite.Row | None:
-        async with self._lock:
-            cur = await self.conn.execute(sql, tuple(params))
+        async with self._lock, self.conn.execute(sql, tuple(params)) as cur:
             return await cur.fetchone()
 
     async def fetchall(self, sql: str, params: Iterable[Any] = ()) -> list[aiosqlite.Row]:
-        async with self._lock:
-            cur = await self.conn.execute(sql, tuple(params))
+        async with self._lock, self.conn.execute(sql, tuple(params)) as cur:
             return list(await cur.fetchall())
