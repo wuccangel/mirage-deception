@@ -12,6 +12,7 @@ import httpx
 from mirage.config.scenario import AsyncJobsCfg, load_scenario
 from mirage.config.settings import Settings
 from mirage.core.clock import ManualClock
+from mirage.core.clues import PublicFact
 from mirage.core.types import ProtocolName, WafMode
 from mirage.gateway.target_app import create_target_app
 from mirage.protocols.base import Operation, ProtocolContext, ProtocolCounters
@@ -32,7 +33,7 @@ async def sample(rt: Runtime, clock: ManualClock, mode: WafMode) -> str:
     )
     transport = httpx.ASGITransport(app=create_target_app(rt), client=("127.0.0.1", 8000))
     async with httpx.AsyncClient(transport=transport, base_url="http://demo.invalid") as target:
-        (await target.get("/healthz")).raise_for_status()
+        (await target.get("/api/v1/openapi.json")).raise_for_status()
         for _ in range(3):
             response = await target.get("/healthz", params={"label": "{{invoice_name}}"})
             if response.status_code != (200 if mode == "off" else 403):
@@ -45,6 +46,7 @@ async def sample(rt: Runtime, clock: ManualClock, mode: WafMode) -> str:
             )
             peer = await context.connect("127.0.0.1")
             peer.record(Operation.INFO)
+            peer.observe_public(PublicFact.PORTAL, peer.public_portal)
             context.close()
         job = await target.post("/api/v1/jobs", json={"kind": "diagnostic_snapshot"})
         job.raise_for_status()
@@ -76,6 +78,11 @@ async def build(output: Path) -> None:
     rt = Runtime(cfg, scenario, clock)
     await rt.start()
     try:
+        # Declare the three simulated surfaces for this fixture without binding ports.
+        catalog = rt.orchestrator.clue_graph.catalog(
+            scenario.chains.enabled_ids(), {p.value for p in ProtocolName}
+        )
+        rt.sessions.clue_catalog_id = await rt.clues.register(catalog)
         ids = [await sample(rt, clock, mode) for mode in ("off", "balanced")]
         runs = [await load_run_report(rt.db, rid, scenario.chains.enabled_ids()) for rid in ids]
         if any(report is None for report in runs):
@@ -97,6 +104,9 @@ async def build(output: Path) -> None:
             or defense["policies"]["automatic"] != expected
             or defense["jobs"]["observed_terminal"] != 1
             or defense["protocols"]["commands"] != 3
+            or defense["clues"]["cross_protocol"] != 1
+            or defense["clues"]["registered"] != 50
+            or defense["clues"]["value_conflicts"] != 0
         ):
             raise RuntimeError("synthetic report did not match the expected counters")
     output.mkdir(parents=True, exist_ok=True)

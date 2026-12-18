@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 
 import httpx
@@ -79,6 +80,33 @@ async def _start(admin, name):
     result = await admin.post("/api/runs", json={"name": name})
     assert result.status_code == 201
     return result.json()["run_id"]
+
+
+async def test_public_clue_matrix_correlates_four_surfaces_without_exposing_data(phase7, clock):
+    rt, admin = phase7
+    rid = await _start(admin, "clue-matrix")
+    async with make_client(rt, ip="127.0.0.1") as target:
+        first = await target.get("/api/v1/openapi.json")
+        sid = first.cookies[rt.gateway.stitcher.cookie_name]
+        path = f"/api/sessions/{sid}/clues"
+        await asyncio.gather(*(_read_public_views(rt) for _ in range(3)))
+        snapshot = (await admin.get(path)).json()
+        assert snapshot["registered"] == 50 and snapshot["observed"] == 1
+        assert snapshot["cross_protocol"] == 1 and snapshot["inconsistent"] == 0
+        portal = next(i for i in snapshot["items"] if i["clue_id"] == "public.portal")
+        assert portal["surfaces"] == {"http": 1, "redis": 3, "memcached": 3, "mq": 3}
+        assert all(not any("digest" in field for field in item) for item in snapshot["items"])
+        portal_name = rt.scenario.persona.name
+        assert hashlib.sha256(portal_name.encode()).hexdigest() not in json.dumps(snapshot)
+        assert portal_name not in json.dumps(snapshot)
+        assert (await admin.post(path + "/public.portal/revoke")).status_code == 200
+        clock.advance(1)
+        assert (await target.get("/api/v1/openapi.json")).json() == first.json()
+        assert (await admin.post(f"/api/runs/{rid}/end")).status_code == 200
+        clues = (await admin.get(f"/api/runs/{rid}/report")).json()["defense"]["clues"]
+        assert clues["coverage"] == snapshot["coverage"] == 0.02
+        assert clues["cross_protocol"] == clues["revoked"] == 1
+        assert clues["value_conflicts"] == 0
 
 
 async def test_cross_module_counts_and_offline_history_after_shutdown(phase7, clock):

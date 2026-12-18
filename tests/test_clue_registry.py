@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sqlite3
 
 from conftest import make_client
 
@@ -20,6 +21,27 @@ async def _owner(rt, client):
 
 def _item(result, key):
     return next(item for item in result["items"] if item["clue_id"] == key)
+
+
+async def test_existing_sessions_migrate_without_inventing_catalog_membership(tmp_path):
+    path = tmp_path / "legacy.db"
+    old = sqlite3.connect(path)
+    try:
+        old.executescript(
+            "CREATE TABLE sessions(session_id TEXT PRIMARY KEY,actor_id TEXT,run_id TEXT,"
+            "created_at TEXT,first_ip TEXT,last_seen TEXT,fingerprint TEXT);"
+            "INSERT INTO sessions VALUES ('legacy','actor',NULL,'2026-01-01',NULL,NULL,NULL);"
+        )
+    finally:
+        old.close()
+    for _ in range(2):
+        db = Database(path)
+        await db.connect()
+        try:
+            scope = await ClueRepo(db).scope("legacy")
+            assert scope["catalog"] is scope["expires_at"] is None
+        finally:
+            await db.close()
 
 
 async def test_snapshot_survives_reopen_and_legacy_has_no_denominator(rt, client, clock):
