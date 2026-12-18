@@ -30,10 +30,39 @@ class Database:
             Path(self._path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = await aiosqlite.connect(self._path)
         try:
-            self._conn.row_factory = aiosqlite.Row
-            schema = resources.files("mirage.storage").joinpath("schema.sql").read_text("utf-8")
-            await self._conn.executescript(schema)
-            await self._migrate_columns()
+            await self._initialize()
+        except BaseException:
+            await self.close()
+            raise
+
+    async def _initialize(self) -> None:
+        self.conn.row_factory = aiosqlite.Row
+        schema = resources.files("mirage.storage").joinpath("schema.sql").read_text("utf-8")
+        await self.conn.executescript(schema)
+        await self._migrate_columns()
+
+    async def connect_for_export(self) -> None:
+        """Pin a read-only WAL snapshot. Upgrade legacy databases only in a private copy."""
+        path = Path(self._path)
+        if not path.is_file():
+            raise FileNotFoundError("report database does not exist")
+        self._conn = await aiosqlite.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            self.conn.row_factory = aiosqlite.Row
+            await self.conn.execute("BEGIN")
+            async with self.conn.execute("PRAGMA table_info(eval_runs)") as cursor:
+                columns = {row["name"] for row in await cursor.fetchall()}
+            if not columns:
+                raise ValueError("missing eval_runs table")
+            if not {"start_context_json", "end_context_json"} <= columns:
+                source = self.conn
+                self._conn = await aiosqlite.connect(":memory:")
+                try:
+                    await source.backup(self.conn, pages=256)
+                finally:
+                    await source.close()
+                await self._initialize()
+                await self.conn.execute("PRAGMA query_only = ON")
         except BaseException:
             await self.close()
             raise

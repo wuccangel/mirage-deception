@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
@@ -39,8 +40,21 @@ async def _export_run_async(
     enabled_chains: tuple[str, ...] | None = None,
 ) -> int:
     db = Database(db_path)
-    await db.connect()
     try:
+        if output:
+            destination = Path(output)
+            source = db_path.resolve()
+            reserved = [
+                source,
+                *(Path(str(source) + suffix) for suffix in ("-wal", "-shm", "-journal")),
+            ]
+            if any(
+                destination.resolve() == file
+                or (destination.exists() and file.exists() and destination.samefile(file))
+                for file in reserved
+            ):
+                raise ValueError("report output must not replace the database or its sidecars")
+        await db.connect_for_export()
         primary = await load_run_report(db, run_id, enabled_chains)
         if primary is None:
             print(f"ERROR: eval run '{run_id}' not found in {db_path}", file=sys.stderr)
@@ -74,6 +88,9 @@ async def _export_run_async(
         else:
             sys.stdout.write(rendered)
         return 0
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        print(f"ERROR: report export failed ({type(exc).__name__}): {exc}", file=sys.stderr)
+        return 1
     finally:
         await db.close()
 

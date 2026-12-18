@@ -28,13 +28,17 @@ async def load_session_bundle(
 ) -> dict[str, Any]:
     """Preserve the existing per-session scoring inputs and sampling limits."""
     sid = rec.session_id
-    reqs = await RequestRepo(db).list_for_session(sid, limit=1000)
-    evs = await EventRepo(db).scoring_events(sid, limit=2000)
+    # One extra row distinguishes an exact limit from an incomplete sample.
+    reqs = await RequestRepo(db).list_for_session(sid, limit=1001)
+    evs = await EventRepo(db).scoring_events(sid, limit=2001)
+    sample = {"requests": len(reqs) > 1000, "events": len(evs) > 2000}
+    reqs, evs = reqs[:1000], evs[:2000]
     cans = await CanaryRepo(db).list_for_session(sid)
     progs = [asdict(p) for p in await ChainProgressRepo(db).list_for_session(sid)]
     claims = await ClaimRepo(db).list_for_session(sid)
     return {
         "session": asdict(rec),
+        "truncated": sample,
         "requests": reqs,
         "events": evs,
         "canaries": cans,
@@ -72,5 +76,12 @@ async def load_run_report(
         enabled_chains=enabled_chains,
         defense_counts=await run_activity_counts(db, run_id),
     )
-    report["provenance"] = provenance(start, end, ended=run.ended_at is not None)
+    capture = provenance(start, end, ended=run.ended_at is not None)
+    capture["omitted_sessions"] = max(0, report["defense"]["session_count"] - len(bundles))
+    for key, label in (("requests", "请求"), ("events", "事件")):
+        amount = sum(bundle["truncated"][key] for bundle in bundles)
+        capture[f"truncated_{key}_sessions"] = amount
+        if amount:
+            capture["notes"].append(f"{amount} 个会话的评分{label}样本已截断")
+    report["provenance"] = capture
     return report
