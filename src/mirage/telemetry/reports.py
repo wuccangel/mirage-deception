@@ -199,6 +199,17 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
 </div>
 <div class="split">
   <div class="box">
+    <h3>线索观测与一致性</h3>
+    {% set evidence = defense.get('clues') %}
+    {% if evidence %}
+    <p>直接观测覆盖率：{% if evidence.coverage is not none %}{{ (100 * evidence.coverage) | round(2) }}%{% else %}—{% endif %}
+      （{{ evidence.direct }} / {{ evidence.registered }} 个会话线索对）</p>
+    <p>全部观测 {{ evidence.observed }} · 跨协议 {{ evidence.cross_protocol }} · 公开值冲突 {{ evidence.value_conflicts }} · 撤销 {{ evidence.revoked }}</p>
+    <p>同时存在重放告警的会话 {{ evidence.sessions_with_reuse }} 个；共现不代表因果。</p>
+    <p>已保存目录 {{ evidence.catalog_sessions }} 个会话；无快照排除 {{ evidence.untracked_sessions }} 个。</p>
+    {% else %}无可用会话目录，覆盖率不可计算。{% endif %}
+  </div>
+  <div class="box">
     <h3>WAF 规则命中分布</h3>
     {% for hit in defense.waf.rules %}
     <span class="pill">{{ hit.rule }} · {{ hit.blocked }} 次</span>
@@ -540,6 +551,25 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
   {% endfor %}
   </tbody>
 </table>
+{% if comparison.runs | selectattr('defense', 'defined') | selectattr('defense') | list %}
+<h2>多批次线索观测</h2>
+<div class="sub">按会话和线索 ID 去重，补投不计入直接观测；目录不同的批次不宜直接比较。</div>
+<table>
+<thead><tr><th>批次</th><th>直接观测 / 注册</th><th>覆盖率</th><th>跨协议</th><th>公开值冲突</th><th>无快照会话</th></tr></thead>
+<tbody>
+{% for r in comparison.runs %}
+  {% set c = r.get('defense') and r.defense.get('clues') %}
+  <tr><td>{{ r.name }}</td>
+    {% if c %}
+    <td>{{ c.direct }} / {{ c.registered }}</td>
+    <td>{% if c.coverage is not none %}{{ (100 * c.coverage) | round(2) }}%{% else %}—{% endif %}</td>
+    <td>{{ c.cross_protocol }}</td><td>{{ c.value_conflicts }}</td><td>{{ c.untracked_sessions }}</td>
+    {% else %}<td colspan="5">无可用会话目录</td>{% endif %}
+  </tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
 {% if comparison.get('deltas') %}
 <h2>相对首批次变化</h2>
 <div class="sub">基准 {{ comparison.baseline_run_id }}。差值为本批次减基准，仅描述已有记录，不代表因果效果。缺失值显示为 —。</div>

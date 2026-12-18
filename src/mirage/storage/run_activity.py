@@ -10,7 +10,7 @@ from mirage.storage.db import Database
 # adjacent millisecond timestamps at the end of a run.
 _RUN_COUNTS = """
 WITH members AS (
-    SELECT s.session_id, strftime('%Y-%m-%dT%H:%M:%fZ', r.started_at) AS start,
+    SELECT s.session_id, s.clue_catalog_id, strftime('%Y-%m-%dT%H:%M:%fZ', r.started_at) AS start,
            CASE WHEN r.ended_at IS NULL THEN '9999-12-31T23:59:59.999Z'
                 ELSE strftime('%Y-%m-%dT%H:%M:%fZ', r.ended_at) END AS stop
     FROM sessions s JOIN eval_runs r ON r.run_id=s.run_id WHERE s.run_id=?
@@ -18,9 +18,27 @@ WITH members AS (
     SELECT e.session_id, e.type,
            CASE WHEN json_valid(e.payload_json) THEN e.payload_json ELSE '{}' END AS data
     FROM members m JOIN events e ON e.session_id=m.session_id
-    WHERE e.type IN ('waf.blocked', 'protocol.connected', 'protocol.command',
+    WHERE e.type IN ('waf.blocked', 'protocol.connected', 'protocol.command', 'canary.reused',
                      'protocol.ceiling_hit', 'job.created', 'job.state_changed', 'director.reviewed')
       AND strftime('%Y-%m-%dT%H:%M:%fZ', e.ts) BETWEEN m.start AND m.stop
+), catalogs AS (
+    SELECT c.catalog_id, c.catalog_json, COUNT(*) AS members_count
+    FROM members m JOIN clue_catalogs c ON c.catalog_id=m.clue_catalog_id
+    GROUP BY c.catalog_id
+), eligible AS (
+    SELECT c.catalog_id, json_extract(d.value,'$.clue_id') AS clue_id,
+           json_extract(d.value,'$.source') AS source, p.value AS surface
+    FROM catalogs c, json_each(c.catalog_json,'$.definitions') d, json_each(d.value,'$.surfaces') p
+), observed AS (
+    SELECT m.session_id, o.clue_id, COUNT(DISTINCT o.surface) AS surfaces,
+           MIN(o.supplemental) AS supplemental,
+           COUNT(DISTINCT CASE WHEN length(o.digest)=64 AND o.digest NOT GLOB '*[^a-f0-9]*'
+                               THEN o.digest END) AS variants
+    FROM members m JOIN clue_observations o ON o.session_id=m.session_id
+    JOIN eligible d ON d.catalog_id=m.clue_catalog_id AND d.clue_id=o.clue_id
+                   AND d.source=o.source AND d.surface=o.surface
+    WHERE strftime('%Y-%m-%dT%H:%M:%fZ', o.ts) BETWEEN m.start AND m.stop
+    GROUP BY m.session_id, o.clue_id
 ), waf AS (
     SELECT session_id, json_extract(data, '$.rule') AS rule_id,
            json_extract(data, '$.mode') AS mode_id
@@ -44,6 +62,19 @@ WITH members AS (
     WHERE strftime('%Y-%m-%dT%H:%M:%fZ', p.ts) BETWEEN m.start AND m.stop
 )
 SELECT 'totals' AS kind, 'sessions' AS label, COUNT(*) AS n FROM members
+UNION ALL SELECT 'clues', 'catalog_sessions', COALESCE(SUM(members_count),0) FROM catalogs
+UNION ALL SELECT 'clues', 'registered',
+          COALESCE(SUM(members_count * json_array_length(catalog_json,'$.definitions')),0)
+          FROM catalogs
+UNION ALL SELECT 'clues', 'observed', COUNT(*) FROM observed
+UNION ALL SELECT 'clues', 'direct', COUNT(*) FROM observed WHERE supplemental=0
+UNION ALL SELECT 'clues', 'cross_protocol', COUNT(*) FROM observed WHERE surfaces>1
+UNION ALL SELECT 'clues', 'value_conflicts', COUNT(*) FROM observed WHERE variants>1
+UNION ALL SELECT 'clues', 'sessions_with_reuse', COUNT(DISTINCT session_id) FROM observed
+          WHERE session_id IN (SELECT session_id FROM activity WHERE type='canary.reused')
+UNION ALL SELECT 'clues', 'revoked', COUNT(*) FROM members m
+          JOIN clue_revocations r ON m.session_id=r.session_id
+          WHERE strftime('%Y-%m-%dT%H:%M:%fZ', r.revoked_at) BETWEEN m.start AND m.stop
 UNION ALL SELECT 'totals', 'waf_sessions', COUNT(DISTINCT session_id) FROM waf
 UNION ALL SELECT 'waf_rules', CASE WHEN rule_id GLOB 'W[0-9][0-9][0-9]' THEN rule_id
                                   ELSE 'unknown' END, COUNT(*) FROM waf GROUP BY 2

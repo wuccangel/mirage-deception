@@ -37,8 +37,19 @@ def run_defense(counts: dict[str, dict[str, int]]) -> dict[str, Any]:
         for name in ProtocolName
     }
     policy_modes = counts.get("policy_modes", {})
+    clues = counts.get("clues")
+    evidence = None
+    if clues is not None and clues["catalog_sessions"]:
+        evidence = {
+            **clues,
+            "untracked_sessions": totals["sessions"] - clues["catalog_sessions"],
+            "coverage": round(clues["direct"] / clues["registered"], 4)
+            if clues["registered"]
+            else None,
+        }
     return {
         "session_count": totals["sessions"],
+        "clues": evidence,
         "waf": _waf_totals(
             totals["waf_sessions"], counts.get("waf_rules", {}), counts.get("waf_modes", {})
         ),
