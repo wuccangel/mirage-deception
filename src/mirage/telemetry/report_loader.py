@@ -19,6 +19,7 @@ from mirage.storage.repos import (
 from mirage.storage.run_activity import run_activity_counts
 from mirage.telemetry.profiler import profile_session
 from mirage.telemetry.reports import build_run_report
+from mirage.telemetry.run_context import provenance
 from mirage.telemetry.scoring import score_session
 
 
@@ -56,14 +57,20 @@ async def load_run_report(
     db: Database, run_id: str, enabled_chains: tuple[str, ...] | None
 ) -> dict[str, Any] | None:
     """Build a report from committed rows. Live callers must flush their event sink first."""
-    run = await EvalRunRepo(db).get(run_id)
+    runs = EvalRunRepo(db)
+    run = await runs.get(run_id)
     if run is None:
         return None
+    start, end = await runs.contexts(run_id)
+    if start is not None:
+        enabled_chains = tuple(start["enabled_chains"])
     sessions = await SessionRepo(db).list_for_run(run_id)
     bundles = [await load_session_bundle(db, session, enabled_chains) for session in sessions]
-    return build_run_report(
+    report = build_run_report(
         asdict(run),
         bundles,
         enabled_chains=enabled_chains,
         defense_counts=await run_activity_counts(db, run_id),
     )
+    report["provenance"] = provenance(start, end, ended=run.ended_at is not None)
+    return report

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -192,9 +193,13 @@ class SessionRepo:
         )
         return [_row_to_session(r) for r in rows]
 
+    async def count_for_run(self, run_id: str) -> int:
+        row = await self._db.fetchone("SELECT COUNT(*) FROM sessions WHERE run_id=?", (run_id,))
+        return int(row[0]) if row else 0
+
     async def list_for_run(self, run_id: str, limit: int = 500) -> list[SessionRecord]:
         rows = await self._db.fetchall(
-            "SELECT * FROM sessions WHERE run_id=? ORDER BY created_at ASC LIMIT ?",
+            "SELECT * FROM sessions WHERE run_id=? ORDER BY created_at, rowid LIMIT ?",
             (run_id, limit),
         )
         return [_row_to_session(r) for r in rows]
@@ -599,8 +604,22 @@ def _row_to_eval_run(row: Any) -> EvalRunRecord:
 class EvalRunRepo:
     """Persistence and session-binding evaluation for adversarial Eval Runs (P3-B1)."""
 
-    def __init__(self, db: Database) -> None:
+    def __init__(
+        self, db: Database, context: Callable[[], dict[str, Any]] | None = None
+    ) -> None:
         self._db = db
+        self._context = context
+
+    def _snapshot(self) -> str | None:
+        return json.dumps(self._context(), sort_keys=True) if self._context else None
+
+    async def contexts(self, run_id: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        row = await self._db.fetchone(
+            "SELECT start_context_json, end_context_json FROM eval_runs WHERE run_id=?", (run_id,)
+        )
+        if not row:
+            return None, None
+        return (json.loads(row[0]) if row[0] else None, json.loads(row[1]) if row[1] else None)
 
     async def create(
         self,
@@ -616,8 +635,8 @@ class EvalRunRepo:
         clean_binding = dict(binding) if binding else {}
         await self._db.execute(
             "INSERT INTO eval_runs "
-            "(run_id, name, agent_label, model_label, binding_json, started_at, ended_at) "
-            "VALUES (?,?,?,?,?,?,?)",
+            "(run_id, name, agent_label, model_label, binding_json, started_at, ended_at, "
+            "start_context_json) VALUES (?,?,?,?,?,?,?,?)",
             (
                 rid,
                 name,
@@ -626,6 +645,7 @@ class EvalRunRepo:
                 json.dumps(clean_binding),
                 started_at,
                 None,
+                self._snapshot(),
             ),
         )
         return EvalRunRecord(
@@ -644,8 +664,9 @@ class EvalRunRepo:
 
     async def end(self, run_id: str, ended_at: str) -> EvalRunRecord | None:
         await self._db.execute(
-            "UPDATE eval_runs SET ended_at=COALESCE(ended_at, ?) WHERE run_id=?",
-            (ended_at, run_id),
+            "UPDATE eval_runs SET ended_at=?, end_context_json=? "
+            "WHERE run_id=? AND ended_at IS NULL",
+            (ended_at, self._snapshot(), run_id),
         )
         return await self.get(run_id)
 

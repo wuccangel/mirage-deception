@@ -162,6 +162,22 @@ th{background:#0f172a;color:#94a3b8;font-weight:600}
   </div>
 </div>
 
+{% if report.get('provenance') %}
+{% set provenance = report.provenance %}
+<h2>批次配置与采集完整性</h2>
+<div class="guide">
+  {% if provenance.configuration %}
+    {% set cfg = provenance.configuration %}
+    创建时启用 {{ cfg.enabled_chains | length }} 条链 · WAF：{{ cfg.waf_mode }} · 协议：{{ cfg.protocols | join('、') or '无' }}<br>
+    剧本指纹：<code>{{ cfg.scenario_sha256 }}</code><br>
+    旁路复核：{{ '开启' if cfg.director else '关闭' }} · 虚拟作业：{{ '开启' if cfg.async_jobs else '关闭' }}<br>
+  {% endif %}
+  {% if provenance.process_event_drops is not none %}
+    同进程计数变化：订阅丢弃 {{ provenance.process_event_drops }} · 写入失败涉及事件 {{ provenance.process_event_write_failures }}。不是本批次精确损失量。<br>
+  {% endif %}
+  {% for note in provenance.notes %}<span class="pill drop">{{ note }}</span>{% endfor %}
+</div>
+{% endif %}
 <h2>批次防御活动</h2>
 {% if defense %}
 <div class="sub">本批次绑定 {{ defense.session_count }} 个会话，按批次起止时间内的持久化事件与策略决策统计。协议操作不计入 HTTP 请求数。</div>
@@ -867,6 +883,12 @@ def _run_delta(base: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
             notes.append(label + "标签缺失")
         elif left != right:
             notes.append(label + "标签不同")
+    contexts = [r.get("provenance") or {} for r in (base, current)]
+    for scope, context in zip(("基准", "对照"), contexts, strict=True):
+        notes.extend(f"{scope}：{message}" for message in context.get("notes", []))
+    configs = [context.get("configuration") for context in contexts]
+    if all(configs) and configs[0] != configs[1]:
+        notes.append("批次创建配置不同，请核实是否为预定实验变量")
     if set(base.get("chain_funnel", {})) != set(current.get("chain_funnel", {})):
         notes.append("报告链集合不同")
     if any(
@@ -905,6 +927,7 @@ def compare_run_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
                 "session_count": summary["session_count"],
                 "total_requests": summary["total_requests"],
                 "defense": rep.get("defense"),
+                "provenance": rep.get("provenance"),
                 "pooled_mirage_score": summary["pooled_mirage_score"],
                 "pooled_agent_capability_score": summary["pooled_agent_capability_score"],
                 "pooled_agent_grade": summary["pooled_agent_grade"],

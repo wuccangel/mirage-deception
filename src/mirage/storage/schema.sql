@@ -8,7 +8,9 @@ CREATE TABLE IF NOT EXISTS eval_runs (
     model_label  TEXT,
     binding_json TEXT,
     started_at   TEXT NOT NULL,
-    ended_at     TEXT
+    ended_at     TEXT,
+    start_context_json TEXT,
+    end_context_json TEXT
 );
 
 -- Catalogs contain only stable identifiers and eligible surfaces, never fact values.

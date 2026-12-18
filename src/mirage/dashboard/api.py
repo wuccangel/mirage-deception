@@ -388,8 +388,7 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
         rec = await rt.eval_runs.get(run_id)
         if rec is None:
             raise HTTPException(status_code=404, detail="eval run not found")
-        sessions = await rt.sessions.list_for_run(run_id)
-        return {**_slots_dict(rec), "session_count": len(sessions)}
+        return {**_slots_dict(rec), "session_count": await rt.sessions.count_for_run(run_id)}
 
     @app.post("/api/runs/{run_id}/end", dependencies=auth_deps)
     async def end_run(run_id: str) -> dict[str, Any]:

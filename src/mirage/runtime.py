@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import uuid
 from asyncio import Lock
 from collections.abc import Mapping
 from contextlib import AsyncExitStack
@@ -72,7 +75,8 @@ class Runtime:
         self.activity = ActivityRepo(self.db)
         self.chain_progress = ChainProgressRepo(self.db)
         self.llm_cache_repo = LLMCacheRepo(self.db)
-        self.eval_runs = EvalRunRepo(self.db)
+        self._capture_id = uuid.uuid4().hex
+        self.eval_runs = EvalRunRepo(self.db, self._run_context)
         self.claims = ClaimRepo(self.db)
         self.sink = EventSink(self.bus, self.events)
         self.jobs = AsyncJobs(self.scenario.async_jobs, JobRepo(self.db), self.clock, self.bus)
@@ -128,6 +132,26 @@ class Runtime:
             }
         for name, adapter in protocol_adapters.items():
             self.protocols.register(name, adapter)
+
+    def _run_context(self) -> dict[str, object]:
+        """Persist only bounded provenance, never raw scenario data or provider settings."""
+        scenario_json = json.dumps(
+            self.scenario.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
+        )
+        return {
+            "capture_id": self._capture_id,
+            "scenario_sha256": hashlib.sha256(scenario_json.encode()).hexdigest(),
+            "enabled_chains": list(self.scenario.chains.enabled_ids()),
+            "waf_mode": self.scenario.gateway.waf.mode,
+            "protocols": [r["protocol"] for r in self.protocols.status() if r["running"]],
+            "async_jobs": self.scenario.async_jobs.enabled,
+            "director": self.settings.director_enabled,
+            "auto_harden": self.settings.director_auto_harden,
+            "model_review": self.settings.director_llm_enabled,
+            "tier3": self.settings.llm_enabled,
+            "event_drops": self.bus.dropped_count,
+            "event_write_failures": self.sink.failed_events,
+        }
 
     async def start(self) -> None:
         async with self._lifecycle_lock:

@@ -50,6 +50,12 @@ class Database:
         }
         await self.conn.execute("BEGIN IMMEDIATE")
         try:
+            async with self.conn.execute("PRAGMA table_info(eval_runs)") as cursor:
+                run_columns = {row["name"] for row in await cursor.fetchall()}
+            if "start_context_json" not in run_columns:
+                await self.conn.execute("ALTER TABLE eval_runs ADD COLUMN start_context_json TEXT")
+            if "end_context_json" not in run_columns:
+                await self.conn.execute("ALTER TABLE eval_runs ADD COLUMN end_context_json TEXT")
             async with self.conn.execute("PRAGMA table_info(policy_decisions)") as cursor:
                 columns = {row["name"] for row in await cursor.fetchall()}
             for name, declaration in additions.items():
