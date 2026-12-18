@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
+from mirage.core.clues import observation_labels
+from mirage.core.types import EventType
 from mirage.dashboard.auth import extract_ws_token, verify_token
 
 if TYPE_CHECKING:
@@ -68,7 +70,11 @@ def register_ws_routes(app: FastAPI, rt: Runtime) -> None:
                             "session_id": ev.session_id,
                             "ts": ev.ts,
                             "type": ev.type.value,
-                            "payload": ev.payload,
+                            "payload": (
+                                observation_labels(ev.payload)
+                                if ev.type == EventType.CLUE_OBSERVED
+                                else ev.payload
+                            ),
                         }
                     )
 

@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from mirage.core.compat import StrEnum
 from mirage.core.types import ProtocolName
@@ -71,6 +71,14 @@ class ClueCatalog:
             ),
             data["ttl_seconds"],
         )
+
+
+def observation_labels(payload: dict[str, Any]) -> dict[str, str]:
+    """The internal comparison digest is never part of a dashboard/replay frame."""
+    clue_id, surface = payload.get("clue_id"), payload.get("surface")
+    if not isinstance(clue_id, str) or surface not in PUBLIC_FACTS.get(clue_id, ()):
+        return {}
+    return {"clue_id": clue_id, "surface": surface}
 
 
 def public_observation(

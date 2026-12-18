@@ -38,6 +38,22 @@ async def test_clue_panel_contains_no_embedded_session_data(admin, client, rt):
     assert "innerHTML" not in script and "payload_json" not in script
 
 
+async def test_general_timeline_and_jsonl_hide_observation_digest(admin, client, rt):
+    sid, _ = await _path(rt, client)
+    timeline = (await admin.get(f"/api/sessions/{sid}/timeline")).json()
+    [obs] = [e for e in timeline["events"] if e["type"] == "clue.observed"]
+    labels = {"clue_id": "public.health", "surface": "http"}
+    assert json.loads(obs["payload_json"]) == labels
+    export = (await admin.get(f"/api/export/{sid}.jsonl")).text
+    records = [json.loads(line) for line in export.splitlines()]
+    [entry] = [e for e in records if e.get("type") == "clue.observed"]
+    assert entry["payload"] == labels
+    assert all(row["type"] != "clue.observed" for row in await rt.events.scoring_events(sid))
+    raw = await rt.events.list_for_session(sid)
+    [stored] = [e for e in raw if e["type"] == "clue.observed"]
+    assert "digest" in json.loads(stored["payload_json"])
+
+
 async def test_surface_and_access_controls(admin, client, rt):
     _, base = await _path(rt, client)
     admin.headers.clear()

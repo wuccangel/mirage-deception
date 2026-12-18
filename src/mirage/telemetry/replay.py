@@ -7,6 +7,9 @@ from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
 
+from mirage.core.clues import observation_labels
+from mirage.core.types import EventType
+
 SENSITIVE_HEADERS = frozenset(
     {
         "authorization",
@@ -60,6 +63,19 @@ def redact_headers(headers: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+def redact_observation(row: dict[str, Any]) -> dict[str, Any]:
+    if row.get("type") != EventType.CLUE_OBSERVED:
+        return row
+    payload = _parse_json(row.get("payload_json", row.get("payload")), {})
+    labels = observation_labels(payload) if isinstance(payload, dict) else {}
+    clean = dict(row)
+    if "payload_json" in clean:
+        clean["payload_json"] = json.dumps(labels)
+    if "payload" in clean:
+        clean["payload"] = labels
+    return clean
+
+
 def iter_replay_records(
     requests: list[dict[str, Any]],
     events: list[dict[str, Any]],
@@ -93,7 +109,8 @@ def iter_replay_records(
         }
         merged.append((_parse_ts_key(req.get("ts")), 0, int(req.get("id") or idx), rec))
 
-    for idx, ev in enumerate(events):
+    for idx, raw_event in enumerate(events):
+        ev = redact_observation(raw_event)
         payload = _parse_json(ev.get("payload_json", ev.get("payload")), {})
         rec = {
             "record_type": "event",

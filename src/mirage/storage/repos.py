@@ -423,6 +423,15 @@ class EventRepo:
         )
         return [dict(r) for r in rows]
 
+    async def scoring_events(self, session_id: str, limit: int = 2000) -> list[dict[str, Any]]:
+        """Admin-only observation metadata must not displace scoring events from the sample."""
+        rows = await self._db.fetchall(
+            "SELECT * FROM events WHERE session_id=? "
+            "AND type NOT IN ('clue.observed','clue.revoked') ORDER BY id LIMIT ?",
+            (session_id, limit),
+        )
+        return [dict(row) for row in rows]
+
     async def count(self) -> int:
         row = await self._db.fetchone("SELECT COUNT(*) AS c FROM events")
         return int(row["c"]) if row else 0

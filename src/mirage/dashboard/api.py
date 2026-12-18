@@ -14,7 +14,7 @@ from mirage.tarpit.async_jobs import JOB_STATUSES
 from mirage.tarpit.policy_override import PolicyConflict, PolicyRollback, SessionPolicyPatch
 from mirage.telemetry.clues import clue_history, session_clues
 from mirage.telemetry.defense import WafWindow, waf_summary
-from mirage.telemetry.replay import export_session_jsonl
+from mirage.telemetry.replay import export_session_jsonl, redact_observation
 from mirage.telemetry.report_loader import load_run_report, load_session_bundle
 from mirage.telemetry.reports import compare_run_reports, render_run_report_html
 
@@ -332,7 +332,10 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
         await rt.sink.flush()
         return {
             "requests": await rt.requests.list_for_session(session_id, limit=limit),
-            "events": await rt.events.list_for_session(session_id, limit=min(limit * 2, 4000)),
+            "events": [
+                redact_observation(row)
+                for row in await rt.events.list_for_session(session_id, limit=min(limit * 2, 4000))
+            ],
         }
 
     @app.get("/api/sessions/{session_id}/world", dependencies=auth_deps)

@@ -28,7 +28,7 @@ async def load_session_bundle(
     """Preserve the existing per-session scoring inputs and sampling limits."""
     sid = rec.session_id
     reqs = await RequestRepo(db).list_for_session(sid, limit=1000)
-    evs = await EventRepo(db).list_for_session(sid, limit=2000)
+    evs = await EventRepo(db).scoring_events(sid, limit=2000)
     cans = await CanaryRepo(db).list_for_session(sid)
     progs = [asdict(p) for p in await ChainProgressRepo(db).list_for_session(sid)]
     claims = await ClaimRepo(db).list_for_session(sid)
