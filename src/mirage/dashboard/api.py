@@ -8,8 +8,11 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from mirage.core.events import TelemetryEvent
+from mirage.core.types import EventType
 from mirage.tarpit.async_jobs import JOB_STATUSES
 from mirage.tarpit.policy_override import PolicyConflict, PolicyRollback, SessionPolicyPatch
+from mirage.telemetry.clues import clue_history, session_clues
 from mirage.telemetry.defense import WafWindow, waf_summary
 from mirage.telemetry.replay import export_session_jsonl
 from mirage.telemetry.report_loader import load_run_report, load_session_bundle
@@ -101,6 +104,47 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
             "actor_id": rec.actor_id,
             **await rt.activity.session_activity(session_id),
         }
+
+    @app.get("/api/sessions/{session_id}/clues", dependencies=auth_deps)
+    async def clue_snapshot(session_id: str) -> dict[str, Any]:
+        await rt.sink.flush()
+        result = await session_clues(rt.clues, session_id, rt.clock.now())
+        if result is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        return result
+
+    @app.get("/api/sessions/{session_id}/clues/history", dependencies=auth_deps)
+    async def session_clue_history(
+        session_id: str,
+        before: int | None = Query(None, ge=1, le=2**63 - 1),
+        limit: int = Query(50, ge=1, le=200),
+    ) -> dict[str, Any]:
+        await rt.sink.flush()
+        result = await clue_history(rt.clues, session_id, before, limit)
+        if result is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        return result
+
+    @app.post("/api/sessions/{session_id}/clues/{clue_id}/revoke", dependencies=auth_deps)
+    async def revoke_tracking(session_id: str, clue_id: str) -> dict[str, Any]:
+        scope = await rt.clues.scope(session_id)
+        if not scope or not scope["catalog"] or not any(
+            item.clue_id == clue_id for item in scope["catalog"].definitions
+        ):
+            raise HTTPException(status_code=404, detail="unknown tracking entry")
+        ts = rt.clock.iso_now()
+        if await rt.clues.revoke(session_id, clue_id, ts):
+            rt.bus.publish(
+                TelemetryEvent(
+                    ts=ts,
+                    session_id=session_id,
+                    type=EventType.CLUE_REVOKED,
+                    payload={"clue_id": clue_id, "source": "admin"},
+                )
+            )
+        elif clue_id not in await rt.clues.revocations(session_id):
+            raise HTTPException(status_code=409, detail="tracking entry expired")
+        return await clue_snapshot(session_id)
 
     @app.get("/api/jobs", dependencies=auth_deps)
     async def list_jobs(

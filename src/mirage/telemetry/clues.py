@@ -8,6 +8,29 @@ from typing import Any
 from mirage.storage.clues import ClueRepo
 
 
+async def clue_history(
+    repo: ClueRepo, sid: str, before: int | None, limit: int
+) -> dict[str, Any] | None:
+    scope = await repo.scope(sid)
+    if scope is None:
+        return None
+    catalog = scope["catalog"]
+    allowed = {d.clue_id: d.surfaces for d in catalog.definitions} if catalog else {}
+    rows = await repo.history(sid, before, limit + 1)
+    for row in rows:
+        surfaces = allowed.get(row["clue_id"], ())
+        if not surfaces:
+            row["clue_id"] = None
+        if row["surface"] not in surfaces:
+            row["surface"] = None
+        row["supplemental"] = bool(row["supplemental"])
+    return {
+        "session_id": sid,
+        "items": rows[:limit],
+        "next_before": rows[limit - 1]["id"] if len(rows) > limit else None,
+    }
+
+
 async def session_clues(repo: ClueRepo, sid: str, now: datetime) -> dict[str, Any] | None:
     scope = await repo.scope(sid)
     if scope is None:

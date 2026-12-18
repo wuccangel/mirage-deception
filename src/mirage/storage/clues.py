@@ -75,6 +75,25 @@ class ClueRepo:
         )
         return [dict(row) for row in rows]
 
+    async def history(self, sid: str, before: int | None, limit: int) -> list[dict[str, Any]]:
+        """Use a stable event ID cursor. Never load raw alert or request payloads."""
+        rows = await self._db.fetchall(
+            """
+            SELECT id, ts, type,
+              CASE WHEN type IN ('clue.observed','clue.revealed','clue.revoked')
+                THEN json_extract(payload_json,'$.clue_id') END AS clue_id,
+              CASE WHEN type='clue.observed' THEN json_extract(payload_json,'$.surface')
+                   WHEN type='clue.revealed' THEN 'http' END AS surface,
+              CASE WHEN type='clue.revealed' AND json_extract(payload_json,'$.chain')='abandon_drop'
+                   THEN 1 ELSE 0 END AS supplemental
+            FROM events WHERE session_id=? AND id<? AND json_valid(payload_json)
+              AND type IN ('clue.observed','clue.revealed','clue.revoked','canary.issued','canary.reused')
+            ORDER BY id DESC LIMIT ?
+            """,
+            (sid, before if before is not None else 2**63 - 1, limit),
+        )
+        return [dict(row) for row in rows]
+
     async def ledger_ids(self, sid: str) -> set[str]:
         rows = await self._db.fetchall(
             "SELECT attr FROM facts WHERE session_id=? AND entity='clue'", (sid,)
