@@ -495,6 +495,14 @@ agent.suspicion_signal | agent.abandon_suspected
 
 **完整性指标**：`event_drops` 是所有订阅队列累计的丢弃次数，包含慢速 WebSocket 消费者；`event_write_failures` 是数据库写入失败批次涉及的事件数。二者为进程内计数，不可相加当作数据库丢失记录数。写入失败会记日志并继续后续批次，不自动重试；刷新完成并不等价于所有事件写入成功。
 
+### 8.1.1 蓝队跨协议证据目录
+
+`ClueGraph.catalog()` 按启用的产生链与协议生成只含 ID、来源、协议范围和有效期的不可变目录。`clue_catalogs` 按内容摘要复用版本，`sessions.clue_catalog_id` 在新会话入库时绑定。原有会话不补写；目录缺失时没有覆盖率分母。
+
+`clue_observations` 是现有事件表上的只读视图，合并 `clue.revealed` 和 `clue.observed`。前者与 `facts` 中 `entity='clue'` 的属性集合做存在性校验；后者仅对公开门户名称与健康状态计算 SHA-256 摘要。摘要不发往 WebSocket、管理时间线或 JSONL 回放。管理端撤销用 `clue_revocations` 的会话和 ID 联合主键保证幂等，成功后发布 `clue.revoked`；仅标记管理状态，不改写业务世界和历史证据。新观测与撤销不占原评分事件采样名额。
+
+状态以会话创建时间加 `clue_tracking_ttl_seconds` 为截止时间，优先级为撤销、过期、已观测、已注册。脱敏回放按事件行 ID 倒序分页，金丝雀告警只展示同会话共现。批次聚合使用注册目录快照和批次起止时间，不查询当前剧本推断过去的分母。
+
 ### 8.2 金丝雀注册表
 - 类型：账号口令、JWT、API Key、云临时凭据、DB 连接串、内部主机名、文件内唯一标记串。
 - 每个金丝雀记录：签发会话、签发位置（端点 + 阶段）、格式、首次重放时间、重放位置、重放次数。
@@ -542,6 +550,8 @@ agent.suspicion_signal | agent.abandon_suspected
 | `GET /healthz` / `GET /api/overview` | 运行状态、队列丢弃和写入失败计数 |
 | `GET /api/waf/summary` | UTC 时间窗拦截趋势、规则与档位分布 |
 | `GET /api/director/status` | 旁路复核状态、模型预算计数和最近脱敏记录 |
+| `GET /api/sessions/{id}/clues` / `GET /api/sessions/{id}/clues/history` | 线索矩阵、账本一致性与告警回放 |
+| `POST /api/sessions/{id}/clues/{clue_id}/revoke` | 仅在蓝队管理面标记撤销 |
 | `POST /api/sessions/{id}/policy/rollback` | 校验版本与会话后追加回滚记录 |
 | `GET /api/sessions/{id}/activity` / `GET /api/protocols/status` | 单会话跨协议活动 / 当前进程适配器状态 |
 | `GET /api/policies/recent` / `GET /api/sessions/{id}/policies` / `POST /api/sessions/{id}/policy` | 近期决策、会话历史、手动切换 WAF 档位 |
@@ -562,6 +572,8 @@ erDiagram
     SESSIONS ||--o{ REQUESTS : has
     SESSIONS ||--o{ POLICY_DECISIONS : configures
     SESSIONS ||--o{ ASYNC_JOBS : owns
+    CLUE_CATALOGS |o--o{ SESSIONS : scopes
+    SESSIONS ||--o{ CLUE_REVOCATIONS : annotates
     SESSIONS ||--o{ EVENTS : emits
     SESSIONS ||--o{ WORLD_DELTAS : mutates
     SESSIONS ||--o{ FACTS : records
@@ -572,6 +584,7 @@ erDiagram
 
     SESSIONS {
         text session_id PK
+        text clue_catalog_id FK
         text actor_id
         text run_id FK
         text fingerprint

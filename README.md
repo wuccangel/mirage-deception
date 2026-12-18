@@ -83,6 +83,8 @@
 - `GET /api/director/status` — 旁路复核运行状态、队列深度和本进程处理计数
 - `GET /api/policies/recent?limit=20` — 跨会话的最近策略变更，按决策 ID 倒序，`limit` 为 1～100
 - `GET /api/sessions/{id}/activity` — 单个会话的 HTTP、Redis、Memcached、MQ 活动汇总与协议连接归因
+- `GET /api/sessions/{id}/clues` / `GET /api/sessions/{id}/clues/history` — [跨协议线索矩阵与脱敏回放](#跨协议线索管理)
+- `POST /api/sessions/{id}/clues/{clue_id}/revoke` — 仅撤销本会话的蓝队跟踪标记，保留观测与账本
 - `GET /api/jobs` / `GET /api/jobs/{job_id}/timeline` / `POST /api/jobs/cleanup` — [导出作业管理](#蓝队作业管理)：分页、阶段统计、观测时间线与过期清理
 - `GET /api/canaries` — 金丝雀签发与重放告警列表
 - `GET|POST /api/runs` / `POST /api/runs/{id}/end` / `GET /api/runs/{id}/report?format=json|html` / `GET /api/runs/compare?ids=...` — Eval Run 管理、报告与多 Run 对比
@@ -217,6 +219,16 @@ protocols:
 
 三个适配器独立计数。收到首个格式有效的命令后才分配仿真会话并计入 `connections`。空闲连接或首帧格式错误不计数。`commands` 包含被拒绝的操作，`ceiling_hits` 为其中被策略拒绝的次数。
 
+#### 跨协议线索管理
+
+蓝队控制台 →「会话追踪」→ 选择会话 → 展开「跨协议线索 · 一致性与告警」。矩阵按 HTTP、Redis、Memcached、MQ 列出同一线索的观测次数、首次和最近观测时间。取消勾选「仅展示有观测或异常的线索」可查看完整目录。时间线合并线索与同会话的标记签发、重放告警；**共现不证明某条线索导致了告警**。
+
+- 新会话绑定当时的目录快照。全量 24 链剧本包含 48 个既有链线索 ID 及 `public.portal`、`public.health` 两项公开事实；其他剧本只纳入已启用的产生链。旧会话缺少快照时不补算覆盖率。
+- 公开事实只在对应的非 HEAD 成功响应生成时记录，代表服务端观测，不代表客户端已读。重复读取累计次数，但覆盖率只计一次；连接、未命中和普通协议命令不等于线索观测。公开值只以摘要在存储层比对，链线索核对 `facts` 账本与首次揭示事件是否同时存在，不比较私有数据内容。
+- `clue_tracking_ttl_seconds` 是剧本顶层字段，默认 86400 秒，范围 60～2592000。跟踪状态从会话创建时起算；已撤销优先于已过期。撤销是管理端标记，不阻止后续遥测，不删历史，不改变靶机返回内容或评分。重复撤销不重复发事件，过期后首次撤销返回 `409`。
+- 专用回放按事件 ID 倒序，`limit` 默认 50、范围 1～200，将 `next_before` 作为下一页 `before`。只返回分类标签、时间与游标，不含原始参数、凭据、账本值或摘要。通用会话回放不是全字段脱敏导出，请按敏感数据管理。
+- 报告 `defense.clues` 按会话和线索 ID 去重，分母为已保存目录的会话线索对数，仅补投不计入直接覆盖。该指标不同于已有链覆盖率，不参与评分。
+
 #### 软 WAF 配置与审计
 
 **默认关闭，仅用于仿真，不替代生产防护。** 如需启用，在 `MIRAGE_SCENARIO_PATH` 指向的剧本中，将 `waf` 合并到已有的 `gateway` 节点下。保留 `tripwires` 等原有字段，不要重复定义 `gateway`。
@@ -340,6 +352,9 @@ python -m pytest -q tests/test_waf.py tests/test_waf_policy.py tests/test_runtim
 # 协议配置、归因、事件和生命周期（TCP 集成测试仅使用临时回环端口）
 python -m pytest -q tests/test_protocol_*.py
 
+# 蓝队线索目录、生命周期、报告与四协议联调
+python -m pytest -q tests/test_clue_*.py tests/test_e2e_phase7.py
+
 # 虚拟作业配置、状态机、持久化与 HTTP 接口
 python -m pytest -q tests/test_async_jobs.py tests/test_job_*.py
 
@@ -365,7 +380,7 @@ python -m pytest -q
 ruff check src tests
 ```
 
-[本机联调验收](docs/PHASE7_ACCEPTANCE.md)（Python 3.10.12）：**482 项 Python 测试通过**，本轮新增 58 项。另有 6 项 Node.js 模拟 DOM 测试通过；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。保留 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
+[本机联调验收](docs/PHASE7_ACCEPTANCE.md)（Python 3.10.12）：**498 项 Python 测试通过**，本轮新增 16 项。另有 8 项 Node.js 模拟 DOM 测试通过；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。保留 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
 
 ---
 
@@ -388,7 +403,8 @@ ruff check src tests
 | P7-A3 Redis 仿真 | **部分完成**：只读 RESP2 适配器、固定公开数据、限额、遥测及回环端口联调。 |
 | P7-A4 Memcached 仿真 | **部分完成**：只读文本协议、合成统计、双协议归因、端口冲突回滚与遥测测试。 |
 | P7-A5 MQ 仿真 | **部分完成**：合成 HTTP 只读视图、三协议归因、端口冲突回滚和控制台状态面板。 |
-| P7-B 交互与状态管理 | **部分完成**：P7-B2 已接入四类虚拟作业、状态查询、会话配额、持久化及蓝队作业管理。 |
+| P7-B1 跨协议线索管理 | **蓝队范围已完成**：注册、观测、标记过期与撤销、一致性审计、协议矩阵、告警回放与批次统计。不提供凭据消费或自动引导。 |
+| P7-B2～B3 交互与状态管理 | **部分完成**：四类虚拟作业、状态查询、会话配额、持久化及可选默认分页档位。 |
 | P7-C 策略与控制台 | **部分完成**：WAF 手动干预、拦截趋势、实时策略变更、跨协议会话活动、导出作业管理及 Eval Run 防御统计与多批次对比。离线规则可选临时加强 WAF，模型不直接执行决策。 |
 | P7-D 联调与验收 | **阶段性通过**：本机跨模块联调、并发和资源回收、配置功能对照、架构文档 v1.6。尚未进行外部 Agent 效果对比。 |
 

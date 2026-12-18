@@ -99,6 +99,7 @@ python -m mirage export-run <run_id_a> --format html --compare <run_id_b> -o com
 | `protocols` | `by_protocol` 分别记录 Redis、Memcached 和 MQ 的会话数、连接数、操作数和策略拦截数。总 `sessions` 跨协议去重，同一会话使用多个协议仍只计一次。`ceiling_hits` 不再加到 `commands` 中。 |
 | `jobs` | `created`、`observed_transitions` 和 `observed_terminal` 分别为实际记录的创建作业数、状态变化事件数及观测到终态的作业数。没有轮询到的阶段不补记；清理过期作业时间表不影响历史事件。 |
 | `policies` | `changes` 按 `policy_decisions` 已提交记录统计，不重复累计事件总线通知。`resets` 为显式恢复跟随剧本，`automatic` 为规则临时加强，`rollbacks` 为人工回滚（均包含在变更总数内，分类可能重叠）。自然到期不产生新决策。`effective_modes` 按变更后生效的档位统计。 |
+| `clues` | 会话创建时冻结目录。分母 `registered` 为已保存目录的各会话条目数之和，`direct` 为批次时间窗内至少有一次非补投记录的会话线索对数，`coverage=direct/registered`。`observed` 含补投。`cross_protocol` 只计同会话同 ID 经多个协议观测的组合。`value_conflicts` 为存在不同有效公开摘要的组合数。`sessions_with_reuse` 是观测与重放告警共现的去重会话数，并非因果归因。撤销、到期不改写历史；全无目录时返回 `null`，混合时另列无快照会话数。不参与原有评分。 |
 | `director` | `reviewed` 为复核事件数，`high_priority` 为高优先级数，`model_reviews` 只计成功采用的模型优先级，`fallbacks` 统计繁忙、超时、无效、超预算等回退。模型未开启时的正常离线规则不算回退。 |
 
 `comparison.baseline_run_id` 是首个批次，`comparison.deltas` 依次列出其余批次与首批次的差值：请求总数、平均驻留秒数、合并金丝雀重放率（百分点，不是增长百分比）、平均怀疑指数。差值对应已有评分样本，不是全量事件统计。空批次或缺失字段不推算数值；`notes` 提醒核实标签、结束状态、报告中可见的链集合和会话截断。相同标签不代表相同实验条件，报告不推断因果或显著性。
@@ -120,6 +121,7 @@ MIRAGE_LLM_ENABLED=false PYTHONASYNCIODEBUG=1 python -m pytest -q \
 | 场景 | 本轮验证结果 |
 | :--- | :--- |
 | 合成业务流程 | 同一会话产生 7 次 HTTP 请求、12 个协议连接与 20 次协议操作。运行时计数、会话记录与报告一致；过期作业清理及重开数据库后防御统计不变。 |
+| 四协议线索 | 同一公开门户事实由 HTTP 返回 1 次、Redis / Memcached / MQ 各 3 次，直接覆盖只计 1 / 50，公开值冲突为 0；蓝队撤销跟踪后返回内容不变。 |
 | 并发读写 | 8 次并发提交在配额 4 下接纳 4 个作业；并发重复查询只记录 4 次终态观测。管理端只读查询不产生额外业务请求。 |
 | 配置对照 | 两个批次分别用相同的两次合成请求验证 WAF `off` / `balanced` 的拦截计数为 0 / 1，批次之间互不串计。 |
 | 生命周期与资源 | v1.5 时的 21 项专项测试连续 3 轮通过，v1.6 增加了带模拟模型的闭环用例。覆盖队列溢出、在途写入、停机、WebSocket 发送中断、回滚重试、重复启停及 500 条事件的逐条顺序核对。 |
