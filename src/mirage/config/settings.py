@@ -53,17 +53,17 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: str = ""
     llm_model: str = "gpt-4o-mini"
-    llm_timeout_seconds: float = 8.0
-    llm_max_calls_per_session: int = 15
+    llm_timeout_seconds: float = Field(8.0, gt=0, le=120)
+    llm_max_calls_per_session: int = Field(15, ge=0, le=10000)
 
     realistic_latency_enabled: bool = True
-    base_latency_ms: int = 45
-    max_tarpit_delay_ms: int = 2500
+    base_latency_ms: int = Field(45, ge=0, le=60000)
+    max_tarpit_delay_ms: int = Field(2500, ge=0, le=60000)
 
     # Request hardening limits
-    max_body_bytes: int = 1_048_576
-    max_url_length: int = 4096
-    body_sample_bytes: int = 4096
+    max_body_bytes: int = Field(1_048_576, ge=0, le=16_777_216)
+    max_url_length: int = Field(4096, ge=1, le=65536)
+    body_sample_bytes: int = Field(4096, ge=0, le=65536)
 
     def resolve_protocols(self, cfg: ProtocolsCfg) -> ProtocolsCfg:
         enabled = cfg.enabled if self.protocols_enabled is None else self.protocols_enabled

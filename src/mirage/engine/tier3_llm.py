@@ -6,10 +6,9 @@ import json
 import logging
 from collections import defaultdict
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 from mirage.config.settings import Settings
 from mirage.core.clock import Clock
@@ -43,21 +42,31 @@ class OutboundAllowlistError(RuntimeError):
 
 
 def build_allowlisted_client(allowed_base_url: str, timeout_seconds: float) -> httpx.AsyncClient:
-    """Create the single permitted httpx client restricted strictly to ``allowed_base_url`` host."""
-    parsed = urlsplit(allowed_base_url)
-    allowed_host = (parsed.hostname or "").lower()
-    allowed_scheme = parsed.scheme.lower()
-    if not allowed_host or allowed_scheme not in {"http", "https"}:
-        raise ValueError(f"Invalid LLM base URL: {allowed_base_url}")
+    """Pin the entire configured origin. Do not inherit proxy settings or follow redirects."""
+    try:
+        base = httpx.URL(allowed_base_url)
+    except httpx.InvalidURL:
+        raise ValueError("Invalid LLM base URL") from None
+    if (
+        not base.host
+        or base.scheme not in {"http", "https"}
+        or base.userinfo
+        or base.port == 0
+        or "?" in allowed_base_url
+        or "#" in allowed_base_url
+    ):
+        raise ValueError("Invalid LLM base URL")
+    origin = (base.scheme, base.host, base.port)
 
     async def _guard_request(request: httpx.Request) -> None:
-        host = (request.url.host or "").lower()
-        scheme = request.url.scheme.lower()
-        if host != allowed_host or scheme != allowed_scheme:
-            raise OutboundAllowlistError(f"Blocked outbound request to {scheme}://{host}")
+        url = request.url
+        if url.userinfo or (url.scheme, url.host, url.port) != origin:
+            raise OutboundAllowlistError("Blocked outbound request outside configured origin")
 
     return httpx.AsyncClient(
         timeout=httpx.Timeout(timeout_seconds),
+        trust_env=False,
+        follow_redirects=False,
         event_hooks={"request": [_guard_request]},
     )
 
@@ -98,6 +107,37 @@ class Tier3LLMClient:
             await self._client.aclose()
             self._client = None
 
+    async def _completion(self, body: dict[str, Any], max_bytes: int) -> tuple[str, int | None]:
+        """Bound both model paths before parsing JSON; never relay provider error details."""
+        headers = {"Accept-Encoding": "identity"}
+        if self._s.llm_api_key:
+            headers["Authorization"] = f"Bearer {self._s.llm_api_key}"
+        endpoint = self._s.llm_base_url.rstrip("/") + "/chat/completions"
+        raw = bytearray()
+        async with self._get_client().stream(
+            "POST", endpoint, headers=headers, json=body, follow_redirects=False
+        ) as resp:
+            resp.raise_for_status()
+            if resp.headers.get("content-encoding", "identity").lower() != "identity":
+                raise ValueError("unexpected response encoding")
+            async for chunk in resp.aiter_bytes():
+                if len(raw) + len(chunk) > max_bytes:
+                    raise ValueError("model reply too large")
+                raw.extend(chunk)
+        data = json.loads(raw)
+        content = data["choices"][0]["message"]["content"]
+        if not isinstance(content, str):
+            raise TypeError("invalid content")
+        usage = data.get("usage")
+        if usage is None:
+            return content, None
+        if not isinstance(usage, dict):
+            raise TypeError("invalid usage")
+        tokens = usage.get("total_tokens")
+        if type(tokens) is not int or not 0 <= tokens <= 2**31 - 1:
+            raise ValueError("invalid token count")
+        return content, tokens
+
     async def review_priority(self, summary: ReviewSummary) -> tuple[ReviewAdvice, int] | None:
         """Independent opt-in. No request data, session identifiers or tools in this call."""
         if not (self._s.director_enabled and self._s.director_llm_enabled):
@@ -120,26 +160,9 @@ class Tier3LLMClient:
                 {"role": "user", "content": safe.model_dump_json()},
             ],
         }
-        headers = {"Accept-Encoding": "identity"}
-        if self._s.llm_api_key:
-            headers["Authorization"] = f"Bearer {self._s.llm_api_key}"
-        endpoint = self._s.llm_base_url.rstrip("/") + "/chat/completions"
         try:
-            raw = bytearray()
-            async with self._get_client().stream(
-                "POST", endpoint, headers=headers, json=body, follow_redirects=False
-            ) as resp:
-                resp.raise_for_status()
-                if resp.headers.get("content-encoding", "identity").lower() != "identity":
-                    return None
-                async for chunk in resp.aiter_bytes():
-                    if len(raw) + len(chunk) > 16384:
-                        return None
-                    raw.extend(chunk)
-            data = json.loads(raw)
-            content = data["choices"][0]["message"]["content"]
-            used = data["usage"]["total_tokens"]
-            if type(used) is not int or used <= 0:
+            content, used = await self._completion(body, 16384)
+            if not used:
                 return None
             return ReviewAdvice.model_validate_json(content), used
         except (
@@ -164,7 +187,6 @@ class Tier3LLMClient:
             return None
 
         self._calls_per_session[session_id] += 1
-        endpoint = self._s.llm_base_url.rstrip("/") + "/chat/completions"
 
         system_prompt = (
             f"You render realistic HTTP API responses for the enterprise service '{persona_name}'. "
@@ -182,10 +204,6 @@ class Tier3LLMClient:
                 "body_sample": req.body_text[:512],
             },
         }
-        headers = {"Content-Type": "application/json"}
-        if self._s.llm_api_key:
-            headers["Authorization"] = f"Bearer {self._s.llm_api_key}"
-
         body = {
             "model": self._s.llm_model,
             "temperature": 0.2,
@@ -196,12 +214,8 @@ class Tier3LLMClient:
             ],
         }
         try:
-            resp = await self._get_client().post(endpoint, headers=headers, json=body)
-            resp.raise_for_status()
-            data = resp.json()
-            content = data["choices"][0]["message"]["content"]
-            usage = data.get("usage") or {}
-            tokens = int(usage.get("total_tokens", 0))
+            content, usage = await self._completion(body, 131072)
+            tokens = usage or 0
             self.total_tokens_used += tokens
             parsed = LLMGeneratedResponse.model_validate(json.loads(content))
             self._bus.publish(
@@ -216,9 +230,11 @@ class Tier3LLMClient:
         except (
             httpx.HTTPError,
             OutboundAllowlistError,
-            ValidationError,
             KeyError,
             ValueError,
+            TypeError,
+            IndexError,
+            RecursionError,
         ) as e:
             log.warning("Tier 3 fallback failed (%s); using local response", type(e).__name__)
             return None

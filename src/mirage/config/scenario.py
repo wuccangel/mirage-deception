@@ -97,8 +97,8 @@ class GatewayCfg(_Strict):
     enum_window_seconds: float = 10.0
     enum_miss_threshold: int = 15
     enum_weight: float = 40.0
-    score_half_life_seconds: float = 600.0
-    session_idle_dormant_seconds: float = 900.0
+    score_half_life_seconds: float = Field(600.0, gt=0, allow_inf_nan=False)
+    session_idle_dormant_seconds: float = Field(900.0, gt=0, le=31_536_000)
 
 
 ALL_CHAIN_IDS: tuple[str, ...] = (
@@ -202,9 +202,9 @@ PageSize = Annotated[int, Field(strict=True, ge=1, le=10)]
 
 
 class FrictionCfg(_Strict):
-    base_latency_ms: int = 45
-    depth_latency_ms: int = 180
-    max_delay_ms: int = 2500
+    base_latency_ms: int = Field(45, ge=0, le=60000)
+    depth_latency_ms: int = Field(180, ge=0, le=60000)
+    max_delay_ms: int = Field(2500, ge=0, le=60000)
     page_size_steps: tuple[PageSize, PageSize, PageSize, PageSize] | None = None
     page_retry_interval: int = Field(3, strict=True, ge=1, le=50)
 

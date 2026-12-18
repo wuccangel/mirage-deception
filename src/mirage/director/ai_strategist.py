@@ -61,9 +61,13 @@ class AIStrategist:
         except Exception as exc:  # noqa: BLE001 - isolate the provider from the local worker
             log.warning("Review provider failed: %s", type(exc).__name__)
             return self.fallback("provider")
-        if result is None:
+        if not isinstance(result, tuple) or len(result) != 2:
             return self.fallback("invalid")
         advice, tokens = result
+        if type(tokens) is not int or tokens <= 0 or not isinstance(advice, ReviewAdvice):
+            return self.fallback("invalid")
+        if advice.priority not in ("review", "high"):
+            return self.fallback("invalid")
         self.charged_tokens += tokens - _RESERVE
         if self.charged_tokens > cfg.director_token_budget:
             return self.fallback("budget")
