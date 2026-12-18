@@ -8,8 +8,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from mirage.config.scenario import load_scenario
 from mirage.config.settings import Settings
+from mirage.preflight import inspect_configuration
 from mirage.storage.db import Database
 from mirage.telemetry.report_loader import load_run_report
 from mirage.telemetry.reports import compare_run_reports, render_run_report_html
@@ -28,6 +31,24 @@ def _check(path: str) -> int:
         f"tripwires={len(sc.gateway.tripwires)}"
     )
     return 0
+
+
+def _preflight(path: str | None, offline: bool) -> int:
+    try:
+        settings = Settings()
+        scenario = load_scenario(path or settings.scenario_path)
+        result = inspect_configuration(settings, scenario)
+    except ValidationError as exc:
+        fields = [".".join(map(str, e["loc"])) or "settings" for e in exc.errors()]
+        print("INVALID: check configuration fields: " + ", ".join(fields), file=sys.stderr)
+        return 1
+    except Exception as exc:  # noqa: BLE001 - never echo YAML, URLs or environment values
+        print(f"INVALID: configuration could not be loaded ({type(exc).__name__})", file=sys.stderr)
+        return 1
+    if offline and result["model_calls_enabled"]:
+        result["errors"].append("offline mode requires all model calls disabled")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return int(bool(result["errors"]))
 
 
 async def _export_run_async(
@@ -103,6 +124,14 @@ def main(argv: list[str] | None = None) -> int:
     chk = sub.add_parser("check-scenario", help="validate a scenario YAML")
     chk.add_argument("file")
 
+    check_p7 = sub.add_parser(
+        "check-p7", help="inspect merged configuration without starting services"
+    )
+    check_p7.add_argument(
+        "file", nargs="?", help="scenario override (default: configured scenario)"
+    )
+    check_p7.add_argument("--offline", action="store_true", help="fail if model calls are enabled")
+
     exp = sub.add_parser("export-run", help="export an Eval Run report (JSON or HTML) from SQLite")
     exp.add_argument("run_id", help="Eval Run ID to export")
     exp.add_argument("--format", choices=("json", "html"), default="json")
@@ -114,6 +143,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "check-scenario":
         return _check(args.file)
+
+    if args.cmd == "check-p7":
+        return _preflight(args.file, args.offline)
 
     if args.cmd == "export-run":
         settings = Settings()

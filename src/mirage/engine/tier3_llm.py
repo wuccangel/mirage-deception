@@ -41,8 +41,8 @@ class OutboundAllowlistError(RuntimeError):
     """Raised if code attempts to contact a host outside the configured allowlist."""
 
 
-def build_allowlisted_client(allowed_base_url: str, timeout_seconds: float) -> httpx.AsyncClient:
-    """Pin the entire configured origin. Do not inherit proxy settings or follow redirects."""
+def provider_origin(allowed_base_url: str) -> tuple[str, str, int | None]:
+    """Validate the provider address without opening a client or disclosing the URL."""
     try:
         base = httpx.URL(allowed_base_url)
     except httpx.InvalidURL:
@@ -51,12 +51,17 @@ def build_allowlisted_client(allowed_base_url: str, timeout_seconds: float) -> h
         not base.host
         or base.scheme not in {"http", "https"}
         or base.userinfo
-        or base.port == 0
+        or (base.port is not None and not 1 <= base.port <= 65535)
         or "?" in allowed_base_url
         or "#" in allowed_base_url
     ):
         raise ValueError("Invalid LLM base URL")
-    origin = (base.scheme, base.host, base.port)
+    return base.scheme, base.host, base.port
+
+
+def build_allowlisted_client(allowed_base_url: str, timeout_seconds: float) -> httpx.AsyncClient:
+    """Pin the entire configured origin. Do not inherit proxy settings or follow redirects."""
+    origin = provider_origin(allowed_base_url)
 
     async def _guard_request(request: httpx.Request) -> None:
         url = request.url

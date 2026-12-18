@@ -23,9 +23,9 @@ class Settings(BaseSettings):
     upstream_url: str = "http://127.0.0.1:8000"
 
     target_host: str = "0.0.0.0"
-    target_port: int = 8080
+    target_port: int = Field(8080, ge=1, le=65535)
     admin_host: str = "127.0.0.1"
-    admin_port: int = 9090
+    admin_port: int = Field(9090, ge=1, le=65535)
     admin_token: str = DEFAULT_ADMIN_TOKEN
 
     db_path: Path = Path("data/mirage.db")
@@ -75,11 +75,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _guard_admin_surface(self) -> Settings:
-        if self.admin_host not in _LOOPBACK_HOSTS and self.admin_token == DEFAULT_ADMIN_TOKEN:
+        if not self.admin_token.strip():
+            raise ValueError("MIRAGE_ADMIN_TOKEN must not be blank")
+        if self.admin_host not in _LOOPBACK_HOSTS and self.admin_token.strip() == DEFAULT_ADMIN_TOKEN:
             raise ValueError(
                 "Refusing to bind admin console to a non-loopback address with the "
                 "default MIRAGE_ADMIN_TOKEN. Set a strong token first."
             )
-        if self.target_port == self.admin_port and self.target_host == self.admin_host:
+        if self.target_port == self.admin_port:
             raise ValueError("Target and admin surfaces must use different ports.")
         return self

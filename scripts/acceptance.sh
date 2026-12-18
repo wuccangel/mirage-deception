@@ -14,6 +14,8 @@ command -v node >/dev/null || { echo 'Node.js 18+ required for UI checks' >&2; e
 # Host configuration must not opt acceptance tests into a live model or a real database.
 for key in "${!MIRAGE_@}"; do unset "$key"; done
 export MIRAGE_LLM_ENABLED=false MIRAGE_DIRECTOR_LLM_ENABLED=false
+export MIRAGE_DIRECTOR_ENABLED=false MIRAGE_DIRECTOR_AUTO_HARDEN=false
+export MIRAGE_LLM_API_KEY='' MIRAGE_LLM_BASE_URL=https://model.invalid/v1
 export MIRAGE_DB_PATH=:memory: MIRAGE_SCENARIO_PATH=scenarios/nexacloud_finops.yaml
 export NO_PROXY=localhost,127.0.0.1,::1
 mkdir -p artifacts/acceptance
