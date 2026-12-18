@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Query
@@ -390,8 +391,26 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
             raise HTTPException(status_code=404, detail="eval run not found")
         return {**_slots_dict(rec), "session_count": await rt.sessions.count_for_run(run_id)}
 
+    async def settle_activity() -> None:
+        # Reviews may publish new policy and review events; drain them before the sink.
+        await rt.director.drain()
+        await rt.sink.flush()
+
     @app.post("/api/runs/{run_id}/end", dependencies=auth_deps)
     async def end_run(run_id: str) -> dict[str, Any]:
+        current = await rt.eval_runs.get(run_id)
+        if current is None:
+            raise HTTPException(status_code=404, detail="eval run not found")
+        if current.ended_at is not None:
+            return _slots_dict(current)
+        try:
+            await asyncio.wait_for(settle_activity(), rt.settings.director_timeout_seconds + 5)
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="telemetry still pending; retry ending the run",
+                headers={"Retry-After": "2"},
+            ) from exc
         rec = await rt.eval_runs.end(run_id, rt.clock.iso_now())
         if rec is None:
             raise HTTPException(status_code=404, detail="eval run not found")

@@ -40,6 +40,8 @@ class EventSink:
             batch = self._drain(first)
             self._in_flight = len(batch)
             await self._write(batch)
+            for _ in batch:
+                self._queue.task_done()
             async with self._progress:
                 self._settled += self._in_flight
                 self._in_flight = 0

@@ -34,6 +34,9 @@ class Director:
         self._advisor = AIStrategist(settings, reviewer)
         self._pending: asyncio.Task[None] | None = None
         self._closing = False
+        self._progress = asyncio.Condition()
+        self._settled = 0
+        self._in_flight = 0
         self._rules = RuleStrategist(settings)
         self._queue: asyncio.Queue[TelemetryEvent] | None = None
         self._worker: asyncio.Task[None] | None = None
@@ -50,11 +53,16 @@ class Director:
         self._worker = asyncio.create_task(self._run(self._queue), name="mirage-director")
 
     async def drain(self) -> None:
-        """Intended for deterministic tests and shutdown, not the HTTP path."""
-        if self._queue is not None:
-            await self._queue.join()
-        if self._pending is not None:
-            await asyncio.shield(self._pending)
+        """Fence previously accepted reviews without waiting for all future traffic."""
+        queue = self._queue
+        if queue is None:
+            return
+        async with self._progress:
+            target = self._settled + self._in_flight + queue.qsize()
+            await self._progress.wait_for(lambda: self._settled >= target)
+            pending = self._pending
+        if pending is not None:
+            await asyncio.shield(pending)
 
     async def stop(self) -> None:
         if self._queue is None or self._worker is None:
@@ -95,6 +103,7 @@ class Director:
     async def _run(self, queue: asyncio.Queue[TelemetryEvent]) -> None:
         while True:
             event = await queue.get()
+            self._in_flight = 1
             try:
                 review = self._rules.observe(event, self._clock.timestamp())
                 if review is not None:
@@ -104,6 +113,10 @@ class Director:
                 log.exception("Defensive review failed; continuing with the existing policy")
             finally:
                 queue.task_done()
+                async with self._progress:
+                    self._settled += 1
+                    self._in_flight = 0
+                    self._progress.notify_all()
 
     async def _review(self, review: Review) -> None:
         action = "advisory"
