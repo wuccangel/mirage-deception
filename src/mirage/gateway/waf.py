@@ -8,9 +8,7 @@ from mirage.core.types import Intent, WafMode
 from mirage.core.waf_rules import LEVELS, RULES
 
 _PROFILES = {
-    mode: {
-        intent: key for key, (intent, minimum) in RULES.items() if LEVELS.index(minimum) <= rank
-    }
+    mode: {intent: key for key, (intent, minimum) in RULES.items() if LEVELS.index(minimum) <= rank}
     for rank, mode in enumerate(LEVELS)
 }
 

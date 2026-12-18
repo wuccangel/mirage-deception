@@ -130,7 +130,7 @@ sequenceDiagram
 ```text
 src/mirage/
 ├── __init__.py
-├── __main__.py                 # CLI: `python -m mirage run|check-scenario|export-run`
+├── __main__.py                 # CLI: `python -m mirage run|check-scenario|check-p7|export-run`
 ├── app.py                      # 进程编排: 同时启动 target(:8080) 与 admin(:9090) 两个 uvicorn Server
 ├── core/                       # 【新增】跨层基础设施
 │   ├── events.py               # 事件模型 (Pydantic) + 进程内异步事件总线
@@ -221,6 +221,8 @@ src/mirage/
 - 停机时依次关闭监听器、排空旁路复核、停止事件写入器、关闭可选模型客户端和数据库。适配器按启动的逆序清理，单个适配器关闭失败不跳过其他资源。
 
 ### 3.2 版本化控制与旁路复核
+
+- `gateway.waf.extra_rules` 只接受预注册 ID，作为启用档位的增量防护；不得删除已有规则。适配器 `protocols.limits` 只允许调低默认并发、单连接命令和读写时间上限。模型客户端固定源站、禁用环境代理与自动重定向，并限制响应字节数。
 
 - 最新 `policy_decisions.id` 是会话版本号，初始值 0。管理员提交完整快照，可选 `expected_version`；回滚强制要求版本匹配，按会话和历史 ID 双重校验。追加记录使用条件插入。版本冲突返回 409，不覆盖新决策。
 - 到期覆盖直接回到当前剧本。回滚不刷新原到期时间，不重新激活已过期或其他会话的决策。延迟倍数受全局与剧本硬上限限制，页长只设置默认值。启动时为旧数据库增补列。
@@ -537,6 +539,12 @@ agent.suspicion_signal | agent.abandon_suspected
 
 ---
 
+### 8.6 批次边界与数据质量
+
+- 批次绑定校验来源和时间窗，HTTP 会话归因的每种提示均在当前匹配批次范围内查询。相同指纹首次创建使用固定数量的分片锁串行处理。业务会话锁在没有持有者或等待者后可回收。未绑定会话可以保留与活动批次的蓝队告警关联，但不转移归属或修改另一个批次的重放计数。
+- 关批管理请求先等已接收的复核任务，再等事件写入屏障；等待超时返回可重试的 503。该屏障不停止正在接收的业务请求，正式测试前后仍需操作员控制流量与长连接。关闭已结束批次不重复记录。单笔和批量写入失败先回滚，再释放写锁。
+- `eval_runs` 保存起止配置快照，历史评分以创建时启用链为准，旧批次明确回退。控制台总览全量统计会话、请求、标记计数和风险分布，评分均值单独使用最近 50 个会话。CLI 离线导出只读访问，旧库复制到内存后补列；不原地升级源文件。
+
 ## 9. 蓝队控制台 (`dashboard/`, `127.0.0.1:9090`)
 
 控制台与 CLI 共用 `telemetry/report_loader.py`。评分输入仍有采样上限；`defense` 按批次绑定的全部会话和 UTC 时间窗聚合，使用已落库事件与已提交的策略决策，不参与排名。作业统计只依据实际观测，不从当前进度推算。详见[批次防御统计口径](BENCHMARK_SUITE.md#44-批次防御统计口径)。
@@ -679,6 +687,8 @@ erDiagram
         text agent_label
         text model_label
         text binding_json
+        text start_context_json
+        text end_context_json
         text started_at
         text ended_at
     }
@@ -768,7 +778,7 @@ friction:
   max_delay_ms: 2500
 ```
 
-`python -m mirage check-scenario <file>` 校验 Schema、表与虚拟文件配置、阶段编号、作业参数和协议端口。协议端口与业务面或控制台端口的冲突由运行时解析部署配置后检查。
+`python -m mirage check-scenario <file>` 校验 Schema、表与虚拟文件配置、阶段编号、作业参数和协议端口。`python -m mirage check-p7 [file] --offline` 合并环境设置，检查协议与业务/管理端的端口冲突及模型开关；不绑定端口，不探测外部服务。
 
 ---
 

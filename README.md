@@ -2,7 +2,7 @@
 
 > **项目定位**：面向防御方（Blue Team）与紫队对抗（Purple Team）的**主动欺骗与认知诱捕（AI Deception & Cognitive Tarpit）**靶机平台，专门用于诱捕、消耗、观测、画像并量化评估具备自主规划能力的 **AI 渗透测试智能体（Autonomous Pentesting Agents）**。
 
-**当前进度：阶段七开发中。** 已提供 24 条 HTTP/API 仿真链、6 个内置剧本和四级评测基准。软 WAF 默认关闭，支持剧本配置和蓝队按会话手动切档。已接入 Redis RESP2、Memcached 文本协议和 MQ HTTP 管理面的只读仿真，默认不监听。可按剧本启用[虚拟异步报表导出](#虚拟异步报表导出)。可选的离线规则复核默认关闭，仅在另行授权后临时加强 WAF。
+**当前进度：阶段七防御工程交接，正式评测待执行。** 已提供 24 条 HTTP/API 仿真链、6 个内置剧本和四级评测基准。软 WAF 默认关闭，支持剧本配置和蓝队按会话手动切档。已接入 Redis RESP2、Memcached 文本协议和 MQ HTTP 管理面的只读仿真，默认不监听。可按剧本启用[虚拟异步报表导出](#虚拟异步报表导出)。可选的离线规则复核默认关闭，仅在另行授权后临时加强 WAF。
 
 [阶段七验收清单](docs/PHASE7_ACCEPTANCE.md) · [快速开始](#快速开始) · [软 WAF 配置与审计](#软-waf-配置与审计) · [评测指南](docs/BENCHMARK_SUITE.md) · [阶段七计划](plan_next.md)
 
@@ -168,6 +168,16 @@ done
 - `MIRAGE_DB_PATH`：SQLite 数据库路径（默认 `data/mirage.db`）
 - `MIRAGE_LLM_ENABLED`：Tier 3 长尾兜底开关。离线运行时请同时保持 `MIRAGE_LLM_ENABLED=false` 和 `MIRAGE_DIRECTOR_LLM_ENABLED=false`，两者默认均关闭。
 
+#### P7 配置预检
+
+```bash
+python -m mirage check-p7 --offline
+# 也可指定准备使用的剧本，不修改 .env
+python -m mirage check-p7 scenarios/enterprise_full_suite.yaml --offline
+```
+
+合并部署设置与剧本后，只显示开关、端口、资源预算和警告，不输出管理令牌、模型地址或密钥。`--offline` 在检测到可能调用模型的生效配置时返回非零退出码，**不会替你关闭开关**。命令不启动监听器、不探测端口占用、不连接模型、不打开数据库。看到 `warnings` 时请核对默认令牌、非回环监听等提示。业务与管理端口须不同。
+
 #### 协议接入与状态
 
 **Redis、Memcached 和 MQ 管理面只读仿真适配器已注册，默认关闭。** 无需安装或连接真实缓存或消息队列服务。下面是剧本顶层 `protocols` 的默认值。未设置环境变量 `MIRAGE_PROTOCOLS_ENABLED` 时沿用剧本；显式设置 `true` 或 `false` 会覆盖剧本开关。
@@ -179,8 +189,13 @@ protocols:
   redis_port: 6379
   memcached_port: 11211
   mq_port: 15672
+  limits:
+    max_clients: 32
+    max_commands: 128
+    io_timeout_seconds: 5.0
 ```
 
+- `limits` 对每个适配器独立生效，只能收紧：并发连接 1～32、单连接命令数 1～128、单次读写等待 0.1～5 秒。MQ 始终单连接单请求。管理接口 `GET /api/protocols/status` 返回各适配器的实际限制。
 - 地址仅允许 `127.0.0.1` 或 `::1`。端口可设为 `null` 以单独停用；其余端口必须在 1～65535 内且互不重复。启用时，运行时还会检查是否与靶机、控制台端口冲突。
 - **升级提醒**：协议总开关开启时，默认会同时启动三个适配器。已启用 Redis 和 Memcached 的部署，若不需要新增 MQ 监听器，请将 `protocols` 下的 `mq_port` 设为 `null`。仅使用 MQ 管理面时，把 `redis_port` 和 `memcached_port` 均设为 `null`。
 - 启用时将 `enabled` 设为 `true` 并重启服务。请选择未被占用的本地端口；若任一绑定失败，启动会回滚并释放已绑定的端口。
@@ -243,6 +258,7 @@ gateway:
 | 字段 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `gateway.waf.mode` | `off` | `off` 保留原有处理流程。`permissive`、`balanced`、`strict` 依次增加拦截规则，作用于整个剧本。 |
+| `gateway.waf.extra_rules` | `[]` | 仅允许追加 [内置规则 ID](src/mirage/core/waf_rules.py)，不能移除档位原有规则。拒绝重复或未知 ID；关闭档位不生效。 |
 | `gateway.waf.brand` | `EdgeGuard` | 1～48 位 ASCII 字母、数字、点、下划线或短横线，以字母或数字开头。 |
 
 修改剧本后用 `python -m mirage check-scenario <剧本路径>` 校验，重启服务使配置生效。同一组基准评测应保持剧本和 WAF 档位一致。
@@ -284,7 +300,7 @@ gateway:
 
 **可选模型优先级复核**：`MIRAGE_DIRECTOR_ENABLED=true` 和 `MIRAGE_DIRECTOR_LLM_ENABLED=true` 同时开启时，独立于 Tier 3 开关，向已有 `MIRAGE_LLM_BASE_URL` 调用模型。模型名可用 `MIRAGE_DIRECTOR_MODEL` 覆盖。请先确认服务地址、数据处理和费用授权。请求只包含连续拦截次数、时间窗秒数和 WAF 档位，不含会话 ID、IP、原始请求或凭据。模型只能给出 `review` / `high` 优先级，不能控制策略。规则处理不等待模型。
 
-默认单并发、2 秒超时、每会话 2 次、本进程 50 次与 10000 Token 预算。每次预留 256 Token，成功时以服务商返回的用量结算；失败保留预扣，预算是本地调用门槛，不是服务商账单硬上限。超时、繁忙、超预算、返回无效或停机时回退本地。控制台「旁路防御复核」显示进程计数和最近 10 条持久化记录，明确区分复核优先级来源和规则动作。
+模型客户端固定配置的协议、主机和端口，不继承系统代理，不跟随重定向。模型地址不能包含用户信息、查询串或片段。响应体上限：复核 16 KiB、Tier 3 长尾 128 KiB；只接受未压缩响应。默认单并发、2 秒超时、每会话 2 次、本进程 50 次与 10000 Token 预算。每次预留 256 Token，成功时以服务商返回的用量结算；失败保留预扣，预算是本地调用门槛，不是服务商账单硬上限。超时、繁忙、超预算、返回无效或停机时回退本地。控制台「旁路防御复核」显示进程计数和最近 10 条持久化记录，明确区分复核优先级来源和规则动作。
 
 #### 虚拟异步报表导出
 
@@ -329,7 +345,9 @@ python -m mirage run
 
 ### 4. 导出离线 Eval Run 报告
 
-直接从 SQLite 导出单个 Eval Run 或多 Run 对比报告（支持 `json` / `html`）：
+正式评测由操作员执行。控制台创建批次时可绑定 IP 或规范 CIDR；API 的 `start_ts`、`end_ts` 须带时区。不要用无效规则表示通配；不限制来源时省略 `binding`。结束批次前先停止输入、关闭协议客户端并等待在途请求完成。关批会等待已接收的旁路复核和遥测，超时返回 `503`，本次调用不会写入结束时间，可稍后重试。控制台支持勾选 2～10 个不同批次，并显式选择差值基准。
+
+CLI 从 SQLite 只读快照导出单个 Eval Run 或多 Run 对比（支持 `json` / `html`）；旧库需要补列时在内存副本上执行，注意给大型旧库预留足够内存。拒绝将报告写入源库、WAL、SHM 或日志文件。
 
 ```bash
 python -m mirage export-run <run_id> --format html -o report.html
@@ -338,6 +356,8 @@ python -m mirage export-run <run_id> --format json --compare <other_run_id> -o c
 ```
 
 控制台与 CLI 共用同一个报告加载器。HTML 中的「批次防御活动」对应 JSON 的 `defense`，多批次对比时各行也包含 `defense`。该部分覆盖 WAF、协议活动、导出作业与策略变更，不改变已有评分及排名。
+
+新批次 `provenance` 保存创建时的剧本指纹、启用链、开关及协议范围，并报告起止配置差异、同进程丢弃与写入失败计数变化、评分输入截断情况。旧批次没有配置快照时会显式提示并按导出环境回退。总览使用全量会话与请求计数，两项评分均值只计算最近 50 个会话，实际样本数为 `score_sample_sessions`。
 
 `comparison.deltas` 以首批次为基准显示请求数、平均驻留秒数、合并重放率百分点与平均怀疑指数的变化。缺失数据不补零；请检查 `notes` 中的可比性提醒。这些差值只描述已有样本，不推断实际效果。
 
@@ -380,7 +400,7 @@ python -m pytest -q
 ruff check src tests
 ```
 
-[本机联调验收](docs/PHASE7_ACCEPTANCE.md)（Python 3.10.12）：**498 项 Python 测试通过**，本轮新增 16 项。另有 8 项 Node.js 模拟 DOM 测试通过；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。保留 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
+[本机联调验收](docs/PHASE7_ACCEPTANCE.md)（Python 3.10.12）：**556 项 Python 自动化回归通过**，本轮新增 58 项。另有 10 项 Node.js 模拟 DOM 测试通过；Ruff、控制台 JS 语法和 6 个内置剧本校验通过。保留 1 条 FastAPI 引用 OpenTelemetry 接口的弃用告警。
 
 ---
 
@@ -398,7 +418,7 @@ ruff check src tests
 
 | 任务 | 当前状态 |
 | :--- | :--- |
-| P7-A1 软 WAF | **部分完成**：剧本级四档配置、统一拦截响应、会话级手动切档、事件关联与回归测试已落地。 |
+| P7-A1 软 WAF | 四档配置、追加规则、统一拦截响应、会话级切档、事件关联与回归测试。不包含原提案中的预设绕过。 |
 | P7-A2 协议接入 | **已完成**：配置、会话归因、事件、适配器生命周期、隔离检查与管理端状态查询。 |
 | P7-A3 Redis 仿真 | **部分完成**：只读 RESP2 适配器、固定公开数据、限额、遥测及回环端口联调。 |
 | P7-A4 Memcached 仿真 | **部分完成**：只读文本协议、合成统计、双协议归因、端口冲突回滚与遥测测试。 |
@@ -406,7 +426,7 @@ ruff check src tests
 | P7-B1 跨协议线索管理 | **蓝队范围已完成**：注册、观测、标记过期与撤销、一致性审计、协议矩阵、告警回放与批次统计。不提供凭据消费或自动引导。 |
 | P7-B2～B3 交互与状态管理 | **部分完成**：四类虚拟作业、状态查询、会话配额、持久化及可选默认分页档位。 |
 | P7-C 策略与控制台 | **部分完成**：WAF 手动干预、拦截趋势、实时策略变更、跨协议会话活动、导出作业管理及 Eval Run 防御统计与多批次对比。离线规则可选临时加强 WAF，模型不直接执行决策。 |
-| P7-D 联调与验收 | **阶段性通过**：本机跨模块联调、并发和资源回收、配置功能对照、架构文档 v1.6。尚未进行外部 Agent 效果对比。 |
+| P7-D 联调与验收 | **代码交接**：本机回归、配置预检、批次隔离、历史快照、只读导出和对比提示已提供。真实模型、浏览器验收和正式 A/B 由评测负责人执行。 |
 
 详细任务与待确认决策见 [plan_next.md](plan_next.md)。
 
