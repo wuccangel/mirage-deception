@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+from mirage.core.clues import PublicFact
 from mirage.protocols.base import Operation, ProtocolSession
 from mirage.protocols.stream import Command, FrameError, LoopbackAdapter, Reply, read_line
 
@@ -48,6 +49,11 @@ def _get(session: ProtocolSession, args: Command) -> bytes:
         suffix = b" " + cas if args[0] == b"gets" else b""
         chunks.append(b"VALUE %s 0 %d%s\r\n" % (key, len(value), suffix))
         chunks.extend((value, b"\r\n"))
+    # One observation per returned projection, not per repeated key.
+    if b"public:portal" in args[1:]:
+        session.observe_public(PublicFact.PORTAL, entries[b"public:portal"][0])
+    if b"public:health" in args[1:]:
+        session.observe_public(PublicFact.HEALTH, _HEALTH)
     chunks.append(_END)
     return b"".join(chunks)
 

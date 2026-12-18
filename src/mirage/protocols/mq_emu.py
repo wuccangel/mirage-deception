@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 
+from mirage.core.clues import PublicFact
 from mirage.protocols.base import Operation, ProtocolSession
 from mirage.protocols.mq_http import json_reply, read_request
 from mirage.protocols.stream import Command, LoopbackAdapter, Reply
@@ -54,6 +55,8 @@ def handle_request(session: ProtocolSession, request: Command) -> Reply:
         session.record(Operation.OTHER)
         return json_reply(HTTPStatus.NOT_FOUND, {"error": "not_found"}, head=method == b"HEAD")
     session.record(Operation.INFO if path == b"/api/overview" else Operation.READ)
+    if method == b"GET" and path == b"/api/overview":
+        session.observe_public(PublicFact.PORTAL, session.public_portal)
     return json_reply(HTTPStatus.OK, view, head=method == b"HEAD")
 
 

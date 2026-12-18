@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+from mirage.core.clues import PUBLIC_FACTS, ClueCatalog, ClueDefinition
 from mirage.core.http import ShellResponse
 from mirage.world.facts import FactLedger
 
@@ -541,7 +542,23 @@ class ClueGraph:
         abandon_drops: tuple[AbandonClueDrop, ...] = DEFAULT_ABANDON_DROPS,
     ) -> None:
         self._edges = {e.clue_id: e for e in edges}
+        if len(self._edges) != len(edges):
+            raise ValueError("duplicate clue identifier")
         self._abandon_drops = abandon_drops
+
+    def catalog(
+        self, chains: tuple[str, ...], protocols: set[str], ttl_seconds: int = 86400
+    ) -> ClueCatalog:
+        """Freeze eligible IDs only, without descriptions, destinations or values."""
+        definitions = [
+            ClueDefinition(edge.clue_id, ("http",), "chain")
+            for edge in self._edges.values()
+            if edge.producer_chain in chains
+        ]
+        for fact, surfaces in PUBLIC_FACTS.items():
+            active = tuple(s for s in surfaces if s == "http" or s in protocols)
+            definitions.append(ClueDefinition(fact.value, active, "public"))
+        return ClueCatalog(tuple(sorted(definitions, key=lambda item: item.clue_id)), ttl_seconds)
 
     def all_edges(self) -> list[ClueEdge]:
         return list(self._edges.values())

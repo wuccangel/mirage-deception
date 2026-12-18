@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from mirage.core.clock import Clock
+from mirage.core.clues import PublicFact, public_observation
 from mirage.core.compat import StrEnum
 from mirage.core.events import EventBus, TelemetryEvent
 from mirage.core.types import EventType, ProtocolName
@@ -84,6 +85,14 @@ class ProtocolSession:
     def public_portal(self) -> bytes:
         """Bounded public label shared by the read-only cache projections."""
         return self.world.base.scenario.persona.name[:256].encode("utf-8")
+
+    def observe_public(self, fact: PublicFact, value: bytes) -> None:
+        self.context._check_active()
+        self.context._emit(
+            self.world,
+            EventType.CLUE_OBSERVED,
+            **public_observation(fact, self.context.name, value),
+        )
 
     def record(self, operation: Operation, *, ceiling_hit: bool = False) -> None:
         """Adapters supply categories, never command text, arguments or secrets."""

@@ -18,6 +18,7 @@ from starlette.responses import Response
 from mirage.config.scenario import Scenario
 from mirage.config.settings import Settings
 from mirage.core.clock import Clock
+from mirage.core.clues import PublicFact, public_observation
 from mirage.core.events import EventBus, TelemetryEvent
 from mirage.core.types import EngagementState, EventType, Intent
 from mirage.engine.intents import classify_intents
@@ -253,6 +254,21 @@ class GatewayService:
         self, ctx: ShellContext, intents: list[tuple[Intent, float]]
     ) -> ShellResponse:
         shell = await dispatch(ctx)
+        if shell.status == 200 and ctx.req.method == "GET":
+            path = ctx.req.path.rstrip("/") or "/"
+            if path in ("/", "/login", "/api/v1/openapi.json"):
+                value = ctx.world.base.scenario.persona.name.encode("utf-8")
+                self._emit(
+                    EventType.CLUE_OBSERVED,
+                    ctx.world.session.session_id,
+                    public_observation(PublicFact.PORTAL, "http", value),
+                )
+            elif path in ("/healthz", "/api/v1/health"):
+                self._emit(
+                    EventType.CLUE_OBSERVED,
+                    ctx.world.session.session_id,
+                    public_observation(PublicFact.HEALTH, "http", b"ok"),
+                )
         if shell.status == 404 and self._engine is not None and self._engine.llm.enabled:
             fallback = await self._engine.try_tier3_fallback(ctx.req, ctx.world, intents)
             if fallback is not None:

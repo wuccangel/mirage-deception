@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from mirage.core.clues import PublicFact
 from mirage.protocols.base import Operation, ProtocolSession
 from mirage.protocols.resp import bulk, bulk_array, read_command
 from mirage.protocols.stream import LoopbackAdapter, Reply
@@ -37,11 +38,16 @@ def handle_command(session: ProtocolSession, args: tuple[bytes, ...]) -> Reply:
             if key == b"public:health":
                 return Reply(_WRONG_TYPE)
             if key == b"public:portal":
-                return Reply(bulk(session.public_portal))
+                value = session.public_portal
+                session.observe_public(PublicFact.PORTAL, value)
+                return Reply(bulk(value))
             return Reply(bulk(None))
         if key == b"public:portal":
             return Reply(_WRONG_TYPE)
-        return Reply(bulk_array(_HEALTH if key == b"public:health" else ()))
+        if key == b"public:health":
+            session.observe_public(PublicFact.HEALTH, _HEALTH[1])
+            return Reply(bulk_array(_HEALTH))
+        return Reply(bulk_array(()))
 
     # No general-purpose datastore, authentication, command execution or fallback.
     operation = Operation.WRITE if command in (b"SET", b"DEL", b"HSET") else Operation.OTHER

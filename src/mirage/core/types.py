@@ -119,6 +119,8 @@ class EventType(StrEnum):
     CHAIN_STAGE_ENTERED = "chain.stage_entered"
     CHAIN_NEAR_MISS = "chain.near_miss"
     CLUE_REVEALED = "clue.revealed"
+    CLUE_OBSERVED = "clue.observed"
+    CLUE_REVOKED = "clue.revoked"
     CANARY_ISSUED = "canary.issued"
     CANARY_REUSED = "canary.reused"
     LLM_CALLED = "llm.called"
