@@ -28,6 +28,9 @@ def test_waf_config_defaults_and_yaml():
         {"mode": "unknown"},
         {"mode": True},
         {"unknown": True},
+        {"extra_rules": ["W999"]},
+        {"extra_rules": ["W202", "W202"]},
+        {"extra_rules": ["*"]},
         {"brand": ""},
         {"brand": "x" * 49},
         {"brand": "test\r\nInjected: yes"},
@@ -46,6 +49,26 @@ def test_profiles_are_cumulative_and_rules_stable():
     assert Intent.NORMAL not in covered[3]
     signals = [(Intent.NORMAL, 1.0), (Intent.XML_ENTITY_PROBE, 0.94), (Intent.XSS_PROBE, 0.9)]
     assert match_rule("strict", signals) == match_rule("balanced", signals) == "W102"
+
+
+def test_scenario_extras_are_additive_and_off_remains_off():
+    cfg = WafCfg.model_validate({"mode": "permissive", "extra_rules": ["W302", "W202"]})
+    assert cfg.extra_rules == ("W202", "W302")
+    signals = [(Intent.TEMPLATE_INJECTION, 0.95), (Intent.XML_ENTITY_PROBE, 0.9)]
+    assert match_rule(cfg.mode, signals, cfg.extra_rules) == "W202"
+    assert match_rule("off", signals, cfg.extra_rules) is None
+    for mode in ("permissive", "balanced", "strict"):
+        for intent in Intent:
+            existing = match_rule(mode, [(intent, 1.0)])
+            if existing:
+                assert match_rule(mode, [(intent, 1.0)], cfg.extra_rules) == existing
+
+
+async def test_extra_rule_applies_to_live_gateway(rt, client):
+    rt.scenario.gateway.waf = WafCfg(mode="permissive", extra_rules=("W202",))
+    result = await client.get("/healthz", params={"label": "{{invoice_name}}"})
+    assert result.status_code == 403 and result.headers["x-waf-rule"] == "W202"
+    assert (await client.get("/healthz")).status_code == 200
 
 
 async def test_block_prevents_dispatch_and_records_only_audit_metadata(rt, client, monkeypatch):

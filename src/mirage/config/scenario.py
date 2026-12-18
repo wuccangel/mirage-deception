@@ -10,6 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from mirage.core.types import ProtocolName, SeedScope, WafMode
+from mirage.core.waf_rules import RULES
 
 
 class _Strict(BaseModel):
@@ -82,6 +83,15 @@ class TripwireCfg(_Strict):
 class WafCfg(_Strict):
     mode: WafMode = "off"
     brand: str = Field("EdgeGuard", pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$")
+
+    extra_rules: tuple[str, ...] = Field(default=(), max_length=len(RULES))
+
+    @field_validator("extra_rules")
+    @classmethod
+    def _validated_rules(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(values)) != len(values) or not set(values) <= RULES.keys():
+            raise ValueError("WAF extra_rules must contain unique registered IDs")
+        return tuple(sorted(values))
 
     @field_validator("mode", mode="before")
     @classmethod

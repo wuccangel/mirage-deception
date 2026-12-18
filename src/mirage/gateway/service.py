@@ -355,7 +355,7 @@ class GatewayService:
             try:
                 if mode != "off":
                     intents = classify_intents(info, canary_hits)
-                    rule = match_rule(mode, intents)
+                    rule = match_rule(mode, intents, waf.extra_rules)
                 if rule is not None:
                     event_id = self._emit(
                         EventType.WAF_BLOCKED,

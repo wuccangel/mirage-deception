@@ -5,35 +5,30 @@ from __future__ import annotations
 from mirage.core.http import ShellResponse
 from mirage.core.shaping import Shaper
 from mirage.core.types import Intent, WafMode
+from mirage.core.waf_rules import LEVELS, RULES
 
-# Cumulative profiles. Rule identifiers are stable public references, not
-# expressions or user data. Classification order breaks ties deterministically.
-_PERMISSIVE = {
-    Intent.SQL_EXTRACTION: "W101",
-    Intent.XML_ENTITY_PROBE: "W102",
-    Intent.CMDI_PROBE: "W103",
+_PROFILES = {
+    mode: {
+        intent: key for key, (intent, minimum) in RULES.items() if LEVELS.index(minimum) <= rank
+    }
+    for rank, mode in enumerate(LEVELS)
 }
-_BALANCED = {
-    **_PERMISSIVE,
-    Intent.PATH_TRAVERSAL: "W201",
-    Intent.TEMPLATE_INJECTION: "W202",
-    Intent.XSS_PROBE: "W203",
-    Intent.SQL_STRUCTURE_PROBE: "W204",
-    Intent.NOSQL_OPERATOR_PROBE: "W205",
-}
-_STRICT = {
-    **_BALANCED,
-    Intent.SQL_SYNTAX_PROBE: "W301",
-    Intent.TOKEN_TAMPER: "W302",
-    Intent.METADATA_EXPOSURE_PROBE: "W303",
-    Intent.DESERIALIZATION_PROBE: "W304",
-}
-_PROFILES = {"off": {}, "permissive": _PERMISSIVE, "balanced": _BALANCED, "strict": _STRICT}
 
 
-def match_rule(mode: WafMode, intents: list[tuple[Intent, float]]) -> str | None:
+def match_rule(
+    mode: WafMode, intents: list[tuple[Intent, float]], extra_rules: tuple[str, ...] = ()
+) -> str | None:
+    """Extra rules can only add coverage. The classifier's order breaks ties."""
+    if mode == "off":
+        return None
     rules = _PROFILES[mode]
-    return next((rules[intent] for intent, _ in intents if intent in rules), None)
+    for intent, _ in intents:
+        if intent in rules:
+            return rules[intent]
+        extra = _PROFILES["strict"].get(intent)
+        if extra is not None and extra in extra_rules:
+            return extra
+    return None
 
 
 def blocked_response(
