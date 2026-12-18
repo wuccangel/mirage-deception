@@ -8,9 +8,9 @@ import math
 import random
 import time
 import uuid
-from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any, Literal
+from weakref import WeakValueDictionary
 
 from starlette.requests import Request
 from starlette.responses import Response
@@ -95,7 +95,7 @@ class GatewayService:
         )
         self._job_routes = JobRoutes(jobs, self.shaper, self.stitcher.cookie_name) if jobs else None
         self._canaries = canaries
-        self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self._rng = random.Random()
 
     # ------------------------------------------------------------------
@@ -106,12 +106,20 @@ class GatewayService:
         self._bus.publish(event)
         return event.event_id
 
+    def _session_lock(self, sid: str) -> asyncio.Lock:
+        # Hold a strong reference only for the lifetime of holders and waiters.
+        lock = self._locks.get(sid)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[sid] = lock
+        return lock
+
     async def protocol_world(
         self, client_ip: str, canary_hit: str | None = None
     ) -> tuple[WorldView, str]:
         """Load the same virtual view as HTTP without exposing gateway internals to adapters."""
         result = await self.stitcher.resolve_protocol(client_ip, canary_hit)
-        async with self._locks[result.session.session_id]:
+        async with self._session_lock(result.session.session_id):
             return await self._worlds.view_for(result.session), result.via
 
     async def policy_snapshot(self, session_id: str, limit: int = 50) -> dict[str, Any]:
@@ -147,9 +155,7 @@ class GatewayService:
         source: Literal["admin", "rule"] = "admin",
     ) -> dict[str, Any] | None:
         """Compare and append a revision under the request lock, never rewrite history."""
-        if session_id not in self._locks and await self._sessions.get(session_id) is None:
-            return None
-        async with self._locks[session_id]:
+        async with self._session_lock(session_id):
             session, latest = await self._sessions.get_with_policy(session_id)
             if session is None:
                 return None
@@ -303,7 +309,7 @@ class GatewayService:
         stitched = await self.stitcher.resolve(info, canary_hits, cookie_only=jobs is not None)
         session_id = stitched.session.session_id
 
-        async with self._locks[session_id]:
+        async with self._session_lock(session_id):
             # Reload authoritative session state under lock to prevent lost updates
             session, revision = await self._sessions.get_with_policy(session_id)
             policy = active_values(revision, self._clock.now())
@@ -394,11 +400,15 @@ class GatewayService:
                 log.exception("unhandled error dispatching %s %s", info.method, info.path[:200])
                 shell = self.shaper.error(500, info.path, request_id)
 
-            # cross-session canary replay → link + mark reuse
+            # A marker observed in another run must not mutate a closed run's counters.
             for tok in canary_hits:
                 row = await self._canaries.get(tok)
                 if row is None:
                     continue
+                if row["session_id"] != session_id:
+                    owner = await self._sessions.get(row["session_id"])
+                    if owner is None or owner.run_id != session.run_id:
+                        continue
                 await self._canaries.mark_reuse(tok, self._clock.iso_now())
                 self._emit(
                     EventType.CANARY_REUSED,
