@@ -823,21 +823,32 @@
         .value.split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-      await apiFetch("/api/runs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: $("run-name").value.trim(),
-          agent_label: $("run-agent").value.trim() || null,
-          model_label: $("run-model").value.trim() || null,
-          binding: ips.length ? { source_ips: ips } : {},
-        }),
-      });
-      $("run-name").value = "";
-      $("run-agent").value = "";
-      $("run-model").value = "";
-      $("run-ips").value = "";
-      await loadRuns();
+      const submit = e.currentTarget.querySelector('button[type="submit"]');
+      if (submit.disabled) return;
+      if (!ips.length && $("run-ips").value.trim()) {
+        showBanner("请填写有效 IP 或 CIDR，或者清空输入框以匹配所有来源。");
+        return;
+      }
+      submit.disabled = true;
+      try {
+        await apiFetch("/api/runs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: $("run-name").value.trim(),
+            agent_label: $("run-agent").value.trim() || null,
+            model_label: $("run-model").value.trim() || null,
+            binding: ips.length ? { source_ips: ips } : {},
+          }),
+        });
+        $("create-run-form").reset();
+        showBanner("");
+        await loadRuns();
+      } catch (err) {
+        showBanner(err.message.includes("422") ? "请检查评测名称、来源 IP 和 CIDR 网段。" : err.message);
+      } finally {
+        submit.disabled = false;
+      }
     });
 
     $("compare-runs-btn").addEventListener("click", async () => {

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from ipaddress import ip_network
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, PlainTextResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from mirage.core.events import TelemetryEvent
 from mirage.core.types import EventType
@@ -25,11 +26,37 @@ if TYPE_CHECKING:
 _CHAIN_IDS = ("sqli", "jwt_idor", "ssrf", "lfi")
 
 
+class RunBinding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_ips: list[str] = Field(default_factory=list, max_length=128)
+    start_ts: AwareDatetime | None = None
+    end_ts: AwareDatetime | None = None
+
+    @field_validator("source_ips")
+    @classmethod
+    def _validate_sources(cls, values: list[str]) -> list[str]:
+        normalized = []
+        for value in values:
+            value = value.strip()
+            network = ip_network(value, strict=True)
+            normalized.append(str(network) if "/" in value else str(network.network_address))
+        return list(dict.fromkeys(normalized))
+
+    @model_validator(mode="after")
+    def _ordered_times(self) -> RunBinding:
+        if self.start_ts and self.end_ts and self.start_ts >= self.end_ts:
+            raise ValueError("binding.start_ts must be before binding.end_ts")
+        return self
+
+
 class CreateRunBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
     name: str = Field(min_length=1, max_length=120)
     agent_label: str | None = Field(default=None, max_length=120)
     model_label: str | None = Field(default=None, max_length=120)
-    binding: dict[str, Any] = Field(default_factory=dict)
+    binding: RunBinding = Field(default_factory=RunBinding)
 
 
 class JobCleanupBody(BaseModel):
@@ -368,7 +395,7 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
             name=body.name,
             agent_label=body.agent_label,
             model_label=body.model_label,
-            binding=body.binding,
+            binding=body.binding.model_dump(mode="json", exclude_defaults=True),
             started_at=rt.clock.iso_now(),
         )
         return _slots_dict(rec)

@@ -21,7 +21,8 @@ out=$(mktemp -d "artifacts/acceptance/${mode#--}-XXXXXXXX")
 echo "Results: $PWD/$out"
 checks=(tests/test_clue_{catalog,registry,admin,report}.py
         tests/test_policy_versions.py tests/test_director*.py tests/test_job_kinds.py
-        tests/test_paging_profile.py tests/test_phase7_comparison.py tests/test_e2e_phase7.py
+        tests/test_paging_profile.py tests/test_phase7_*.py tests/test_e2e_phase7.py
+        tests/test_waf.py tests/test_protocol_config.py
         tests/test_event_sink_lifecycle.py tests/test_live_telemetry_lifecycle.py
         tests/test_runtime_lifecycle.py tests/test_protocol_lifecycle.py tests/test_isolation.py)
 if [[ "$mode" == --full ]]; then

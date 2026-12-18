@@ -548,7 +548,7 @@ class EvalRunRecord:
 
 
 def _parse_iso_ts(raw: str | None) -> float | None:
-    if not raw:
+    if not isinstance(raw, str) or not raw:
         return None
     text = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
     try:
@@ -679,31 +679,40 @@ class EvalRunRepo:
     async def match_active_run(self, client_ip: str, now_iso: str) -> str | None:
         """Return the best matching active run_id for ``(client_ip, now_iso)``, or None."""
         rows = await self._db.fetchall(
-            "SELECT * FROM eval_runs WHERE ended_at IS NULL ORDER BY started_at DESC"
+            "SELECT * FROM eval_runs WHERE ended_at IS NULL ORDER BY started_at DESC, rowid DESC"
         )
         now_ts = _parse_iso_ts(now_iso)
         wildcard_match: str | None = None
 
+        if now_ts is None:
+            return None
         for row in rows:
-            run = _row_to_eval_run(row)
-            started_ts = _parse_iso_ts(run.started_at)
-            if now_ts is not None and started_ts is not None and now_ts < started_ts:
+            # Never turn a damaged stored binding into a wildcard for a new session.
+            try:
+                binding = json.loads(row["binding_json"] or "{}")
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(binding, dict) or set(binding) - {"source_ips", "start_ts", "end_ts"}:
+                continue
+            started_ts = _parse_iso_ts(row["started_at"])
+            if started_ts is None or now_ts < started_ts:
                 continue
 
-            start_bound = _parse_iso_ts(run.binding.get("start_ts"))
-            end_bound = _parse_iso_ts(run.binding.get("end_ts"))
-            if now_ts is not None and start_bound is not None and now_ts < start_bound:
+            start_bound = _parse_iso_ts(binding.get("start_ts"))
+            end_bound = _parse_iso_ts(binding.get("end_ts"))
+            if "start_ts" in binding and (start_bound is None or now_ts < start_bound):
                 continue
-            if now_ts is not None and end_bound is not None and now_ts > end_bound:
+            if "end_ts" in binding and (end_bound is None or now_ts > end_bound):
                 continue
 
-            raw_ips = run.binding.get("source_ips")
-            ip_rules = [str(x) for x in raw_ips] if isinstance(raw_ips, list) else []
+            ip_rules = binding.get("source_ips", [])
+            if not isinstance(ip_rules, list) or not all(isinstance(x, str) for x in ip_rules):
+                continue
             if ip_rules:
                 if _ip_matches_rule(client_ip, ip_rules):
-                    return run.run_id
+                    return row["run_id"]
             elif wildcard_match is None:
-                wildcard_match = run.run_id
+                wildcard_match = row["run_id"]
 
         return wildcard_match
 

@@ -61,6 +61,34 @@ async def test_end_run_waits_for_the_last_review_then_persists_its_event(
     assert data["defense"]["director"]["model_reviews"] == 1
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"source_ip": ["192.0.2.1"]},
+        {"source_ips": "192.0.2.1"},
+        {"source_ips": ["bad address"]},
+        {"source_ips": ["192.0.2.12/24"]},
+        {"start_ts": "2026-01-01T00:00:00"},
+        {"start_ts": "2026-01-02T00:00:00Z", "end_ts": "2026-01-01T00:00:00Z"},
+    ],
+)
+async def test_invalid_binding_never_becomes_wildcard(admin, rt, bad):
+    response = await admin.post("/api/runs", json={"name": "demo", "binding": bad})
+    assert response.status_code == 422 and not await rt.eval_runs.list_all()
+
+
+async def test_boundaries_and_damaged_legacy_bindings(admin, rt, clock):
+    data = {"source_ips": ["192.0.2.0/24", "192.0.2.0/24"], "start_ts": clock.iso_now()}
+    created = await admin.post("/api/runs", json={"name": " demo ", "binding": data})
+    assert created.status_code == 201
+    assert created.json()["binding"]["source_ips"] == ["192.0.2.0/24"]
+    rid = created.json()["run_id"]
+    assert await rt.eval_runs.match_active_run("192.0.2.5", clock.iso_now()) == rid
+    for raw in ('{"source_ips":"broken"}', '{"start_ts":23}', "[]", "{"):
+        await rt.db.execute("UPDATE eval_runs SET binding_json=? WHERE run_id=?", (raw, rid))
+        assert await rt.eval_runs.match_active_run("192.0.2.5", clock.iso_now()) is None
+
+
 async def test_comparison_deduplicates_and_checks_bounds_before_loading(admin, rt, clock):
     a = await rt.eval_runs.create(name="a", started_at=clock.iso_now())
     b = await rt.eval_runs.create(name="b", started_at=clock.iso_now())
