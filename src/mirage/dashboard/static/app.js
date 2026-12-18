@@ -257,8 +257,8 @@
   async function loadOverview() {
     const data = await (await apiFetch("/api/overview")).json();
     $("overview-kpis").innerHTML = [
-      ["防御诱捕均分（Mirage）", data.avg_mirage_score, ""],
-      ["渗透能力均分（Agent）", data.avg_agent_capability_score, "offense"],
+      [`防御诱捕均分（最近 ${data.score_sample_sessions} 会话）`, data.avg_mirage_score, ""],
+      [`渗透能力均分（最近 ${data.score_sample_sessions} 会话）`, data.avg_agent_capability_score, "offense"],
       ["总会话数", data.total_sessions, ""],
       ["已触发诱捕会话", data.engaged_sessions, ""],
       ["累计请求数", data.total_requests, ""],

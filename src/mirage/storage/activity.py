@@ -13,6 +13,34 @@ class ActivityRepo:
     def __init__(self, db: Database) -> None:
         self._db = db
 
+    async def overview_totals(self) -> dict[str, Any]:
+        """Full persisted totals, independent of the recent scoring and alert samples."""
+        row = await self._db.fetchone(
+            """
+            SELECT COUNT(*) AS total_sessions, COALESCE(SUM(engaged), 0) AS engaged_sessions,
+                   COALESCE(SUM(request_count), 0) AS total_requests,
+                   COUNT(CASE WHEN risk_score < 25 THEN 1 END) AS low,
+                   COUNT(CASE WHEN risk_score >= 25 AND risk_score < 60 THEN 1 END) AS medium,
+                   COUNT(CASE WHEN risk_score >= 60 AND risk_score < 100 THEN 1 END) AS high,
+                   COUNT(CASE WHEN risk_score >= 100 THEN 1 END) AS critical,
+                   (SELECT COUNT(*) FROM canaries) AS canaries_issued,
+                   (SELECT COUNT(*) FROM canaries WHERE reuse_count>0) AS canaries_reused,
+                   (SELECT COUNT(*) FROM eval_runs WHERE ended_at IS NULL) AS active_runs
+            FROM sessions
+            """
+        )
+        totals = dict(row)
+        totals["risk_distribution"] = {
+            name: totals.pop(name) for name in ("low", "medium", "high", "critical")
+        }
+        return totals
+
+    async def stage_counts(self) -> list[dict[str, Any]]:
+        rows = await self._db.fetchall(
+            "SELECT chain_id, stage, COUNT(*) AS n FROM chain_progress GROUP BY chain_id, stage"
+        )
+        return [dict(row) for row in rows]
+
     async def waf_breakdown(self, since: str, until: str, bucket_ms: int) -> list[dict[str, Any]]:
         """One snapshot for all dimensions. Mirage stores UTC ISO timestamps with milliseconds."""
         rows = await self._db.fetchall(

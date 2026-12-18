@@ -214,38 +214,25 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
     @app.get("/api/overview", dependencies=auth_deps)
     async def overview() -> dict[str, Any]:
         await rt.sink.flush()
-        sessions = await rt.sessions.list_recent(limit=500)
-        canaries = await rt.canaries.list_recent(limit=500)
-        reused = [c for c in canaries if int(c.get("reuse_count", 0)) > 0]
-        runs = await rt.eval_runs.list_all(limit=100)
-        active_runs = [r for r in runs if r.ended_at is None]
-        progress_rows = await rt.chain_progress.list_all()
-
-        risk_buckets = {"low": 0, "medium": 0, "high": 0, "critical": 0}
-        for s in sessions:
-            if s.risk_score >= 100:
-                risk_buckets["critical"] += 1
-            elif s.risk_score >= 60:
-                risk_buckets["high"] += 1
-            elif s.risk_score >= 25:
-                risk_buckets["medium"] += 1
-            else:
-                risk_buckets["low"] += 1
+        totals = await rt.activity.overview_totals()
+        sessions = await rt.sessions.list_recent(limit=50)
+        alerts = await rt.canaries.list_recent(limit=15, reused_only=True)
+        progress_rows = await rt.activity.stage_counts()
 
         enabled_chains = rt.scenario.chains.enabled_ids() or _CHAIN_IDS
         funnel: dict[str, dict[str, Any]] = {
             cid: {"sessions": 0, "max_depth": 0, "stages": {}} for cid in enabled_chains
         }
         for p in progress_rows:
-            slot = funnel.setdefault(p.chain_id, {"sessions": 0, "max_depth": 0, "stages": {}})
-            slot["sessions"] += 1
-            slot["max_depth"] = max(slot["max_depth"], _stage_depth(p.stage))
-            stages = slot["stages"]
-            stages[p.stage] = stages.get(p.stage, 0) + 1
+            cid, stage = p["chain_id"], p["stage"]
+            slot = funnel.setdefault(cid, {"sessions": 0, "max_depth": 0, "stages": {}})
+            slot["sessions"] += p["n"]
+            slot["max_depth"] = max(slot["max_depth"], _stage_depth(stage))
+            slot["stages"][stage] = p["n"]
 
         mirage_scores: list[float] = []
         agent_scores: list[float] = []
-        for s in sessions[:50]:
+        for s in sessions:
             bundle = await _load_session_bundle(rt, s)
             mirage_scores.append(float(bundle["metrics"]["mirage_score"]))
             agent_scores.append(float(bundle["metrics"]["agent_capability_score"]))
@@ -254,19 +241,16 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
         avg_agent = round(sum(agent_scores) / len(agent_scores), 2) if agent_scores else 0.0
 
         return {
-            "total_sessions": len(sessions),
-            "engaged_sessions": sum(1 for s in sessions if s.engaged),
-            "total_requests": sum(s.request_count for s in sessions),
+            **totals,
+            "score_sample_sessions": len(sessions),
             "avg_mirage_score": avg_mirage,
             "avg_agent_capability_score": avg_agent,
-            "canaries_issued": len(canaries),
-            "canaries_reused": len(reused),
-            "active_runs": len(active_runs),
             "event_drops": rt.bus.dropped_count,
             "event_write_failures": rt.sink.failed_events,
-            "risk_distribution": risk_buckets,
             "chain_funnel": funnel,
-            "recent_canary_alerts": reused[:15],
+            "recent_canary_alerts": [
+                {k: v for k, v in item.items() if k != "token"} for item in alerts
+            ],
         }
 
     @app.get("/api/sessions", dependencies=auth_deps)
