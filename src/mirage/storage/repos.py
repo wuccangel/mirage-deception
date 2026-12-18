@@ -210,6 +210,18 @@ class SessionRepo:
             (a, b, reason),
         )
 
+    async def link_active_peer(self, sid: str, owner: str) -> None:
+        """Record a correlation only; do not change either session's run or counters."""
+        await self._db.execute(
+            "INSERT OR IGNORE INTO session_links (session_a,session_b,reason) "
+            "SELECT a.session_id,b.session_id,'canary_replay' FROM sessions a "
+            "JOIN sessions b ON b.session_id=? "
+            "JOIN eval_runs r ON r.run_id=COALESCE(a.run_id,b.run_id) "
+            "WHERE a.session_id=? AND (a.run_id IS NULL) != (b.run_id IS NULL) "
+            "AND r.ended_at IS NULL",
+            (owner, sid),
+        )
+
     async def list_links_for_session(self, session_id: str) -> list[dict[str, str]]:
         rows = await self._db.fetchall(
             "SELECT session_a, session_b, reason FROM session_links "

@@ -60,8 +60,13 @@ async def test_concurrent_start_stop_and_restart_persist_each_event_once(
         await reader.close()
 
 
-async def test_stop_waits_for_pending_startup(tmp_path, scenario, clock, monkeypatch):
-    runtime = _runtime(tmp_path, scenario, clock)
+async def test_stop_waits_for_pending_startup(scenario, clock, monkeypatch):
+    # This verifies task ordering, not filesystem latency. The test above covers disk durability.
+    runtime = Runtime(
+        Settings(db_path=":memory:", llm_enabled=False, protocols_enabled=False, _env_file=None),
+        scenario,
+        clock,
+    )
     entered = asyncio.Event()
     release = asyncio.Event()
     start_adapters = runtime.protocols.start
@@ -73,14 +78,17 @@ async def test_stop_waits_for_pending_startup(tmp_path, scenario, clock, monkeyp
 
     monkeypatch.setattr(runtime.protocols, "start", delayed_start)
     start = asyncio.create_task(runtime.start())
-    await asyncio.wait_for(entered.wait(), 2)
-    stop = asyncio.create_task(runtime.stop())
+    stop = None
     try:
+        await asyncio.wait_for(entered.wait(), 2)
+        stop = asyncio.create_task(runtime.stop())
         await asyncio.sleep(0)
         assert not stop.done()
         assert runtime.bus.subscriber_count == 1
     finally:
         release.set()
+        if stop is None:
+            stop = asyncio.create_task(runtime.stop())
         await asyncio.wait_for(asyncio.gather(start, stop), 3)
     assert runtime.bus.subscriber_count == 0
     with pytest.raises(RuntimeError, match="not connected"):

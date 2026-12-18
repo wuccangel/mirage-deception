@@ -407,7 +407,13 @@ class GatewayService:
                     continue
                 if row["session_id"] != session_id:
                     owner = await self._sessions.get(row["session_id"])
-                    if owner is None or owner.run_id != session.run_id:
+                    if owner is None:
+                        continue
+                    if owner.run_id != session.run_id:
+                        # Keep blue-team correlation with an unbound peer during an
+                        # active run, but never transfer counters between scopes.
+                        if owner.run_id is None or session.run_id is None:
+                            await self._sessions.link_active_peer(session_id, owner.session_id)
                         continue
                 await self._canaries.mark_reuse(tok, self._clock.iso_now())
                 self._emit(

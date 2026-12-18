@@ -29,6 +29,24 @@ async def test_browser_does_not_reopen_ended_run_or_its_jobs(rt, client, clock):
     assert (await rt.sessions.get(sid)).request_count == 2
 
 
+async def test_alert_link_never_changes_run_membership_or_links_closed_runs(rt, client, clock):
+    await client.get("/healthz")
+    [peer] = await rt.sessions.list_recent()
+    run = await rt.eval_runs.create(name="scope", started_at=clock.iso_now())
+    await client.get("/healthz")
+    [member] = await rt.sessions.list_for_run(run.run_id)
+    await rt.sessions.link_active_peer(peer.session_id, member.session_id)
+    assert len(await rt.sessions.list_links_for_session(member.session_id)) == 1
+    assert (await rt.sessions.get(peer.session_id)).run_id is None
+    assert await rt.sessions.count_for_run(run.run_id) == 1
+    await rt.eval_runs.end(run.run_id, clock.iso_now())
+    async with make_client(rt, ip="192.0.2.8") as second:
+        await second.get("/healthz")
+        later = second.cookies[rt.gateway.stitcher.cookie_name]
+    await rt.sessions.link_active_peer(later, member.session_id)
+    assert not await rt.sessions.list_links_for_session(later)
+
+
 async def test_cookie_respects_start_end_and_return_to_unbound_scope(rt, client, clock):
     key = rt.gateway.stitcher.cookie_name
     await client.get("/healthz")
