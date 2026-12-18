@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from mirage.config.scenario import ProtocolsCfg
+from mirage.config.scenario import ProtocolLimits, ProtocolsCfg
 from mirage.config.settings import Settings
 from mirage.core.types import ProtocolName
 from mirage.protocols.base import Operation
@@ -54,7 +54,8 @@ async def test_disabled_manager_skips_registered_adapters(scenario, clock):
 
 
 async def test_opt_in_and_registration_are_both_required(scenario, clock):
-    scenario.protocols = ProtocolsCfg(redis_port=16379, memcached_port=None)
+    limits = ProtocolLimits(max_clients=2, max_commands=8, io_timeout_seconds=0.5)
+    scenario.protocols = ProtocolsCfg(redis_port=16379, memcached_port=None, limits=limits)
     rt = _runtime(scenario, clock)
     calls = []
     redis = StubAdapter(calls)
@@ -73,6 +74,8 @@ async def test_opt_in_and_registration_are_both_required(scenario, clock):
         session.record(Operation.ADMIN, ceiling_hit=True)
         active, disabled, missing = rt.protocols.status()
         assert active["running"] and active["connections"] == 1
+        assert active["limits"] == redis.context.limits.model_dump() == limits.model_dump()
+        assert missing["limits"]["max_commands"] == 1
         assert (active["commands"], active["ceiling_hits"]) == (2, 1)
         assert not disabled["enabled"] and not disabled["running"]
         assert missing["enabled"] and not missing["registered"] and not missing["running"]

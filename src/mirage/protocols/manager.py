@@ -53,7 +53,12 @@ class ProtocolManager:
                     if not self._cfg.enabled or port is None or adapter is None:
                         continue
                     context = ProtocolContext(
-                        name, self._clock, self._bus, self._resolve, self._counters[name]
+                        name,
+                        self._clock,
+                        self._bus,
+                        self._resolve,
+                        self._counters[name],
+                        self._cfg.limits,
                     )
                     # Arm cleanup before start: even the failing adapter may own resources.
                     stack.callback(context.close)
@@ -78,6 +83,10 @@ class ProtocolManager:
                 "enabled": self._cfg.enabled and port is not None,
                 "registered": name in self._adapters,
                 "running": name in self._running,
+                "limits": {
+                    **self._cfg.limits.model_dump(),
+                    "max_commands": 1 if name == ProtocolName.MQ else self._cfg.limits.max_commands,
+                },
                 **asdict(self._counters[name]),
             }
             for name, port in self._cfg.ports().items()

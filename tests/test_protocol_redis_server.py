@@ -8,10 +8,9 @@ from contextlib import asynccontextmanager
 import pytest
 from conftest import make_client
 
-from mirage.config.scenario import ProtocolsCfg
+from mirage.config.scenario import ProtocolLimits, ProtocolsCfg
 from mirage.config.settings import Settings
 from mirage.core.types import EventType, ProtocolName
-from mirage.protocols import stream
 from mirage.protocols.base import ProtocolContext, ProtocolCounters
 from mirage.protocols.redis_emu import RedisAdapter
 from mirage.protocols.resp import bulk
@@ -63,9 +62,9 @@ async def test_invalid_frame_is_terminal_and_creates_no_world(listener, rt):
     assert await rt.sessions.list_recent() == []
 
 
-async def test_incomplete_frame_times_out(listener, monkeypatch):
+async def test_incomplete_frame_times_out(listener):
     _, context, port = listener
-    monkeypatch.setattr(stream, "IO_TIMEOUT", 0.05)
+    context.limits = ProtocolLimits(io_timeout_seconds=0.1)
     async with _client(port) as (reader, writer):
         writer.write(b"*1\r\n")
         await writer.drain()
@@ -73,9 +72,9 @@ async def test_incomplete_frame_times_out(listener, monkeypatch):
     assert context.counters == ProtocolCounters()
 
 
-async def test_command_budget_closes_connection(listener, monkeypatch):
+async def test_command_budget_closes_connection(listener):
     _, context, port = listener
-    monkeypatch.setattr(stream, "MAX_COMMANDS", 2)
+    context.limits = ProtocolLimits(max_commands=2)
     async with _client(port) as (reader, writer):
         writer.write(b"PING\r\n" * 3)
         await writer.drain()
@@ -83,9 +82,9 @@ async def test_command_budget_closes_connection(listener, monkeypatch):
     assert context.counters.commands == 2
 
 
-async def test_concurrency_cap_and_shutdown_with_open_client(listener, monkeypatch):
+async def test_concurrency_cap_and_shutdown_with_open_client(listener):
     adapter, context, port = listener
-    monkeypatch.setattr(stream, "MAX_CLIENTS", 1)
+    context.limits = ProtocolLimits(max_clients=1)
     async with _client(port) as (reader, writer):
         writer.write(b"PING\r\n")
         await writer.drain()

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from mirage.config.scenario import ProtocolLimits
 from mirage.core.clock import Clock
 from mirage.core.clues import PublicFact, public_observation
 from mirage.core.compat import StrEnum
@@ -40,8 +41,10 @@ class ProtocolContext:
         bus: EventBus,
         resolve: ResolveWorld,
         counters: ProtocolCounters,
+        limits: ProtocolLimits | None = None,
     ) -> None:
         self.name = name
+        self.limits = limits or ProtocolLimits()
         self._clock = clock
         self._bus = bus
         self._resolve = resolve

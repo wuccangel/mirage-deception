@@ -10,10 +10,7 @@ from dataclasses import dataclass
 from mirage.protocols.base import ProtocolContext, ProtocolSession
 
 log = logging.getLogger(__name__)
-MAX_CLIENTS = 32
-MAX_COMMANDS = 128
 MAX_LINE = 2048
-IO_TIMEOUT = 5.0
 
 Command = tuple[bytes, ...]
 
@@ -61,7 +58,7 @@ class LoopbackAdapter:
             raise RuntimeError("Protocol adapter already running")
 
         def accept(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-            if self._server is None or len(self._clients) >= MAX_CLIENTS:
+            if self._server is None or len(self._clients) >= context.limits.max_clients:
                 writer.close()
                 return
             task = asyncio.create_task(self._serve(reader, writer, context))
@@ -69,7 +66,12 @@ class LoopbackAdapter:
             task.add_done_callback(self._finished)
 
         self._server = await asyncio.start_server(
-            accept, host, port, limit=MAX_LINE, backlog=MAX_CLIENTS, start_serving=False
+            accept,
+            host,
+            port,
+            limit=MAX_LINE,
+            backlog=context.limits.max_clients,
+            start_serving=False,
         )
         await self._server.start_serving()
 
@@ -99,16 +101,17 @@ class LoopbackAdapter:
         context: ProtocolContext,
     ) -> None:
         session = None
+        timeout = context.limits.io_timeout_seconds
         try:
             peer = writer.get_extra_info("peername")
             if not peer:
                 return
-            for _ in range(MAX_COMMANDS):
+            for _ in range(context.limits.max_commands):
                 try:
-                    args = await asyncio.wait_for(self._read(reader), IO_TIMEOUT)
+                    args = await asyncio.wait_for(self._read(reader), timeout)
                 except FrameError:
                     writer.write(self._frame_error)
-                    await asyncio.wait_for(writer.drain(), IO_TIMEOUT)
+                    await asyncio.wait_for(writer.drain(), timeout)
                     return
                 if args is None or writer.is_closing():
                     return
@@ -118,7 +121,7 @@ class LoopbackAdapter:
                 reply = self._handle(session, args)
                 if reply.data:
                     writer.write(reply.data)
-                    await asyncio.wait_for(writer.drain(), IO_TIMEOUT)
+                    await asyncio.wait_for(writer.drain(), timeout)
                 if reply.close:
                     return
         except (asyncio.TimeoutError, ConnectionError):
@@ -126,6 +129,6 @@ class LoopbackAdapter:
         finally:
             writer.close()
             try:
-                await asyncio.wait_for(writer.wait_closed(), IO_TIMEOUT)
+                await asyncio.wait_for(writer.wait_closed(), timeout)
             except (asyncio.TimeoutError, ConnectionError):
                 writer.transport.abort()

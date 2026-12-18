@@ -35,6 +35,12 @@ def test_defaults_and_explicit_environment_override(scenario, monkeypatch):
         {"mq_port": True},
         {"mq_port": 6379},
         {"unknown_port": 9000},
+        {"limits": {"max_clients": 0}},
+        {"limits": {"max_clients": 33}},
+        {"limits": {"max_commands": True}},
+        {"limits": {"max_commands": 129}},
+        {"limits": {"io_timeout_seconds": 0}},
+        {"limits": {"io_timeout_seconds": 6}},
     ],
 )
 def test_invalid_protocol_settings(invalid):

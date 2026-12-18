@@ -242,11 +242,20 @@ class AsyncJobsCfg(_Strict):
         return self
 
 
+class ProtocolLimits(_Strict):
+    """Only allow deployments to reduce the built-in transport budgets."""
+
+    max_clients: int = Field(32, strict=True, ge=1, le=32)
+    max_commands: int = Field(128, strict=True, ge=1, le=128)
+    io_timeout_seconds: float = Field(5.0, strict=True, ge=0.1, le=5.0)
+
+
 class ProtocolsCfg(_Strict):
     """Optional protocol adapters. A null port excludes that adapter."""
 
     enabled: bool = Field(False, strict=True)
     host: Literal["127.0.0.1", "::1"] = "127.0.0.1"
+    limits: ProtocolLimits = Field(default_factory=ProtocolLimits)
     redis_port: int | None = Field(6379, strict=True, ge=1, le=65535)
     memcached_port: int | None = Field(11211, strict=True, ge=1, le=65535)
     mq_port: int | None = Field(15672, strict=True, ge=1, le=65535)
