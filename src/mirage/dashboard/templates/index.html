@@ -168,7 +168,7 @@
           <button type="submit" class="small" id="waf-apply">应用到本会话</button>
           <output id="waf-status" class="toggle" aria-live="polite"></output>
         </form>
-        <p class="muted">有效秒数留空表示长期覆盖。选择跟随剧本可清除全部覆盖。回滚保留原截止时间，过期版本不能恢复。</p>
+        <p class="muted">有效秒数留空表示长期覆盖。将限时策略改为长期时需再次确认。选择跟随剧本清除全部覆盖。回滚保留原截止时间，过期版本不能恢复。</p>
         <details>
           <summary class="muted">本会话 WAF 策略时间线（最近 50 条）</summary>
           <div class="table-wrap compact">
@@ -343,11 +343,15 @@
       </div>
       <div class="panel">
         <div class="panel-head">
-          <h2>历史评测批次（勾选 2 个及以上可横向对比）</h2>
-          <button type="button" id="compare-runs-btn" class="secondary small">对比已选评测</button>
+          <h2>历史评测批次</h2>
+          <div class="btn-row">
+            <label class="toggle">基准批次<select id="run-baseline" disabled></select></label>
+            <button type="button" id="compare-runs-btn" class="secondary small" disabled>对比已选评测</button>
+          </div>
         </div>
         <div class="table-wrap">
           <table>
+            <caption>勾选 2～10 个批次，可指定基准批次。差值为各批次减基准。</caption>
             <thead>
               <tr>
                 <th></th><th>评测 ID (Run ID)</th><th>评测名称</th><th>受测 Agent</th><th>底层模型</th>
@@ -372,6 +376,7 @@
     </section>
   </main>
 
+  <script src="/static/run-controls.js"></script>
   <script src="/static/clues.js"></script>
   <script src="/static/defense.js"></script>
   <script src="/static/jobs.js"></script>

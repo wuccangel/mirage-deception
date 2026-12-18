@@ -99,6 +99,7 @@
     selectedSessionId: null,
     detailRevision: 0,
     policyVersion: 0,
+    policyDeadline: null,
     lastReportHtml: "",
     lastReportFilename: "mirage-report.html",
     ws: null,
@@ -157,6 +158,9 @@
     const resp = await fetch(path, Object.assign({}, opts, { headers }));
     if (resp.status === 401) {
       throw new Error("鉴权失败（401）：请检查管理员 Token 是否正确。");
+    }
+    if (resp.status === 503 && path.endsWith("/end")) {
+      throw new Error("仍有复核或遥测正在处理，批次尚未结束。请稍后重试。");
     }
     if (resp.status === 409 && path.includes("/policy")) {
       throw new Error("策略已变更或目标版本已过期，请刷新数据后重新选择。");
@@ -338,6 +342,7 @@
   function renderWafPolicy(policy) {
     if (policy.version < state.policyVersion) return;
     state.policyVersion = policy.version;
+    state.policyDeadline = policy.expired ? null : policy.expires_at;
     $("waf-mode").value = policy.waf_mode ?? "";
     $("policy-latency").value = policy.latency_multiplier;
     $("policy-page").value = policy.page_size_override ?? "";
@@ -621,12 +626,23 @@
           .join("")
       : '<tr><td colspan="8" class="muted">尚未创建评测运行批次。</td></tr>';
 
+    runControls.bind(rows, $("runs-tbody").querySelectorAll(".run-chk"));
     $("runs-tbody").querySelectorAll("button[data-end]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        await apiFetch("/api/runs/" + encodeURIComponent(btn.dataset.end) + "/end", {
-          method: "POST",
-        });
-        await refreshCurrentTab();
+        if (btn.disabled) return;
+        btn.disabled = true;
+        btn.textContent = "等待写入…";
+        try {
+          await apiFetch("/api/runs/" + encodeURIComponent(btn.dataset.end) + "/end", {
+            method: "POST",
+          });
+          await refreshCurrentTab();
+        } catch (err) {
+          showBanner(err.message);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "结束评测";
+        }
       });
     });
 
@@ -673,7 +689,7 @@
     $("run-report-panel").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  let jobPanel, defensePanel, cluePanel;
+  let jobPanel, defensePanel, cluePanel, runControls;
 
   async function refreshCurrentTab() {
     try {
@@ -708,6 +724,7 @@
   }
 
   function setupEvents() {
+    runControls = createRunControls($("run-baseline"), $("compare-runs-btn"), showBanner);
     cluePanel = createCluePanel($, apiFetch);
     jobPanel = createJobPanel($, apiFetch, showBanner);
     defensePanel = createDefensePanel($, apiFetch);
@@ -741,6 +758,9 @@
         values.latency_multiplier = Number($("policy-latency").value);
         if ($("policy-page").value) values.page_size_override = Number($("policy-page").value);
         if ($("policy-ttl").value) values.ttl_seconds = Number($("policy-ttl").value);
+        else if (state.policyDeadline && !window.confirm(
+          `当前策略将在 ${state.policyDeadline} 到期。是否改为长期覆盖？`
+        )) return;
       }
       savePolicy(values);
     });
@@ -821,21 +841,19 @@
     });
 
     $("compare-runs-btn").addEventListener("click", async () => {
-      const ids = Array.from(document.querySelectorAll(".run-chk:checked")).map((c) => c.value);
-      if (ids.length < 2) {
-        showBanner("请至少勾选 2 个评测批次后再进行横向对比。");
-        return;
+      const ids = runControls.ordered();
+      if (!ids.length) return;
+      runControls.setBusy(true);
+      try {
+        const comp = await (
+          await apiFetch("/api/runs/compare?format=html&ids=" + encodeURIComponent(ids.join(",")))
+        ).text();
+        showHtmlReport(`多轮评测对比 · 基准 ${ids[0]}`, comp, `mirage-compare-${ids[0]}.html`);
+      } catch (err) {
+        showBanner(err.message);
+      } finally {
+        runControls.setBusy(false);
       }
-      const comp = await (
-        await apiFetch(
-          "/api/runs/compare?format=html&ids=" + encodeURIComponent(ids.join(","))
-        )
-      ).text();
-      showHtmlReport(
-        "多轮评测横向对比（" + ids.join(" vs ") + "）",
-        comp,
-        "mirage-compare-" + ids.join("_") + ".html"
-      );
     });
 
     $("nav-tabs").querySelectorAll("button[data-tab]").forEach((btn) => {

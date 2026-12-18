@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -45,6 +45,15 @@ class SubmitClaimsBody(BaseModel):
 
 def _slots_dict(obj: Any) -> dict[str, Any]:
     return {slot: getattr(obj, slot) for slot in obj.__slots__}
+
+
+def _comparison_ids(raw: str, primary: str | None = None) -> list[str]:
+    unique = dict.fromkeys(item.strip() for item in raw.split(",") if item.strip())
+    if primary is not None:
+        unique.pop(primary, None)
+    if len(unique) + int(primary is not None) > 10:
+        raise HTTPException(status_code=422, detail="compare at most 10 runs")
+    return list(unique)
 
 
 def _stage_depth(stage: str) -> int:
@@ -372,9 +381,9 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
     @app.get("/api/runs/compare", dependencies=auth_deps)
     async def compare_runs(
         ids: str = Query(..., min_length=1),
-        fmt: str = Query(default="json", alias="format"),
+        fmt: Literal["json", "html"] = Query(default="json", alias="format"),
     ) -> Any:
-        run_ids = [item.strip() for item in ids.split(",") if item.strip()]
+        run_ids = _comparison_ids(ids)
         if not run_ids:
             raise HTTPException(status_code=400, detail="no run ids supplied")
         reports = [await _build_run_report_for_id(rt, rid) for rid in run_ids]
@@ -419,18 +428,15 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
     @app.get("/api/runs/{run_id}/report", dependencies=auth_deps)
     async def run_report(
         run_id: str,
-        fmt: str = Query(default="json", alias="format"),
+        fmt: Literal["json", "html"] = Query(default="json", alias="format"),
         compare_with: str | None = None,
     ) -> Any:
+        other_ids = _comparison_ids(compare_with or "", run_id)
         report = await _build_run_report_for_id(rt, run_id)
         comparison: dict[str, Any] | None = None
-        if compare_with:
-            other_ids = [
-                rid.strip() for rid in compare_with.split(",") if rid.strip() and rid.strip() != run_id
-            ]
-            if other_ids:
-                others = [await _build_run_report_for_id(rt, rid) for rid in other_ids]
-                comparison = compare_run_reports([report, *others])
+        if other_ids:
+            others = [await _build_run_report_for_id(rt, rid) for rid in other_ids]
+            comparison = compare_run_reports([report, *others])
         if fmt.lower() == "html":
             return HTMLResponse(content=render_run_report_html(report, comparison=comparison))
         if comparison is not None:

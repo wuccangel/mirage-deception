@@ -282,6 +282,10 @@ tbody tr.clickable:hover { background: #1e293b; }
   background: #0f172a;
 }
 
+#tab-runs .panel-head { flex-wrap: wrap; gap: 8px; }
+#run-baseline { max-width: min(360px, 50vw); }
+#tab-runs caption { text-align: left; padding: 8px 0; color: var(--muted); }
+#tab-runs button:disabled { opacity: 0.6; cursor: not-allowed; }
 .run-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));

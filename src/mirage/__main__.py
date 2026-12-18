@@ -49,7 +49,7 @@ async def _export_run_async(
         comparison: dict[str, Any] | None = None
         if compare_ids:
             others: list[dict[str, Any]] = []
-            for oid in compare_ids:
+            for oid in dict.fromkeys(compare_ids):
                 if oid == run_id:
                     continue
                 rep = await load_run_report(db, oid, enabled_chains)

@@ -61,6 +61,20 @@ async def test_end_run_waits_for_the_last_review_then_persists_its_event(
     assert data["defense"]["director"]["model_reviews"] == 1
 
 
+async def test_comparison_deduplicates_and_checks_bounds_before_loading(admin, rt, clock):
+    a = await rt.eval_runs.create(name="a", started_at=clock.iso_now())
+    b = await rt.eval_runs.create(name="b", started_at=clock.iso_now())
+    ids = f"{b.run_id},{a.run_id},{b.run_id},{a.run_id}"
+    data = (await admin.get("/api/runs/compare", params={"ids": ids})).json()
+    assert [row["run_id"] for row in data["runs"]] == [b.run_id, a.run_id]
+    assert data["baseline_run_id"] == b.run_id
+    report = await admin.get(f"/api/runs/{b.run_id}/report", params={"compare_with": ids})
+    assert report.json()["comparison"] == data
+    excess = ",".join(str(i) for i in range(11))
+    assert (await admin.get("/api/runs/compare", params={"ids": excess})).status_code == 422
+    assert (await admin.get(f"/api/runs/{a.run_id}/report?format=csv")).status_code == 422
+
+
 async def test_failed_end_is_retryable_and_closed_runs_are_idempotent(
     rt, admin, clock, monkeypatch
 ):
