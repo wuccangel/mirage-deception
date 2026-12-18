@@ -53,6 +53,13 @@ class Database:
                     await self.conn.execute(
                         f"ALTER TABLE policy_decisions ADD COLUMN {name} {declaration}"
                     )
+            async with self.conn.execute("PRAGMA table_info(sessions)") as cursor:
+                session_columns = {row["name"] for row in await cursor.fetchall()}
+            if "clue_catalog_id" not in session_columns:
+                await self.conn.execute(
+                    "ALTER TABLE sessions ADD COLUMN clue_catalog_id TEXT "
+                    "REFERENCES clue_catalogs(catalog_id)"
+                )
             async with self.conn.execute("PRAGMA table_info(async_jobs)") as cursor:
                 job_columns = {row["name"] for row in await cursor.fetchall()}
             if "kind" not in job_columns:

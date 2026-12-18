@@ -23,6 +23,7 @@ from mirage.protocols.memcached_emu import MemcachedAdapter
 from mirage.protocols.mq_emu import MQAdapter
 from mirage.protocols.redis_emu import RedisAdapter
 from mirage.storage.activity import ActivityRepo
+from mirage.storage.clues import ClueRepo
 from mirage.storage.db import Database
 from mirage.storage.jobs import JobRepo
 from mirage.storage.repos import (
@@ -62,6 +63,7 @@ class Runtime:
         self.bus = EventBus()
         self.db = Database(settings.db_path)
         self.sessions = SessionRepo(self.db)
+        self.clues = ClueRepo(self.db)
         self.requests = RequestRepo(self.db)
         self.deltas = DeltaRepo(self.db)
         self.facts = FactRepo(self.db)
@@ -133,6 +135,17 @@ class Runtime:
                 return
             try:
                 await self.db.connect()
+                eligible = {
+                    str(row["protocol"])
+                    for row in self.protocols.status()
+                    if row["enabled"] and row["registered"]
+                }
+                catalog = self.orchestrator.clue_graph.catalog(
+                    self.scenario.chains.enabled_ids(),
+                    eligible,
+                    self.scenario.clue_tracking_ttl_seconds,
+                )
+                self.sessions.clue_catalog_id = await self.clues.register(catalog)
                 await self.jobs.cleanup()
                 await self.worlds.load_canaries()
                 self.sink.start()

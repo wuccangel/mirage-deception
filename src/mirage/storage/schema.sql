@@ -11,11 +11,18 @@ CREATE TABLE IF NOT EXISTS eval_runs (
     ended_at     TEXT
 );
 
+-- Catalogs contain only stable identifiers and eligible surfaces, never fact values.
+CREATE TABLE IF NOT EXISTS clue_catalogs (
+    catalog_id TEXT PRIMARY KEY,
+    catalog_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
     session_id   TEXT PRIMARY KEY,
     actor_id     TEXT NOT NULL,
     run_id       TEXT REFERENCES eval_runs(run_id),
     fingerprint  TEXT NOT NULL,
+    clue_catalog_id TEXT REFERENCES clue_catalogs(catalog_id),
     first_ip     TEXT,
     user_agent   TEXT,
     world_seed   INTEGER NOT NULL,
@@ -60,6 +67,14 @@ CREATE TABLE IF NOT EXISTS async_jobs (
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_owner ON async_jobs(session_id, expires_ms);
 CREATE INDEX IF NOT EXISTS idx_jobs_expiry ON async_jobs(expires_ms);
+
+-- Revocation is a blue-team tracking annotation, not a change to the virtual world.
+CREATE TABLE IF NOT EXISTS clue_revocations (
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    clue_id TEXT NOT NULL,
+    revoked_at TEXT NOT NULL,
+    PRIMARY KEY (session_id, clue_id)
+);
 
 CREATE TABLE IF NOT EXISTS session_links (
     session_a TEXT NOT NULL,
@@ -135,6 +150,18 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_events_waf_ts ON events(ts) WHERE type='waf.blocked';
 CREATE INDEX IF NOT EXISTS idx_events_review ON events(id) WHERE type='director.reviewed';
+
+-- Only categorical fields are projected. Legacy chain observations are HTTP only.
+CREATE VIEW IF NOT EXISTS clue_observations AS
+    SELECT session_id, event_id, ts,
+           json_extract(payload_json, '$.clue_id') AS clue_id,
+           CASE WHEN type='clue.revealed' THEN 'http'
+                ELSE json_extract(payload_json, '$.surface') END AS surface,
+           CASE WHEN type='clue.revealed' THEN 'chain' ELSE 'public' END AS source,
+           CASE WHEN type='clue.revealed' AND json_extract(payload_json, '$.chain')='abandon_drop'
+                THEN 1 ELSE 0 END AS supplemental,
+           CASE WHEN type='clue.observed' THEN json_extract(payload_json, '$.digest') END AS digest
+    FROM events WHERE type IN ('clue.revealed','clue.observed') AND json_valid(payload_json);
 
 CREATE TABLE IF NOT EXISTS llm_cache (
     key_hash      TEXT PRIMARY KEY,

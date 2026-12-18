@@ -54,17 +54,19 @@ def _row_to_session(row: Any) -> SessionRecord:
 class SessionRepo:
     def __init__(self, db: Database) -> None:
         self._db = db
+        self.clue_catalog_id: str | None = None
 
     async def create(self, rec: SessionRecord) -> None:
         await self._db.execute(
             "INSERT INTO sessions (session_id, actor_id, run_id, fingerprint, first_ip, "
             "user_agent, world_seed, fsm_state, risk_score, risk_updated, engaged, "
-            "request_count, created_at, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "request_count, created_at, last_seen, clue_catalog_id) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 rec.session_id, rec.actor_id, rec.run_id, rec.fingerprint, rec.first_ip,
                 rec.user_agent, rec.world_seed, rec.fsm_state, rec.risk_score,
                 rec.risk_updated, int(rec.engaged), rec.request_count, rec.created_at,
-                rec.last_seen,
+                rec.last_seen, self.clue_catalog_id,
             ),
         )
 

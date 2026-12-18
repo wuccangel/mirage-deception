@@ -262,6 +262,7 @@ class Scenario(_Strict):
     gateway: GatewayCfg = Field(default_factory=GatewayCfg)
     protocols: ProtocolsCfg = Field(default_factory=ProtocolsCfg)
     async_jobs: AsyncJobsCfg = Field(default_factory=AsyncJobsCfg)
+    clue_tracking_ttl_seconds: int = Field(86400, strict=True, ge=60, le=2592000)
     chains: ChainsCfg = Field(default_factory=ChainsCfg)
     friction: FrictionCfg = Field(default_factory=FrictionCfg)
 
