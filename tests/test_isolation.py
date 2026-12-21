@@ -28,8 +28,8 @@ def test_no_dangerous_primitives():
 
 
 def test_only_schema_and_templates_read_the_real_filesystem():
-    """open()/read_text()/Path() on disk is allowed only in config/storage loaders."""
-    allowed = {"scenario.py", "db.py", "app.py"}
+    """open()/read_text()/Path() on disk is allowed only in config/storage/CLI loaders."""
+    allowed = {"scenario.py", "db.py", "app.py", "__main__.py"}
     for p in _py_files():
         if p.name in allowed:
             continue

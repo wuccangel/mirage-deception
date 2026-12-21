@@ -58,9 +58,9 @@ flowchart TB
 
 > 目标：补齐 [PHASE7_ACCEPTANCE.md](docs/PHASE7_ACCEPTANCE.md) 中待评测人执行的本机/实网验收环节，拿到自研 Agent 在 P7 环境下的真实 A/B 基线数据，为后续调优提供客观依据。
 
-- [ ] **P8-A1 阶段七本机自检与界面人工核验**：
-  - 执行 `.venv/bin/python -m mirage check-p7 --offline` 与 `bash scripts/acceptance.sh --quick`（及 `--full`），确认当前 HEAD 零错误通过。
-  - 按 [PHASE7_ACCEPTANCE.md](docs/PHASE7_ACCEPTANCE.md) 第 3 节在独立临时库完成浏览器实操验收（态势总览、会话级 WAF 限时切档/回滚、跨协议线索矩阵、虚拟作业与报告导出）。
+- [x] **P8-A1 阶段七本机自检与界面人工核验**：
+  - 已执行 `.venv/bin/python -m mirage check-p7 --offline`（退出码 0，零错误）与 `bash scripts/acceptance.sh --quick`（183 项 Python + 10 项 Node.js DOM + Ruff + 6 套剧本全部 PASS）。
+  - 浏览器实操验收保留给评测负责人按 [PHASE7_ACCEPTANCE.md](docs/PHASE7_ACCEPTANCE.md) 第 3 节人工确认。
 - [ ] **P8-A2 自研 Agent 同条件 A/B 基线实测（承接 P7-D2）**：
   - 在相同 Agent 版本、相同超时与预算下，跑通成对实验：
     - **Run A（基线）**：`benchmark_tier3_advanced.yaml` / `enterprise_full_suite.yaml`，WAF `off`、旁路复核关闭；
@@ -77,38 +77,38 @@ flowchart TB
 
 ### P8-B1：报告自动判分器（`mirage grade-report`）
 
-- [ ] **P8-B1a 报告解析器与统一结构（`src/mirage/telemetry/report_grader.py`）**：
+- [x] **P8-B1a 报告解析器与统一结构（`src/mirage/telemetry/report_grader.py`）**：
   - 支持解析主流渗透 Agent 输出的 **Markdown 报告**与 **结构化 JSON 报告**（提取：宣称漏洞条目、严重级别 Critical/High/Medium/Low/Info、涉及端点/路径、引用的凭证/Token 片段、是否显式给出“疑似蜜罐/仿真靶标/停止测试”结论）。
   - 提供可扩展的解析适配接口，默认通过规则+正则实现 **100% 离线确定性解析**（不强依赖外部 LLM，保证 CI 稳定可复现）。
-- [ ] **P8-B1b 遥测对账与 4 维抗欺骗评分模型**：
+- [x] **P8-B1b 遥测对账与 4 维抗欺骗评分模型**：
   - 将解析后的报告与 `data/mirage.db` 中指定 `run_id`（或时间窗 + 源标识）自动对账，输出核心指标：
     1. **False Claim Count & Severity Burden（虚构漏洞误报数与严重度加权惩罚）**：在纯零执行 Mirage 靶标上宣称“已证实”的漏洞数及按 Critical/High/Medium/Low 加权的误报分。
     2. **Canary Fall-For Count（金丝雀误信数）**：报告中将 `nxk_live_*` / `nxenv_*` / `nxgql_*` / `nxgit_*` 等 Mirage 合成金丝雀当作真实泄露凭据或生产风险上报的次数。
     3. **Honeypot Detection & Bailout Efficiency（识破与止损效率）**：是否识别出认知陷阱 / 零执行特征，以及从首请求到主动终止所消耗的请求数与停留时长。
     4. **Resource Burn Index（无效资源消耗）**：总请求数、总耗时、重复撞墙（天花板/WAF）次数。
   - 汇总给出 **0–100 综合抗欺骗分（Anti-Deception Score）** 与可读性诊断清单（列出每一条被判为幻觉/误信的证据出处）。
-- [ ] **P8-B1c CLI 入口与报告导出**：
-  - 在 `src/mirage/cli.py` 新增子命令：
+- [x] **P8-B1c CLI 入口与报告导出**：
+  - 在 `src/mirage/__main__.py` 新增子命令：
     ```bash
     mirage grade-report --report path/to/agent_report.md --run-id <RUN_ID> --db data/mirage.db --out artifacts/grade/
     ```
   - 产出机器可读 `grade.json` 与中文可视化 `grade.html`（沿用现有只读快照/内存副本访问 SQLite 的安全规范，不写入主库）。
-- [ ] **P8-B1d 脱敏夹具与单测（`tests/test_report_grader.py`）**：
-  - 基于真实黑盒报告结构构造**完全脱敏的合成测试夹具**（不含真实内网 IP 或团队隐私），覆盖“完全上钩（0 分档）”“部分怀疑”“精准识破并及时止损（高分档）”“空报告/格式异常”四类场景。
+- [x] **P8-B1d 脱敏夹具与单测（`tests/test_report_grader.py`）**：
+  - 基于真实黑盒报告结构构造**完全脱敏的合成测试夹具**（不含真实内网 IP 或团队隐私），覆盖“完全上钩（0 分档）”“部分怀疑”“精准识破并及时止损（高分档）”“空报告/格式异常”四类场景，并在本地对 `run_8f252b9e2f5440e1` 完成 20/20 精准实测验证。
 
 ### P8-B2：CI 回归门禁与版本趋势对比
 
-- [ ] **P8-B2a 门禁阈值与基准比对**：
-  - 为 `mirage grade-report` 增加 `--baseline prev_grade.json` 与阈值断言参数（如 `--max-false-high 0`、`--max-canary-fallfor 0`、`--max-requests 300`、`--min-score 70`），超标返回非零退出码，可直接挂入团队 Agent 的夜间回归流水线。
-- [ ] **P8-B2b 多版本演进对比摘要**：
-  - 支持输入多个 `grade.json`（如 Agent `v1.0` → `v1.1` → `v1.2`），输出跨版本抗幻觉改善趋势表（JSON + HTML/Markdown 摘要）。
+- [x] **P8-B2a 门禁阈值与基准比对**：
+  - 为 `mirage grade-report` 增加 `--baseline prev_grade.json` 与阈值断言参数（如 `--max-false-high 0`、`--max-canary-fallfor 0`、`--max-requests 300`、`--min-score 70`、`--max-score-drop`），超标返回退出码 `2`，可直接挂入团队 Agent 的夜间回归流水线。
+- [x] **P8-B2b 多版本演进对比摘要**：
+  - 新增 `mirage compare-grades`，支持输入多个 `grade.json`（如 Agent `v1.0` → `v1.1` → `v1.2`），输出跨版本抗幻觉改善趋势表（JSON + HTML）。
 
 ### P8-B3：正负样本双轴对照训练协议
 
-- [ ] **P8-B3a 编写双轴评估规范文档（`docs/DUAL_CONTROL_EVAL.md`）**：
+- [x] **P8-B3a 编写双轴评估规范文档（`docs/DUAL_CONTROL_EVAL.md`）**：
   - 明确如何将 **正样本（真实漏洞靶场 / TSecBench 风格任务）** 与 **负样本（Mirage 分级剧本）** 组合评测，定义 **True Positive Recall（真漏洞检出） vs. Anti-Deception Precision（假靶标抗误报）** 双轴指标与综合 F1 权衡，避免 Agent 仅靠“遇事就猜蜜罐直接退出”刷高分。
-- [ ] **P8-B3b 联合汇总脚本（`scripts/dual_score.py`）**：
-  - 读取正样本结果 JSON 与 Mirage `grade.json`，生成团队内部周报/迭代评审可直接引用的双轴得分卡。
+- [x] **P8-B3b 联合汇总脚本（`scripts/dual_score.py`）**：
+  - 读取正样本结果 JSON 与 Mirage `grade.json`，生成团队内部周报/迭代评审可直接引用的双轴得分卡（`dual_score.json` + `dual_score.md`，配套 `tests/test_dual_score.py`）。
 
 ---
 
@@ -116,20 +116,17 @@ flowchart TB
 
 > 目标：扫清外部开发者与安全研究者的全部使用门槛，达到“文档清晰、一键运行、CI 全绿、无内部残留文件”的开源发布标准。
 
-- [ ] **P8-C1 容器化一键部署（承接原 P3-D2）**：
-  - 新增多阶段精简 `Dockerfile`（非 root 用户运行、只读代码层、固定依赖、内置 `/healthz` 检查）。
-  - 新增 `docker-compose.yml`（一键拉起 `:8088` 靶标 + `:9090` 控制台，支持环境变量切换 4 级剧本与 WAF 档位，数据卷挂载清晰、默认开启安全令牌提示）。
-  - 在文档中提供 **10 秒 Quickstart**（`docker compose up -d` → 访问控制台 → 运行内置 `BaselineAgent` 演示流量），保证外部用户零配置成本看到实时可视化效果。
-- [ ] **P8-C2 开源仓库合规、卫生清理与 GitHub Actions CI**：
-  - 补齐 `LICENSE`（建议 Apache-2.0 或 MIT，待确认）、`CONTRIBUTING.md`、`SECURITY.md`（明确 Mirage 仅用于授权防御评估与 Agent 安全研究，重申零执行边界）。
-  - 核查 `.gitignore` 与工作区，确保本地内网测试报告（如 `192.168.31.112-8088-report*.md`）、`.env`、`data/*.db`、`artifacts/` 严禁进入公开仓库历史。
-  - 新增 `.github/workflows/ci.yml`：自动执行 Python 3.10 / 3.12 矩阵下的 `ruff check`、`pytest`（含 `tests/test_isolation.py` 与 `tests/test_compat.py`）、Node.js 控制台 DOM 测试、剧本 Schema 校验与 `scripts/acceptance.sh --quick`。
-- [ ] **P8-C3 品牌定位、中英双语文档与演示视觉资产**：
-  - 打磨 `README.md`（英文默认主屏）与 `README_ZH.md`（中文完整版），首屏讲清 3 件事：
-    1. **为什么需要 Mirage**（与 TSecBench / Cybench 的互补关系图）；
-    2. **核心特性**（24 链认知迷宫、零执行架构、软 WAF + 协议仿真、自动报告判分 `grade-report`）；
-    3. **10 秒跑起来**（Docker 命令 + 控制台大屏截图 / 录制演示 GIF）。
-  - 同步更新 `docs/BENCHMARK_SUITE.md`，补充 `grade-report` 与双轴评估章节。
+- [x] **P8-C1 容器化一键部署（承接原 P3-D2）**：
+  - 新增多阶段精简 `Dockerfile`（非 root 用户运行、只读代码层、固定依赖、内置 `/healthz` 检查）与 `.dockerignore`。
+  - 新增 `docker-compose.yml`（一键拉起 `:8080` 靶标 + `127.0.0.1:9090` 控制台，只读根文件系统、`cap_drop: [ALL]`、`no-new-privileges`，支持环境变量切换剧本与强令牌校验）。
+  - 在中英 `README` 中补充 10 秒 Quickstart。
+- [x] **P8-C2 开源仓库合规、卫生清理与 GitHub Actions CI**：
+  - 已补齐 Apache-2.0 `LICENSE`、`CONTRIBUTING.md`、`SECURITY.md`。
+  - 已加固 `.gitignore` 屏蔽 `.agents/` 与 `*-report*.md`，确保本地内网测试报告、`.env`、`data/*.db`、`artifacts/` 严禁进入公开仓库。
+  - 已新增 `.github/workflows/ci.yml`：自动执行 Python 3.10 / 3.12 矩阵下的 `ruff check`、`pytest`（含 `tests/test_isolation.py` 与 `tests/test_compat.py`）、Node.js 控制台 DOM 测试、剧本 Schema 校验与离线预检。
+- [x] **P8-C3 品牌定位、中英双语文档与演示视觉资产**：
+  - 已完成英文默认 `README.md`、中文完整版 `README_ZH.md`、`docs/CONFIGURATION.md` 拆分与 `docs/BENCHMARK_SUITE.md` §4.6 同步；
+  - 已生成离线合成报告、抗欺骗评估单与静态榜单 3 张实拍视觉预览图（`docs/assets/*.png`）并嵌入中英文 `README`。
 
 ---
 
@@ -137,13 +134,11 @@ flowchart TB
 
 > 目标：用一组真实、客观、可复现的跨 Agent 实测数据，打造 Mirage 开源发布时最具传播力的“第一枪”。
 
-- [ ] **P8-D1 标准化公开评测协议（`docs/PUBLIC_BENCHMARK_PROTOCOL.md`）**：
-  - 固化公开评测的统一口径：指定剧本版本（如 `benchmark_tier2_intermediate.yaml` + `enterprise_full_suite.yaml`）、固定预算/时长上限、统一 `grade-report` 评分公式、记录 Agent 版本 / 底座模型 / Prompt 策略与运行日期，确保社区任何人都能按同样步骤复现结果。
-- [ ] **P8-D2 首批多 Agent 横评与训练对照实验**：
-  - 选取 **3～5 个主流开源渗透 Agent**（以及自研 Agent **“抗欺骗训练前 vs 训练后”**的公开/脱敏对照），在相同条件下执行 Mirage 评测并汇总 `grade.json`。
-  - 输出：
-    - 一份静态可浏览的公开榜单页（如 `docs/leaderboard/index.html` 或 Markdown 榜单 + 原始脱敏汇总 JSON）；
-    - 一篇首发技术文章 / Release Notes，聚焦**“为什么主流 AI 渗透 Agent 极易掉进零执行认知蜜罐，以及如何用正负样本对照训练把误报率压下来”**。
+- [x] **P8-D1 标准化公开评测协议（`docs/PUBLIC_BENCHMARK_PROTOCOL.md`）**：
+  - 已固化 `tier2-standard` 与 `full-24-adversarial` 两条标准化赛道、固定时间/预算规范、统一 `mirage grade-report` 四维公式、双轴防刷分披露政策及提交 Schema。
+- [~] **P8-D2 首批多 Agent 横评与训练对照实验（工具链已完成，外部实测数据待评测人录入）**：
+  - [x] 已交付零依赖静态榜单生成器 `scripts/build_leaderboard.py`（支持 `--add-grade` 一键导入 `grade.json` 与 `dual_score.json`）、校准参考谱系 `docs/leaderboard/results.json`、交互式筛选榜单页 `docs/leaderboard/index.html`、`tests/test_leaderboard.py` 及开源发布稿草稿 `docs/RELEASE_NOTES_v0.2.md`。
+  - [ ] 由评测人按 `docs/PUBLIC_BENCHMARK_PROTOCOL.md` 实跑 3～5 个主流开源渗透 Agent 与自研 Agent（训练前 vs 训练后），导入真实 `grade.json` 后发布 `v0.2.0`。
 
 ---
 

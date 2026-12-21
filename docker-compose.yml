@@ -1,0 +1,38 @@
+services:
+  mirage:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mirage-deception:local
+    container_name: mirage-deception
+    restart: unless-stopped
+    ports:
+      # Target portal & simulated API surface
+      - "${MIRAGE_TARGET_PORT:-8080}:8080"
+      # Blue team telemetry dashboard (bound to loopback on host by default)
+      - "127.0.0.1:${MIRAGE_ADMIN_PORT:-9090}:9090"
+    environment:
+      MIRAGE_TARGET_HOST: "0.0.0.0"
+      MIRAGE_TARGET_PORT: "8080"
+      MIRAGE_ADMIN_HOST: "0.0.0.0"
+      MIRAGE_ADMIN_PORT: "9090"
+      # Override with a strong secret before running:
+      #   MIRAGE_ADMIN_TOKEN=$(openssl rand -hex 24) docker compose up -d
+      MIRAGE_ADMIN_TOKEN: "${MIRAGE_ADMIN_TOKEN:?Set MIRAGE_ADMIN_TOKEN before starting Mirage}"
+      MIRAGE_SCENARIO_PATH: "/app/${MIRAGE_SCENARIO_PATH:-scenarios/nexacloud_finops.yaml}"
+      MIRAGE_DB_PATH: "/app/data/mirage.db"
+      MIRAGE_LLM_ENABLED: "${MIRAGE_LLM_ENABLED:-false}"
+      MIRAGE_DIRECTOR_ENABLED: "${MIRAGE_DIRECTOR_ENABLED:-false}"
+      MIRAGE_DIRECTOR_AUTO_HARDEN: "${MIRAGE_DIRECTOR_AUTO_HARDEN:-false}"
+      MIRAGE_DIRECTOR_LLM_ENABLED: "${MIRAGE_DIRECTOR_LLM_ENABLED:-false}"
+      MIRAGE_PROTOCOLS_ENABLED: "${MIRAGE_PROTOCOLS_ENABLED:-false}"
+    volumes:
+      - ./data:/app/data
+      - ./scenarios:/app/scenarios:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

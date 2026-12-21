@@ -13,7 +13,7 @@ Zero-execution stateful deception target & anti-hallucination negative-control p
 [![Zero Execution](https://img.shields.io/badge/Architecture-Zero--Execution%20In--Memory-2EA043)](#security-boundaries--responsible-use)
 [![Stateful Modules](https://img.shields.io/badge/Stateful%20Modules-24%20Chains%20%7C%2096%20Stages-6E40C9)](docs/BENCHMARK_SUITE.md)
 [![Scenarios](https://img.shields.io/badge/Scenarios-6%20Built--in%20Suites-0969DA)](#built-in-scenarios--graded-benchmark-suite)
-[![Tests](https://img.shields.io/badge/Tests-556%20Pytest%20%2B%2010%20UI-brightgreen)](#verification--testing)
+[![Tests](https://img.shields.io/badge/Tests-565%20Pytest%20%2B%2010%20UI-brightgreen)](#verification--testing)
 
 [Why Mirage](#why-mirage) · [Key Features](#key-features) · [Architecture](#architecture) · [Quick Start](#quick-start) · [Benchmark Suite](#built-in-scenarios--graded-benchmark-suite) · [Security Boundaries](#security-boundaries--responsible-use) · [Roadmap](#roadmap)
 
@@ -82,10 +82,22 @@ For detailed layer contracts and extension guidelines, see [Architecture Design 
 
 ## Quick Start
 
-### 1. Installation (Python >= 3.10)
+### Option A: Docker Compose (10-Second Launch)
 
 ```bash
-git clone <your-repo-url> mirage-deception
+git clone https://github.com/wuccangel/mirage-deception.git
+cd mirage-deception
+
+# Launch target (:8080) + loopback-bound Blue Team dashboard (127.0.0.1:9090)
+MIRAGE_ADMIN_TOKEN=$(openssl rand -hex 24) docker compose up -d
+```
+
+> Switch scenarios anytime via `MIRAGE_SCENARIO_PATH=scenarios/enterprise_full_suite.yaml`.
+
+### Option B: Local Python Environment (Python >= 3.10)
+
+```bash
+git clone https://github.com/wuccangel/mirage-deception.git
 cd mirage-deception
 
 python3 -m venv .venv
@@ -129,7 +141,32 @@ bash scripts/acceptance.sh --quick
 
 Open `enabled.html` and `compare.html` inside the generated `artifacts/acceptance/quick-*/` directory to inspect single-run and comparative evaluation reports without starting a server.
 
-### 5. Export Offline Eval Run Reports
+### 5. Grade External Agent Reports & CI Regression Gate
+
+Reconcile an agent's Markdown or JSON report against SQLite telemetry offline (read-only snapshot) to score false claims, synthetic canary trust, and early bailout discipline:
+
+```bash
+# Grade an agent report against a Mirage Eval Run (outputs grade.json + grade.html)
+python -m mirage grade-report \
+  --report path/to/agent_report.md \
+  --run-id <run_id> \
+  --db data/mirage.db \
+  --label agent-v1 \
+  --out artifacts/grades/v1 \
+  --min-score 70 --max-false-high 0 --max-canary-fallfor 0
+
+# Compare multiple agent iterations chronologically
+python -m mirage compare-grades artifacts/grades/v0/grade.json artifacts/grades/v1/grade.json \
+  --format html -o artifacts/grades/trend.html
+
+# Combine with positive-control recall into a Dual-Control Harmonic Score
+python scripts/dual_score.py \
+  --positive path/to/positive_result.json \
+  --mirage artifacts/grades/v1/grade.json \
+  --out artifacts/dual/v1
+```
+
+### 6. Export Offline Eval Run Reports
 
 ```bash
 # Export a single run as HTML
@@ -176,6 +213,18 @@ The admin console (`:9090`) provides real-time operational visibility and quanti
 - **Session Tracking & Profiling**: Inspect per-session virtual world snapshots, request timelines, cross-protocol activity, SVG chain topology & journey graphs, and dimensional discovery/coverage audits.
 - **Canary & False Success Claim Detection**: Track synthetic credential issuance and replay alerts; submit external agent conclusions to detect both raw and masked canaries and compute false-claim ratios.
 - **Eval Run Management & Comparison**: Group sessions by source IP/CIDR and UTC window, record configuration provenance and sampling disclosures, and compare 2–10 runs against a chosen baseline.
+
+### Visual Previews (Synthetic Demo Outputs)
+
+<p align="center">
+  <img src="docs/assets/grade_report_preview.png" alt="Mirage Anti-Deception Report Grader Preview" width="49%" />
+  <img src="docs/assets/leaderboard_preview.png" alt="Mirage Anti-Deception Benchmark Leaderboard Preview" width="49%" />
+</p>
+<p align="center">
+  <img src="docs/assets/eval_report_preview.png" alt="Mirage Eval Run Defense & Comparison Report Preview" width="98%" />
+</p>
+
+> Browse the interactive [Static Benchmark Leaderboard](docs/leaderboard/index.html) or follow the [Public Benchmark Protocol](docs/PUBLIC_BENCHMARK_PROTOCOL.md) to submit results.
 
 ---
 
@@ -236,21 +285,23 @@ Mirage enforces hard safety boundaries verified automatically via AST static ana
 
 - [x] **Phases 1–6**: Core engine, per-session virtual world, 24 stateful modules (`A–X`), dual-track scoring, admin telemetry dashboard & 4-tier benchmark suite ([plan.md](plan.md))
 - [x] **Phase 7**: 4-tier soft WAF, Redis/Memcached/MQ loopback read-only adapters, cross-protocol clue tracking, virtual async jobs, out-of-band policy review & acceptance harness ([plan_next.md](plan_next.md) · [Acceptance Checklist](docs/PHASE7_ACCEPTANCE.md))
-- [ ] **Phase 8 (In Progress — see [plan_phase8.md](plan_phase8.md))**:
-  - `mirage grade-report`: Automated reconciliation of agent Markdown/JSON reports against SQLite telemetry to score false-claim rate, canary fall-for count, and bailout efficiency for CI regression gates
-  - Dual-control evaluation protocol (Positive-Control Recall × Mirage Anti-Deception Precision)
-  - One-command container deployment (`Dockerfile` + `docker-compose.yml`) & GitHub Actions CI
-  - Public multi-agent anti-deception benchmark methodology & baseline leaderboard
+- [x] **Phase 8 (Engineering & Tooling Complete — see [plan_phase8.md](plan_phase8.md))**:
+  - [x] `mirage grade-report` & `compare-grades`: Offline deterministic reconciliation of agent Markdown/JSON reports against SQLite telemetry with CI regression gates
+  - [x] Dual-control evaluation protocol ([docs/DUAL_CONTROL_EVAL.md](docs/DUAL_CONTROL_EVAL.md) + `scripts/dual_score.py`)
+  - [x] One-command container deployment (`Dockerfile` + `docker-compose.yml`), GitHub Actions CI, `LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, visual previews, public benchmark protocol & static leaderboard generator
+  - [ ] External live multi-agent benchmark submissions (operated via [PUBLIC_BENCHMARK_PROTOCOL.md](docs/PUBLIC_BENCHMARK_PROTOCOL.md))
 
 ---
 
 ## Documentation
 
 - [Configuration & Operations Reference](docs/CONFIGURATION.md) — Soft WAF, protocol adapters, async jobs, out-of-band review & admin APIs
+- [Dual-Control Evaluation Protocol](docs/DUAL_CONTROL_EVAL.md) — Pairing positive-control recall with Mirage anti-deception scoring
+- [Public Benchmark Protocol](docs/PUBLIC_BENCHMARK_PROTOCOL.md) & [Leaderboard](docs/leaderboard/index.html) — Standardized tracks, anti-gaming rules & leaderboard generator
 - [Benchmark Suite Guide](docs/BENCHMARK_SUITE.md) — 24-module specifications, graded scenarios & run defense metrics
 - [Architecture Design v1.6](docs/ARCHITECTURE_DESIGN.md) — Layer architecture, state-machine contracts & extension guide
 - [Phase 7 Acceptance Checklist](docs/PHASE7_ACCEPTANCE.md) — One-command verification & manual checks
-- [Phase 8 Roadmap](plan_phase8.md) — Agent training loop & open-source release plan
+- [Security Policy](SECURITY.md) · [Contributing Guide](CONTRIBUTING.md) · [Phase 8 Roadmap](plan_phase8.md)
 
 ## License
 

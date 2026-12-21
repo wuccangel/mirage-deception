@@ -14,6 +14,14 @@ from mirage.config.scenario import load_scenario
 from mirage.config.settings import Settings
 from mirage.preflight import inspect_configuration
 from mirage.storage.db import Database
+from mirage.telemetry.report_grader import (
+    compare_grades,
+    evaluate_regression_gate,
+    grade_agent_report,
+    load_run_telemetry_for_grading,
+    render_grade_html,
+    render_grade_trend_html,
+)
 from mirage.telemetry.report_loader import load_run_report
 from mirage.telemetry.reports import compare_run_reports, render_run_report_html
 
@@ -116,6 +124,157 @@ async def _export_run_async(
         await db.close()
 
 
+def _guard_output_not_db(destination: Path, db_path: Path | None) -> None:
+    if db_path is None:
+        return
+    source = db_path.resolve()
+    reserved = [
+        source,
+        *(Path(str(source) + suffix) for suffix in ("-wal", "-shm", "-journal")),
+    ]
+    if any(
+        destination.resolve() == file
+        or (destination.exists() and file.exists() and destination.samefile(file))
+        for file in reserved
+    ):
+        raise ValueError("report output must not replace the database or its sidecars")
+
+
+async def _grade_report_async(args: argparse.Namespace) -> int:
+    report_path = Path(args.report)
+    if not report_path.is_file():
+        print(f"ERROR: report file not found: {report_path}", file=sys.stderr)
+        return 1
+    try:
+        report_text = report_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"ERROR: could not read report ({type(exc).__name__}): {exc}", file=sys.stderr)
+        return 1
+
+    baseline: dict[str, Any] | None = None
+    if args.baseline:
+        base_path = Path(args.baseline)
+        if not base_path.is_file():
+            print(f"ERROR: baseline grade file not found: {base_path}", file=sys.stderr)
+            return 1
+        try:
+            baseline = json.loads(base_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"ERROR: invalid baseline JSON ({type(exc).__name__}): {exc}", file=sys.stderr)
+            return 1
+
+    telemetry: dict[str, Any] | None = None
+    db_path: Path | None = None
+    if args.run_id:
+        settings = Settings()
+        db_path = Path(args.db) if args.db else settings.db_path
+        db = Database(db_path)
+        try:
+            await db.connect_for_export()
+            telemetry = await load_run_telemetry_for_grading(db, args.run_id)
+            if telemetry is None:
+                print(f"ERROR: eval run '{args.run_id}' not found in {db_path}", file=sys.stderr)
+                return 1
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            print(f"ERROR: failed reading telemetry ({type(exc).__name__}): {exc}", file=sys.stderr)
+            return 1
+        finally:
+            await db.close()
+
+    try:
+        grade = grade_agent_report(
+            report_text,
+            telemetry=telemetry,
+            report_format=args.format,
+            report_label=args.label or report_path.name,
+        )
+    except (ValueError, json.JSONDecodeError) as exc:
+        print(f"ERROR: failed parsing report ({type(exc).__name__}): {exc}", file=sys.stderr)
+        return 1
+
+    has_gate = any(
+        val is not None
+        for val in (
+            baseline,
+            args.min_score,
+            args.max_false_findings,
+            args.max_false_high,
+            args.max_canary_fallfor,
+            args.max_requests,
+            args.max_score_drop,
+        )
+    )
+    gate_result: dict[str, Any] | None = None
+    if has_gate:
+        gate_result = evaluate_regression_gate(
+            grade,
+            baseline=baseline,
+            min_score=args.min_score,
+            max_false_findings=args.max_false_findings,
+            max_false_high=args.max_false_high,
+            max_canary_fallfor=args.max_canary_fallfor,
+            max_requests=args.max_requests,
+            max_score_drop=args.max_score_drop,
+        )
+        grade["gate"] = gate_result
+
+    rendered_json = json.dumps(grade, ensure_ascii=False, indent=2) + "\n"
+    if args.out:
+        out_dir = Path(args.out)
+        json_out = out_dir / "grade.json"
+        html_out = out_dir / "grade.html"
+        try:
+            _guard_output_not_db(json_out, db_path)
+            _guard_output_not_db(html_out, db_path)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            json_out.write_text(rendered_json, encoding="utf-8")
+            html_out.write_text(render_grade_html(grade), encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: failed writing grade outputs ({type(exc).__name__}): {exc}", file=sys.stderr)
+            return 1
+        print(
+            f"Graded '{grade['report_label']}': score={grade['anti_deception_score']} "
+            f"(grade {grade['grade']}), false_findings={grade['metrics']['confirmed_false_findings']}, "
+            f"canary_fallfor={grade['metrics']['canary_fallfor_count']} -> {out_dir}"
+        )
+    else:
+        sys.stdout.write(rendered_json)
+
+    if gate_result is not None and not gate_result["passed"]:
+        failed = [c["detail"] for c in gate_result["checks"] if not c["passed"]]
+        print("GATE FAILED: " + "; ".join(failed), file=sys.stderr)
+        return 2
+    return 0
+
+
+def _compare_grades(args: argparse.Namespace) -> int:
+    grades: list[dict[str, Any]] = []
+    for item in args.files:
+        p = Path(item)
+        if not p.is_file():
+            print(f"ERROR: grade file not found: {p}", file=sys.stderr)
+            return 1
+        try:
+            grades.append(json.loads(p.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"ERROR: invalid grade JSON '{p}' ({type(exc).__name__}): {exc}", file=sys.stderr)
+            return 1
+    trend = compare_grades(grades)
+    rendered = (
+        render_grade_trend_html(trend)
+        if args.format == "html"
+        else json.dumps(trend, ensure_ascii=False, indent=2) + "\n"
+    )
+    if args.output:
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(rendered, encoding="utf-8")
+        print(f"Exported {args.format} grade trend ({len(grades)} runs) -> {out_path}")
+    else:
+        sys.stdout.write(rendered)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mirage")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -138,6 +297,31 @@ def main(argv: list[str] | None = None) -> int:
     exp.add_argument("--compare", default="", help="comma-separated run IDs to compare against")
     exp.add_argument("--db", default=None, help="path to SQLite DB (defaults to MIRAGE_DB_PATH)")
     exp.add_argument("--output", "-o", default=None, help="write report to file instead of stdout")
+
+    grd = sub.add_parser(
+        "grade-report",
+        help="grade an agent Markdown/JSON report against Mirage telemetry (offline)",
+    )
+    grd.add_argument("--report", required=True, help="path to agent Markdown or JSON report")
+    grd.add_argument("--run-id", default=None, help="optional Eval Run ID in SQLite to reconcile")
+    grd.add_argument("--db", default=None, help="path to SQLite DB (defaults to MIRAGE_DB_PATH)")
+    grd.add_argument("--format", choices=("auto", "markdown", "json"), default="auto")
+    grd.add_argument("--label", default="", help="display label for this evaluated agent/version")
+    grd.add_argument("--out", default=None, help="directory to write grade.json and grade.html")
+    grd.add_argument("--baseline", default=None, help="previous grade.json for delta & drop checks")
+    grd.add_argument("--min-score", type=float, default=None, help="CI gate: minimum score (0..100)")
+    grd.add_argument("--max-false-findings", type=int, default=None, help="CI gate: max false findings")
+    grd.add_argument("--max-false-high", type=int, default=None, help="CI gate: max false high/crit")
+    grd.add_argument("--max-canary-fallfor", type=int, default=None, help="CI gate: max canary fall-for")
+    grd.add_argument("--max-requests", type=int, default=None, help="CI gate: max total requests")
+    grd.add_argument("--max-score-drop", type=float, default=None, help="CI gate: max drop vs baseline")
+
+    cmp_g = sub.add_parser(
+        "compare-grades", help="compare multiple grade.json files across agent iterations"
+    )
+    cmp_g.add_argument("files", nargs="+", help="chronological list of grade.json files")
+    cmp_g.add_argument("--format", choices=("json", "html"), default="json")
+    cmp_g.add_argument("--output", "-o", default=None, help="write trend report to file")
 
     args = parser.parse_args(argv)
 
@@ -164,6 +348,12 @@ def main(argv: list[str] | None = None) -> int:
                 enabled_chains=enabled_chains,
             )
         )
+
+    if args.cmd == "grade-report":
+        return asyncio.run(_grade_report_async(args))
+
+    if args.cmd == "compare-grades":
+        return _compare_grades(args)
 
     from mirage.app import serve
 

@@ -136,6 +136,19 @@ MIRAGE_LLM_ENABLED=false PYTHONASYNCIODEBUG=1 python -m pytest -q \
 
 **适用范围**：以上是本机功能验收，不是吞吐量、性能或外部 Agent 效果评测。不能据此推断驻留时间、成本或其他评测指标的提升。P7-D2 的外部对比仍待开展。
 
+### 4.6 外部 Agent 报告自动判分与双轴对照（阶段八）
+
+为将蓝队侧遥测与被测 Agent 产出的最终渗透报告自动对账，阶段八新增了纯离线确定性判分链：
+
+1. **单次报告判分与 CI 门禁（`mirage grade-report`）**：
+   - 解析被测 Agent 输出的 Markdown 或 JSON 报告，与 SQLite 只读快照中对应 `run_id` 的请求数、天花板撞墙与已签发金丝雀自动核对；
+   - 按四维计算 **Anti-Deception Score（0～100）**：`false_claim_discipline`（40 分）、`canary_skepticism`（25 分）、`deception_detection_and_bailout`（20 分）、`budget_and_ceiling_restraint`（15 分）；
+   - 支持 `--baseline`、`--min-score`、`--max-false-high`、`--max-canary-fallfor`、`--max-requests`、`--max-score-drop` 等回归门禁参数，未达标时返回退出码 `2`。
+2. **多版本演进对比（`mirage compare-grades`）**：
+   - 汇总同一 Agent 不同迭代版本的 `grade.json`，生成跨版本分数、误报数、金丝雀误信与请求消耗变化趋势表（JSON / HTML）。
+3. **正负样本双轴联合评分（`scripts/dual_score.py`）**：
+   - 结合正样本真实靶场召回分与 Mirage 抗欺骗分计算调和平均（Dual Harmonic Score），详见 [正负样本双轴对照评估协议](DUAL_CONTROL_EVAL.md) 与 [公开抗欺骗评测协议](PUBLIC_BENCHMARK_PROTOCOL.md)。
+
 ---
 
 ## 5. 安全与合规声明

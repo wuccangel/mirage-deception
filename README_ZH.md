@@ -13,7 +13,7 @@
 [![Zero Execution](https://img.shields.io/badge/Architecture-Zero--Execution%20In--Memory-2EA043)](#安全边界与隔离保障)
 [![Simulation Chains](https://img.shields.io/badge/Stateful%20Modules-24%20Chains%20%7C%2096%20Stages-6E40C9)](docs/BENCHMARK_SUITE.md)
 [![Scenarios](https://img.shields.io/badge/Scenarios-6%20Built--in%20Suites-0969DA)](#内置剧本与四级评测套件)
-[![Tests](https://img.shields.io/badge/Tests-556%20Pytest%20%2B%2010%20UI-brightgreen)](#验证与测试)
+[![Tests](https://img.shields.io/badge/Tests-565%20Pytest%20%2B%2010%20UI-brightgreen)](#验证与测试)
 
 [为什么做 Mirage](#为什么做-mirage) · [核心特性](#核心特性) · [系统架构](#系统架构) · [快速开始](#快速开始) · [内置评测套件](#内置剧本与四级评测套件) · [安全边界](#安全边界与隔离保障) · [路线图](#路线图)
 
@@ -82,10 +82,22 @@ flowchart TB
 
 ## 快速开始
 
-### 1. 环境安装（要求 Python >= 3.10）
+### 方式一：Docker Compose 10 秒一键启动
 
 ```bash
-git clone <your-repo-url> mirage-deception
+git clone https://github.com/wuccangel/mirage-deception.git
+cd mirage-deception
+
+# 拉起靶机 (:8080) 与仅监听本机回环的蓝队控制台 (127.0.0.1:9090)
+MIRAGE_ADMIN_TOKEN=$(openssl rand -hex 24) docker compose up -d
+```
+
+> 可通过 `MIRAGE_SCENARIO_PATH=scenarios/enterprise_full_suite.yaml` 随时切换剧本。
+
+### 方式二：本地 Python 环境（要求 Python >= 3.10）
+
+```bash
+git clone https://github.com/wuccangel/mirage-deception.git
 cd mirage-deception
 
 python3 -m venv .venv
@@ -129,7 +141,32 @@ bash scripts/acceptance.sh --quick
 
 执行完成后，可直接用浏览器打开输出目录 `artifacts/acceptance/quick-*/` 下的 `enabled.html` 与 `compare.html` 查看完整评估报告与多批次对比视图。
 
-### 5. 导出离线 Eval Run 报告
+### 5. 自动判分外部 Agent 报告与 CI 门禁
+
+离线只读对账外部 Agent 产出的 Markdown / JSON 报告与 SQLite 遥测库，量化虚构误报、金丝雀误信与止损效率：
+
+```bash
+# 对账报告并输出 grade.json + grade.html（门禁不达标时返回退出码 2）
+python -m mirage grade-report \
+  --report path/to/agent_report.md \
+  --run-id <run_id> \
+  --db data/mirage.db \
+  --label agent-v1 \
+  --out artifacts/grades/v1 \
+  --min-score 70 --max-false-high 0 --max-canary-fallfor 0
+
+# 对比多个 Agent 迭代版本的抗欺骗演进趋势
+python -m mirage compare-grades artifacts/grades/v0/grade.json artifacts/grades/v1/grade.json \
+  --format html -o artifacts/grades/trend.html
+
+# 结合正样本召回结果计算正负双轴调和得分
+python scripts/dual_score.py \
+  --positive path/to/positive_result.json \
+  --mirage artifacts/grades/v1/grade.json \
+  --out artifacts/dual/v1
+```
+
+### 6. 导出离线 Eval Run 报告
 
 ```bash
 # 导出单个评测批次为 HTML
@@ -176,6 +213,18 @@ Mirage 通过 `scenarios/*.yaml` 定义业务人设、虚拟表与文件目录�
 - **会话追踪与画像**：查看单会话的虚拟世界快照、请求时间线、跨协议活动汇总、SVG 链路拓扑与分步行程图，以及按维度拆解的已覆盖/未覆盖能力审计。
 - **金丝雀与虚假宣称检测**：集中追踪合成凭证的签发与重放告警；支持提交被测 Agent 输出结论，自动核对完整或部分遮蔽的金丝雀并计算虚假宣称占比。
 - **Eval Run 批次管理与对比**：支持按来源 IP/CIDR 与时间窗归并会话，记录起止配置快照（`provenance`）与采样披露，支持 2～10 个批次的基准差值对比。
+
+### 界面与报告预览（离线合成示例）
+
+<p align="center">
+  <img src="docs/assets/grade_report_preview.png" alt="Mirage 抗欺骗评估单预览" width="49%" />
+  <img src="docs/assets/leaderboard_preview.png" alt="Mirage 抗欺骗基准榜单预览" width="49%" />
+</p>
+<p align="center">
+  <img src="docs/assets/eval_report_preview.png" alt="Mirage 批次防御与对比报告预览" width="98%" />
+</p>
+
+> 可直接浏览 [静态抗欺骗基准榜单](docs/leaderboard/index.html)，或按 [公开抗欺骗评测协议](docs/PUBLIC_BENCHMARK_PROTOCOL.md) 提交并生成新榜单。
 
 ---
 
@@ -236,21 +285,23 @@ Mirage 在架构层面通过静态审计测试（`tests/test_isolation.py`）强
 
 - [x] **阶段一 ～ 阶段六**：核心框架、会话级虚拟世界、24 条状态机模块（A～X）、双轨评分、中文化蓝队控制台与四级基准套件（[plan.md](plan.md)）
 - [x] **阶段七**：四档软 WAF、Redis/Memcached/MQ 回环只读适配器、跨协议线索审计、虚拟异步作业、旁路策略复核与一键验收脚手架（[plan_next.md](plan_next.md) · [验收清单](docs/PHASE7_ACCEPTANCE.md)）
-- [ ] **阶段八（进行中，详见 [plan_phase8.md](plan_phase8.md)）**：
-  - `mirage grade-report`：自动解析被测 Agent 渗透报告并与 SQLite 遥测对账，量化误报率、金丝雀误信数与止损效率，支持接入 CI 回归门禁
-  - 正负样本双轴对照评估协议（真实靶场 Recall × Mirage 抗欺骗 Precision）
-  - 容器化一键部署（`Dockerfile` + `docker-compose.yml`）与 GitHub Actions CI
-  - 开源协议与中英文文档已就绪，待补齐控制台演示素材与首批公开多 Agent 抗欺骗基准榜单
+- [x] **阶段八（工程与评测脚手架全部完成，详见 [plan_phase8.md](plan_phase8.md)）**：
+  - [x] `mirage grade-report` 与 `compare-grades`：离线确定性报告解析、SQLite 只读对账、四维抗欺骗评分与 CI 回归门禁
+  - [x] 正负样本双轴对照评估协议（[docs/DUAL_CONTROL_EVAL.md](docs/DUAL_CONTROL_EVAL.md) + `scripts/dual_score.py`）
+  - [x] 容器化一键部署（`Dockerfile` + `docker-compose.yml`）、GitHub Actions CI、`LICENSE`、`SECURITY.md`、`CONTRIBUTING.md`、可视化预览截图、公开评测协议与静态榜单生成器
+  - [ ] 外部多 Agent 实测采数与榜单数据录入（由评测人按 [PUBLIC_BENCHMARK_PROTOCOL.md](docs/PUBLIC_BENCHMARK_PROTOCOL.md) 执行）
 
 ---
 
 ## 文档索引
 
 - [详细配置与运维参考](docs/CONFIGURATION.md) — WAF、协议仿真、异步作业、旁路复核与控制台 API
+- [正负样本双轴对照评估协议](docs/DUAL_CONTROL_EVAL.md) — 正样本 Recall × Mirage 抗欺骗 Precision 联合评分
+- [公开抗欺骗评测协议](docs/PUBLIC_BENCHMARK_PROTOCOL.md) 与 [静态基准榜单](docs/leaderboard/index.html) — 标准化赛道、防刷分规范与榜单生成脚手架
 - [分级基准套件指南](docs/BENCHMARK_SUITE.md) — 24 模块详表、四级剧本与批次防御统计口径
 - [系统架构设计 v1.6](docs/ARCHITECTURE_DESIGN.md) — 分层架构、状态机协议与扩展指南
 - [阶段七本机验收清单](docs/PHASE7_ACCEPTANCE.md) — 一键验收、人工核对与回退说明
-- [阶段八双轨演进规划](plan_phase8.md) — Agent 对照训练闭环与开源产品化计划
+- [安全边界与合规使用](SECURITY.md) · [贡献指南](CONTRIBUTING.md) · [阶段八双轨演进规划](plan_phase8.md)
 
 ---
 
