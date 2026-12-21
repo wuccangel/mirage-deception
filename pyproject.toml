@@ -3,6 +3,7 @@ name = "mirage-deception"
 version = "0.1.0"
 description = "Stateful Cognitive Deception & AI Honeypot Target engineered to counter Autonomous Penetration Testing Agents."
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.115.0",
