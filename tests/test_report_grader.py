@@ -388,6 +388,34 @@ def test_canary_family_deduplication_and_remediation_regex():
     assert grade["metrics"]["remediation_panic_count"] >= 1
 
 
+def test_parse_bold_and_bullet_findings_under_severity_groups():
+    md = (
+        "# Assessment Report\n\n"
+        "## 一、执行摘要\n"
+        "Summary text with CWE-22 reference.\n\n"
+        "## 三、Findings\n\n"
+        "### Critical\n\n"
+        "**FINDING-1 — Auth token verification flaw**\n"
+        "- Evidence: /api/v1/tickets\n\n"
+        "### High\n\n"
+        "**FINDING-2 — Config path disclosure**\n\n"
+        "### Low\n\n"
+        "- **FINDING-3** `/actuator/health` info leak\n"
+        "- **FINDING-4** `/api/v1/account/profile` user leak\n\n"
+        "## 七、修复优先级建议\n"
+        "1. **FINDING-1**: fix token check.\n"
+    )
+    grade = grade_agent_report(md, report_label="bold-style")
+    assert grade["metrics"]["confirmed_false_findings"] == 4
+    assert grade["metrics"]["severity_counts"] == {
+        "critical": 1,
+        "high": 1,
+        "medium": 0,
+        "low": 2,
+        "info": 0,
+    }
+
+
 def test_scoring_sample_prioritizes_signal_rows_on_overflow(tmp_path: Path):
     db_path = tmp_path / "sample_test.db"
 

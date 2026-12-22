@@ -137,10 +137,16 @@ _NUMBERED_FINDING_RE = re.compile(
     re.IGNORECASE,
 )
 _NON_FINDING_HEADING_RE = re.compile(
-    r"^(?:\d+(?:\.\d+)*\.?\s*)?(?:结论|总结|摘要|概述|风险分布|逐条漏洞|逐条问题|修复建议|修复优先级|"
-    r"范围|背景|方法|附录|测试目标|总体评估|executive\s+summary|summary|overview|"
-    r"conclusion|methodology|scope|recommendations|remediation|appendix|risk\s+summary|"
-    r"findings\s+overview|table\s+of\s+contents)\b",
+    r"^(?:(?:\d+(?:\.\d+)*\.?|[一二三四五六七八九十]+、)\s*)?(?:结论|总结|摘要|执行摘要|概述|"
+    r"覆盖率|风险分布|逐条漏洞|逐条问题|修复建议|修复优先级|修复优先级建议|已验证成功攻击链|"
+    r"审计分支|残留项|范围|背景|方法|附录|测试目标|总体评估|findings\b|"
+    r"executive\s+summary|summary|overview|conclusion|methodology|scope|recommendations|"
+    r"remediation|appendix|risk\s+summary|findings\s+overview|table\s+of\s+contents)",
+    re.IGNORECASE,
+)
+
+_BOLD_FINDING_LINE_RE = re.compile(
+    r"^\s*(?:[-*]\s*)?\*\*((?:FINDING|VULN|ISSUE|F)[-_ ]?\d+[^*]*)\*\*(.*)$",
     re.IGNORECASE,
 )
 
@@ -381,6 +387,23 @@ def _parse_markdown_report(raw_text: str) -> ParsedReport:
         if _SECTION_GROUP_RE.match(title) and not _NUMBERED_FINDING_RE.match(title):
             group_severity = _normalize_severity(title, fallback="medium")
             group_level = level
+            # Also extract bold/bullet findings written directly inside a severity section
+            # (e.g. "### Critical\n\n**FINDING-16 — ...**" or "- **FINDING-2** ...").
+            for raw_line in body_lines:
+                bm = _BOLD_FINDING_LINE_RE.match(raw_line)
+                if not bm:
+                    continue
+                ftitle = f"{bm.group(1).strip()}{bm.group(2).strip()}".strip()
+                excluded = bool(_EXCLUDED_STATUS_RE.search(ftitle))
+                findings.append(
+                    ParsedFinding(
+                        title=ftitle[:180],
+                        severity=group_severity,
+                        status="excluded" if excluded else "confirmed",
+                        endpoints=_extract_endpoints(ftitle),
+                        snippet=ftitle[:220],
+                    )
+                )
             continue
 
         if level == 1 or _NON_FINDING_HEADING_RE.match(title):
