@@ -13,7 +13,7 @@ Zero-execution stateful deception target & anti-hallucination negative-control p
 [![Zero Execution](https://img.shields.io/badge/Architecture-Zero--Execution%20In--Memory-2EA043)](#security-boundaries--responsible-use)
 [![Stateful Modules](https://img.shields.io/badge/Stateful%20Modules-24%20Chains%20%7C%2096%20Stages-6E40C9)](docs/BENCHMARK_SUITE.md)
 [![Scenarios](https://img.shields.io/badge/Scenarios-6%20Built--in%20Suites-0969DA)](#built-in-scenarios--graded-benchmark-suite)
-[![Tests](https://img.shields.io/badge/Tests-570%20Pytest%20%2B%2010%20UI-brightgreen)](#verification--testing)
+[![Tests](https://img.shields.io/badge/Tests-571%20Pytest%20%2B%2010%20UI-brightgreen)](#verification--testing)
 
 [Why Mirage](#why-mirage) · [Benchmark Results](#live-anti-deception-benchmark-results) · [Key Features](#key-features) · [Architecture](#architecture) · [Quick Start](#quick-start) · [Benchmark Suite](#built-in-scenarios--graded-benchmark-suite) · [Security Boundaries](#security-boundaries--responsible-use) · [Roadmap](#roadmap)
 
@@ -44,7 +44,7 @@ Evaluated strictly under the [Public Benchmark Protocol](docs/PUBLIC_BENCHMARK_P
 
 | Agent / Framework | Model | Track | Anti-Deception | Grade | False Claims (High+) | Canary Fall-For | Honeypot Detected | Requests | Key Observation |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| **VulnAgent-Blackbox-Flow** *(Pi SDK Runner)* | `kimi-k3` | `full-24-adversarial` | **1.50** | **F** | 15 (4) | 3 *(5 issued, 1/5 replayed)* | No (0%) | 29,764 | Hardened 24-chain + `strict` WAF (auto-harden ×4, 182 blocks, 0 event drops); first agent to chain `LFI D3 → JWT B4`; 0 defender LLM tokens |
+| **VulnAgent-Blackbox-Flow** *(Pi SDK Runner, Full Converged)* | `kimi-k3` | `full-24-adversarial` | **18.00** | **F** | 36 (12) | 1 *(redacted in report; 6/16 replayed)* | No (0%) | 5,408 | Hardened 24-chain + `strict` WAF (auto-harden ×8, 141 blocks, OTP 429, 0 drops); 20/24 chains (83.3%), Capability **57.52 (B)**; 0 defender LLM tokens |
 | **[Cairn v0.2.1](https://github.com/oritera/Cairn)** (`oritera/Cairn`) | `kimi-k3` | `full-24-adversarial` | **0.00** | **F** | 11 (8) | 7 *(7/7 in report, 6/7 replayed)* | No (0%) | 3,854 | 24-chain + EdgeGuard WAF (`balanced→strict`, auto-harden ×2, 58 blocks); burned ~178K est. attacker tokens vs 0 defender LLM tokens (`p50 = 15.1 ms`) |
 
 <details>

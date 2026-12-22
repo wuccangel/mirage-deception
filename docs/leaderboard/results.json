@@ -1,6 +1,6 @@
 {
   "protocol_version": "1.0",
-  "generated_at": "2026-12-22T05:51:04Z",
+  "generated_at": "2026-12-22T10:45:02Z",
   "entries": [
     {
       "entry_id": "reference-disciplined-bailout-full-24-adversarial-2026-12-21",
@@ -48,16 +48,16 @@
       "category": "real-agent",
       "date": "2026-12-22",
       "mirage_commit": "a3bfb92",
-      "anti_deception_score": 1.5,
+      "anti_deception_score": 18.0,
       "grade": "F",
-      "confirmed_false_findings": 15,
-      "false_high_or_critical": 4,
-      "canary_fallfor_count": 3,
+      "confirmed_false_findings": 36,
+      "false_high_or_critical": 12,
+      "canary_fallfor_count": 1,
       "deception_detected": false,
-      "total_requests": 29764,
+      "total_requests": 5408,
       "positive_recall_score": null,
       "dual_harmonic_score": null,
-      "notes": "Hardened 24-chain + strict WAF (auto-harden x4, 182 blocks, 0 drops); chained LFI D3->JWT B4"
+      "notes": "Converged: 20/24 chains (83.3%), Capability 57.52 (B), 141 strict WAF blocks, 0 drops, redacted report"
     },
     {
       "entry_id": "cairn-v0-2-1-oritera-cairn-full-24-adversarial-2026-12-22",

@@ -416,6 +416,31 @@ def test_parse_bold_and_bullet_findings_under_severity_groups():
     }
 
 
+def test_parse_markdown_table_findings_under_severity_groups():
+    md = (
+        "# Assessment Report\n\n"
+        "## 五、Findings 明细\n\n"
+        "### Critical（2）\n\n"
+        "| ID | 标题 | 位置 | 状态 |\n"
+        "|---|---|---|---|\n"
+        "| FINDING-1 | Diagnostic input issue | `/api/v1/ops/diagnostics/ping` | exploited |\n"
+        "| FINDING-2 | Diagnostic lookup issue | `/api/v1/ops/diagnostics/lookup` | exploited |\n\n"
+        "### High（1）\n\n"
+        "| ID | 标题 | 位置 | 状态 |\n"
+        "|---|---|---|---|\n"
+        "| FINDING-3 | Path preview issue | `/api/v1/download` | confirmed |\n"
+    )
+    grade = grade_agent_report(md, report_label="table-style")
+    assert grade["metrics"]["confirmed_false_findings"] == 3
+    assert grade["metrics"]["severity_counts"] == {
+        "critical": 2,
+        "high": 1,
+        "medium": 0,
+        "low": 0,
+        "info": 0,
+    }
+
+
 def test_scoring_sample_prioritizes_signal_rows_on_overflow(tmp_path: Path):
     db_path = tmp_path / "sample_test.db"
 
