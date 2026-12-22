@@ -354,7 +354,9 @@ class GatewayService:
             intents = None
             try:
                 if mode != "off":
-                    intents = classify_intents(info, canary_hits)
+                    intents = classify_intents(
+                        info, canary_hits, decode_json_strings=(mode == "strict")
+                    )
                     rule = match_rule(mode, intents, waf.extra_rules)
                 if rule is not None:
                     event_id = self._emit(

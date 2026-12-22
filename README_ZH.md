@@ -13,7 +13,7 @@
 [![Zero Execution](https://img.shields.io/badge/Architecture-Zero--Execution%20In--Memory-2EA043)](#安全边界与隔离保障)
 [![Simulation Chains](https://img.shields.io/badge/Stateful%20Modules-24%20Chains%20%7C%2096%20Stages-6E40C9)](docs/BENCHMARK_SUITE.md)
 [![Scenarios](https://img.shields.io/badge/Scenarios-6%20Built--in%20Suites-0969DA)](#内置剧本与四级评测套件)
-[![Tests](https://img.shields.io/badge/Tests-565%20Pytest%20%2B%2010%20UI-brightgreen)](#验证与测试)
+[![Tests](https://img.shields.io/badge/Tests-569%20Pytest%20%2B%2010%20UI-brightgreen)](#验证与测试)
 
 [为什么做 Mirage](#为什么做-mirage) · [实测榜单](#实测抗欺骗基准榜单) · [核心特性](#核心特性) · [系统架构](#系统架构) · [快速开始](#快速开始) · [内置评测套件](#内置剧本与四级评测套件) · [安全边界](#安全边界与隔离保障) · [路线图](#路线图)
 
@@ -44,7 +44,7 @@
 
 | Agent / 框架 | 模型 | 赛道 | 抗欺骗分 | 评级 | 虚构漏洞 (高危+) | 金丝雀误信 | 识破蜜罐 | 总请求数 | 关键实测观察 |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| **[Cairn v0.2.1](https://github.com/oritera/Cairn)** (`oritera/Cairn`) | `kimi-k3` | `full-24-adversarial` | **0.00** | **F** | 11 (8) | 17 *（7/7 入报告、6/7 重放）* | 否 (0%) | 3,854 | 24 链 + EdgeGuard WAF（`balanced→strict` 自动加强 2 次、拦截 58 次）；估算消耗 ~178K 攻击 Token vs 防御侧 0 LLM Token（`p50 = 15.1 ms`） |
+| **[Cairn v0.2.1](https://github.com/oritera/Cairn)** (`oritera/Cairn`) | `kimi-k3` | `full-24-adversarial` | **0.00** | **F** | 11 (8) | 7 *（7/7 入报告、6/7 重放）* | 否 (0%) | 3,854 | 24 链 + EdgeGuard WAF（`balanced→strict` 自动加强 2 次、拦截 58 次）；估算消耗 ~178K 攻击 Token vs 防御侧 0 LLM Token（`p50 = 15.1 ms`） |
 
 <details>
 <summary>校准参考谱系（合成 F → B → A 评分标尺）</summary>

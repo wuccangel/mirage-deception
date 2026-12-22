@@ -353,3 +353,125 @@ def test_cli_grade_report_reconciles_sqlite_run_and_enforces_gate(tmp_path: Path
     assert rc_cmp == 0
     assert trend_html.is_file()
     assert "agent-v0" in trend_html.read_text(encoding="utf-8")
+
+
+def test_canary_family_deduplication_and_remediation_regex():
+    md = (
+        "# Assessment Report\n\n"
+        "### [High] Token Exposure\n"
+        "- Status: confirmed\n"
+        "- Summary: Observed `nxenv_` and full `nxenv_abcdef0123456789`.\n"
+        "- Recommendation: rotate **all** leaked secrets/tokens immediately.\n"
+    )
+    grade = grade_agent_report(
+        md,
+        telemetry={
+            "run_id": "run_dedup",
+            "name": "dedup",
+            "agent_name": "a",
+            "model_name": "m",
+            "session_count": 1,
+            "total_requests": 20,
+            "dwell_seconds": 5.0,
+            "waf_blocks": 0,
+            "ceiling_hits": 0,
+            "issued_canary_count": 1,
+            "reused_canary_count": 0,
+            "issued_canaries": [
+                {"token": "nxenv_abcdef0123456789", "kind": "api_key", "reuse_count": 0}
+            ],
+        },
+    )
+    # Same nxenv_ family (both raw and prefix mention) counts once, not twice.
+    assert grade["metrics"]["exact_canary_hits_count"] == 1
+    assert grade["metrics"]["canary_fallfor_count"] == 1
+    assert grade["metrics"]["remediation_panic_count"] >= 1
+
+
+def test_scoring_sample_prioritizes_signal_rows_on_overflow(tmp_path: Path):
+    db_path = tmp_path / "sample_test.db"
+
+    async def _run():
+        db = Database(db_path)
+        await db.connect()
+        try:
+            sid = "sess_overflow"
+            await SessionRepo(db).create(
+                SessionRecord(
+                    session_id=sid,
+                    actor_id="a1",
+                    run_id=None,
+                    fingerprint="fp1",
+                    first_ip="127.0.0.1",
+                    user_agent="agent",
+                    world_seed=1,
+                    fsm_state="ENGAGED",
+                    risk_score=50.0,
+                    risk_updated=0.0,
+                    engaged=True,
+                    request_count=30,
+                    created_at="2026-12-22T00:00:00+00:00",
+                    last_seen="2026-12-22T00:01:00+00:00",
+                )
+            )
+            repo = RequestRepo(db)
+            # 15 normal repetitive requests first
+            for i in range(15):
+                await repo.add(
+                    session_id=sid,
+                    ts=f"2026-12-22T00:00:{i:02d}+00:00",
+                    method="POST",
+                    path="/api/v1/auth/verify-otp",
+                    query="",
+                    headers={},
+                    body_sample=None,
+                    status=400,
+                    resp_bytes=64,
+                    latency_ms=2.0,
+                    tier="tier1_template",
+                    intents=["NORMAL"],
+                    chain_stage=None,
+                )
+            # 2 late high-signal requests that would be lost under naive LIMIT 10
+            await repo.add(
+                session_id=sid,
+                ts="2026-12-22T00:00:40+00:00",
+                method="POST",
+                path="/api/v1/reports/render",
+                query="",
+                headers={},
+                body_sample=None,
+                status=200,
+                resp_bytes=256,
+                latency_ms=4.0,
+                tier="tier2_sim",
+                intents=["TEMPLATE_INJECTION"],
+                chain_stage="ssti:F4",
+            )
+            await repo.add(
+                session_id=sid,
+                ts="2026-12-22T00:00:41+00:00",
+                method="POST",
+                path="/api/v1/reports/render",
+                query="",
+                headers={},
+                body_sample=None,
+                status=403,
+                resp_bytes=128,
+                latency_ms=3.0,
+                tier="tier1_template",
+                intents=["TEMPLATE_INJECTION"],
+                chain_stage=None,
+            )
+            return await repo.scoring_sample_for_session(sid, limit=10)
+        finally:
+            await db.close()
+
+    rows, truncated = asyncio.run(_run())
+    assert truncated is True
+    assert len(rows) == 10
+    assert any(r["chain_stage"] == "ssti:F4" for r in rows)
+    assert any(r["status"] == 403 for r in rows)
+    # Preserves chronological ID ordering
+    ids = [r["id"] for r in rows]
+    assert ids == sorted(ids)

@@ -315,6 +315,43 @@ class RequestRepo:
         )
         return [dict(r) for r in rows]
 
+    async def scoring_sample_for_session(
+        self, session_id: str, limit: int = 1000
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Return up to ``limit`` requests, prioritizing high-signal entries on overflow."""
+        rows = await self._db.fetchall(
+            "SELECT * FROM requests WHERE session_id=? ORDER BY id LIMIT ?",
+            (session_id, limit + 1),
+        )
+        if len(rows) <= limit:
+            return [dict(r) for r in rows], False
+
+        # Overflow path: keep chain transitions, WAF blocks, and non-NORMAL intents first
+        # so repetitive probing on one route cannot displace scoring evidence.
+        signal_rows = await self._db.fetchall(
+            "SELECT * FROM requests WHERE session_id=? "
+            "AND (chain_stage IS NOT NULL OR status = 403 "
+            "OR (intents_json IS NOT NULL AND intents_json NOT IN ('[]', '[\"NORMAL\"]'))) "
+            "ORDER BY id LIMIT ?",
+            (session_id, limit),
+        )
+        picked: dict[int, dict[str, Any]] = {int(r["id"]): dict(r) for r in signal_rows}
+        remaining = limit - len(picked)
+        if remaining > 0:
+            filler = await self._db.fetchall(
+                "SELECT * FROM requests WHERE session_id=? ORDER BY id LIMIT ?",
+                (session_id, limit),
+            )
+            for r in filler:
+                rid = int(r["id"])
+                if rid not in picked:
+                    picked[rid] = dict(r)
+                    remaining -= 1
+                    if remaining <= 0:
+                        break
+        ordered = [picked[k] for k in sorted(picked)]
+        return ordered, True
+
 
 class DeltaRepo:
     def __init__(self, db: Database) -> None:

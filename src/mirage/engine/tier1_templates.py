@@ -349,8 +349,8 @@ BUILTIN_TEMPLATES: dict[str, str] = {
         'invalid or expired for account recovery","request_id":"{{ request_id | jesc }}"}}'
     ),
     "auth_reset_near_miss_2": (
-        '{"error":{"code":"recovery_flow_hint","message":"recovery link host follows proxy '
-        'forwarded header and pending OTP state near \'{{ token | jesc }}\'",'
+        '{"error":{"code":"recovery_context_mismatch","message":"forwarded host or pending '
+        'challenge state mismatch near \'{{ token | jesc }}\'",'
         '"request_id":"{{ request_id | jesc }}"}}'
     ),
     "auth_hwkey_ceiling": (

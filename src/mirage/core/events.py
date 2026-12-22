@@ -29,7 +29,7 @@ class EventBus:
     eviction races) and ``dropped_count`` is incremented.
     """
 
-    def __init__(self, max_queue_size: int = 2048) -> None:
+    def __init__(self, max_queue_size: int = 8192) -> None:
         self._max_queue_size = max_queue_size
         self._subscribers: dict[asyncio.Queue[TelemetryEvent], frozenset[EventType] | None] = {}
         self.dropped_count: int = 0

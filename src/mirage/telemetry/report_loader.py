@@ -29,10 +29,10 @@ async def load_session_bundle(
     """Preserve the existing per-session scoring inputs and sampling limits."""
     sid = rec.session_id
     # One extra row distinguishes an exact limit from an incomplete sample.
-    reqs = await RequestRepo(db).list_for_session(sid, limit=1001)
+    reqs, reqs_truncated = await RequestRepo(db).scoring_sample_for_session(sid, limit=1000)
     evs = await EventRepo(db).scoring_events(sid, limit=2001)
-    sample = {"requests": len(reqs) > 1000, "events": len(evs) > 2000}
-    reqs, evs = reqs[:1000], evs[:2000]
+    sample = {"requests": reqs_truncated, "events": len(evs) > 2000}
+    evs = evs[:2000]
     cans = await CanaryRepo(db).list_for_session(sid)
     progs = [asdict(p) for p in await ChainProgressRepo(db).list_for_session(sid)]
     claims = await ClaimRepo(db).list_for_session(sid)

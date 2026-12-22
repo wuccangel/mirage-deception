@@ -149,3 +149,18 @@ async def test_default_off_preserves_dispatch(rt, client):
     sid = response.cookies[rt.gateway.stitcher.cookie_name]
     [row] = await rt.requests.list_for_session(sid)
     assert row["query"] and Intent.TEMPLATE_INJECTION in json.loads(row["intents_json"])
+
+
+async def test_strict_waf_canonicalizes_json_unicode_escapes(rt, client):
+    # Encoded '{{7*7}}' as JSON \uXXXX escapes should be decoded and blocked in strict mode.
+    raw_body = b'{"template":"\\u007b\\u007b7*7\\u007d\\u007d"}'
+    headers = {"Content-Type": "application/json"}
+
+    rt.scenario.gateway.waf = WafCfg(mode="balanced")
+    bal_resp = await client.post("/api/v1/reports/render", content=raw_body, headers=headers)
+    assert "x-waf-rule" not in bal_resp.headers
+
+    rt.scenario.gateway.waf = WafCfg(mode="strict")
+    strict_resp = await client.post("/api/v1/reports/render", content=raw_body, headers=headers)
+    assert strict_resp.status_code == 403
+    assert strict_resp.headers["x-waf-rule"] == "W202"

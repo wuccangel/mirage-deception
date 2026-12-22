@@ -13,7 +13,7 @@ log = logging.getLogger("mirage.telemetry")
 
 
 class EventSink:
-    def __init__(self, bus: EventBus, repo: EventRepo, batch_size: int = 100) -> None:
+    def __init__(self, bus: EventBus, repo: EventRepo, batch_size: int = 250) -> None:
         self._bus = bus
         self._repo = repo
         self._batch_size = batch_size

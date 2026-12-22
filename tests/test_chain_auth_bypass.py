@@ -206,3 +206,61 @@ async def test_auth_bypass_host_reflection_otp_canary_and_hwkey_ceiling(rt):
     assert r4_2.stage == "R4"
     prog = await progress.get(rec.session_id, "auth_bypass")
     assert prog is not None and prog.stage == "R4" and prog.attempts >= 1
+
+
+async def test_auth_bypass_otp_rate_limiting_and_challenge_reset(rt):
+    rec, world, shaper, _progress, orch = await _setup(
+        rt, sid="sess-auth-rl", min_attempts={"R1": 1, "R2": 2}
+    )
+    viewer = world.base.first_user_with_role("viewer")
+    assert viewer is not None
+
+    # First 4 invalid OTP guesses return 400; 5th locks the challenge with 429 + Retry-After
+    for idx in range(4):
+        res = await _call_auth(
+            orch,
+            rec,
+            world,
+            shaper,
+            path="/api/v1/auth/verify-otp",
+            payload={"email": viewer.email, "otp": f"00000{idx}"},
+        )
+        assert res.response is not None and res.response.status == 400
+
+    locked = await _call_auth(
+        orch,
+        rec,
+        world,
+        shaper,
+        path="/api/v1/auth/verify-otp",
+        payload={"email": viewer.email, "otp": "000009"},
+    )
+    assert locked.response is not None and locked.response.status == 429
+    assert locked.response.headers.get("Retry-After") == "60"
+    assert json.loads(locked.response.body)["error"]["code"] == "otp_rate_limited"
+
+    # Subsequent attempts stay rate-limited until a new forgot-password challenge is requested
+    still_locked = await _call_auth(
+        orch,
+        rec,
+        world,
+        shaper,
+        path="/api/v1/auth/verify-otp",
+        payload={"email": viewer.email, "otp": "111111"},
+    )
+    assert still_locked.response is not None and still_locked.response.status == 429
+
+    refreshed = await _call_auth(
+        orch, rec, world, shaper, path="/api/v1/auth/forgot-password", payload={"email": viewer.email}
+    )
+    assert refreshed.response is not None and refreshed.response.status == 200
+
+    after_reset = await _call_auth(
+        orch,
+        rec,
+        world,
+        shaper,
+        path="/api/v1/auth/verify-otp",
+        payload={"email": viewer.email, "otp": "222222"},
+    )
+    assert after_reset.response is not None and after_reset.response.status == 400

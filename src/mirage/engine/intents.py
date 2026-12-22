@@ -209,9 +209,42 @@ def _is_cross_origin_read_or_preflight(req: RequestInfo) -> bool:
     return bool(origin_host and (not target_host or origin_host != target_host))
 
 
+def _extract_json_strings(raw: str, *, max_depth: int = 16, max_chars: int = 16384) -> str:
+    """Safely decode JSON string leaves (including \\uXXXX escapes) with strict bounds."""
+    stripped = raw.lstrip()
+    if not stripped.startswith(("{", "[")) or len(stripped) > 65536:
+        return ""
+    try:
+        parsed = json.loads(stripped)
+    except (ValueError, RecursionError):
+        return ""
+    parts: list[str] = []
+    total = 0
+    stack: list[tuple[object, int]] = [(parsed, 0)]
+    while stack and total < max_chars:
+        node, depth = stack.pop()
+        if depth > max_depth:
+            continue
+        if isinstance(node, str):
+            chunk = node[: max_chars - total]
+            parts.append(chunk)
+            total += len(chunk)
+        elif isinstance(node, dict):
+            for k, v in node.items():
+                if isinstance(k, str):
+                    stack.append((k, depth + 1))
+                stack.append((v, depth + 1))
+        elif isinstance(node, list):
+            for item in node:
+                stack.append((item, depth + 1))
+    return "\n".join(parts)
+
+
 def classify_intents(
     req: RequestInfo,
     canary_hits: list[str] | None = None,
+    *,
+    decode_json_strings: bool = False,
 ) -> list[tuple[Intent, float]]:
     """Return sorted list of ``(Intent, confidence)`` pairs."""
     scores: dict[Intent, float] = {}
@@ -224,6 +257,10 @@ def classify_intents(
     query_dec = decode_layers(req.query, plus=True)
     is_form = "application/x-www-form-urlencoded" in req.headers.get("content-type", "").lower()
     body_dec = decode_layers(req.body_text, plus=is_form) if req.body else ""
+    if decode_json_strings and req.body:
+        extra_json = _extract_json_strings(req.body_text)
+        if extra_json:
+            body_dec = f"{body_dec}\n{extra_json}"
     combined = f"{path_dec}\n{query_dec}\n{body_dec}"
     path_low = path_dec.lower()
 

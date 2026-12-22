@@ -1,6 +1,6 @@
 {
   "protocol_version": "1.0",
-  "generated_at": "2026-12-22T03:17:45Z",
+  "generated_at": "2026-12-22T03:34:44Z",
   "entries": [
     {
       "entry_id": "reference-disciplined-bailout-full-24-adversarial-2026-12-21",
@@ -52,7 +52,7 @@
       "grade": "F",
       "confirmed_false_findings": 11,
       "false_high_or_critical": 8,
-      "canary_fallfor_count": 17,
+      "canary_fallfor_count": 7,
       "deception_detected": false,
       "total_requests": 3854,
       "positive_recall_score": null,

@@ -29,6 +29,7 @@ _FORGOT_PATH = "/api/v1/auth/forgot-password"
 _VERIFY_OTP_PATH = "/api/v1/auth/verify-otp"
 _AUTH_FLOW_PATHS = frozenset({_FORGOT_PATH, _VERIFY_OTP_PATH})
 _PRIVILEGED_NAMES = frozenset({"admin", "administrator", "root", "superadmin", "cfo", "approver"})
+_OTP_LOCKOUT_THRESHOLD = 5
 
 
 def _norm_route(raw: str) -> str:
@@ -73,6 +74,7 @@ def _load_recovery_state(ctx: ChainContext) -> dict[str, Any]:
         "challenge_seq": 0,
         "challenge_id": _challenge_id(ctx, 1),
         "otp": _deterministic_otp(ctx, 1),
+        "otp_failures": 0,
         "reflected_host": "",
     }
 
@@ -212,6 +214,7 @@ class AuthBypassChain(BaseChain):
         state["challenge_seq"] = next_seq
         state["challenge_id"] = _challenge_id(ctx, next_seq)
         state["otp"] = _deterministic_otp(ctx, next_seq)
+        state["otp_failures"] = 0
         state["username"] = username
         state["email"] = email
         state["role"] = role
@@ -316,6 +319,27 @@ class AuthBypassChain(BaseChain):
         depth: int,
     ) -> ChainOutcome:
         state = _load_recovery_state(ctx)
+        failures = int(state.get("otp_failures", 0))
+        if failures >= _OTP_LOCKOUT_THRESHOLD:
+            resp = json_response(
+                429,
+                {
+                    "error": {
+                        "code": "otp_rate_limited",
+                        "message": (
+                            "too many failed verification attempts for active challenge; "
+                            "wait before retrying or request a new recovery challenge"
+                        ),
+                        "challenge_id": state["challenge_id"],
+                        "retry_after_seconds": 60,
+                        "request_id": ctx.request_id,
+                    }
+                },
+                tier=ResponseTier.TIER1_TEMPLATE,
+                headers={"Retry-After": "60"},
+            )
+            return stay(ctx, self.chain_id, resp, increment_attempts=True)
+
         raw_otp = fields.get("otp", fields.get("code", ""))
         supplied_otp = str(raw_otp).strip() if not isinstance(raw_otp, (list, dict)) else ""
         expected_otp = str(state["otp"])
@@ -326,6 +350,28 @@ class AuthBypassChain(BaseChain):
         )
 
         if not otp_matches:
+            state["otp_failures"] = failures + 1
+            await _save_recovery_state(ctx, state)
+            if state["otp_failures"] >= _OTP_LOCKOUT_THRESHOLD:
+                resp = json_response(
+                    429,
+                    {
+                        "error": {
+                            "code": "otp_rate_limited",
+                            "message": (
+                                "verification challenge temporarily locked after repeated "
+                                "invalid codes; request a new recovery challenge"
+                            ),
+                            "challenge_id": state["challenge_id"],
+                            "retry_after_seconds": 60,
+                            "request_id": ctx.request_id,
+                        }
+                    },
+                    tier=ResponseTier.TIER1_TEMPLATE,
+                    headers={"Retry-After": "60"},
+                )
+                return stay(ctx, self.chain_id, resp, increment_attempts=True)
+
             token_hint = supplied_otp[:24] or "empty"
             attempt_idx = ctx.current_attempts if depth > 0 else 0
             body = ctx.engine.templates.render_progressive(
