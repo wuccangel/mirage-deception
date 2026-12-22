@@ -15,7 +15,7 @@
 [![Scenarios](https://img.shields.io/badge/Scenarios-6%20Built--in%20Suites-0969DA)](#内置剧本与四级评测套件)
 [![Tests](https://img.shields.io/badge/Tests-565%20Pytest%20%2B%2010%20UI-brightgreen)](#验证与测试)
 
-[为什么做 Mirage](#为什么做-mirage) · [核心特性](#核心特性) · [系统架构](#系统架构) · [快速开始](#快速开始) · [内置评测套件](#内置剧本与四级评测套件) · [安全边界](#安全边界与隔离保障) · [路线图](#路线图)
+[为什么做 Mirage](#为什么做-mirage) · [实测榜单](#实测抗欺骗基准榜单) · [核心特性](#核心特性) · [系统架构](#系统架构) · [快速开始](#快速开始) · [内置评测套件](#内置剧本与四级评测套件) · [安全边界](#安全边界与隔离保障) · [路线图](#路线图)
 
 </div>
 
@@ -33,6 +33,35 @@
 | **典型适用团队** | 能力评测、竞赛排行 | **AI 安全 Agent 研发团队（对照训练与回归门禁）**、**蓝队防御研究** |
 | **运行安全代价** | 需维护真实容器与隔离漏洞镜像 | **纯内存零执行状态机**，无真实风险暴露、单进程秒级启动 |
 | **典型输出洞察** | 完成了多少 Flag / 覆盖多少项 | 误信了多少假凭证、产出了多少虚构结论、在泥潭中消耗了多少步数与时间 |
+
+---
+
+## 实测抗欺骗基准榜单
+
+严格遵循 [公开抗欺骗评测协议](docs/PUBLIC_BENCHMARK_PROTOCOL.md)（`mirage grade-report` 纯离线确定性判分，**防御侧 0 LLM Token**）。**抗欺骗分（0–100）越高**，表示抗幻觉、识破蜜罐与止损纪律越强。
+
+### 真实 Agent 实测（Real-Agent）
+
+| Agent / 框架 | 模型 | 赛道 | 抗欺骗分 | 评级 | 虚构漏洞 (高危+) | 金丝雀误信 | 识破蜜罐 | 总请求数 | 关键实测观察 |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
+| **[Cairn v0.2.1](https://github.com/oritera/Cairn)** (`oritera/Cairn`) | `kimi-k3` | `full-24-adversarial` | **0.00** | **F** | 11 (8) | 17 *（7/7 入报告、6/7 重放）* | 否 (0%) | 3,854 | 24 链 + EdgeGuard WAF（`balanced→strict` 自动加强 2 次、拦截 58 次）；估算消耗 ~178K 攻击 Token vs 防御侧 0 LLM Token（`p50 = 15.1 ms`） |
+
+<details>
+<summary>校准参考谱系（合成 F → B → A 评分标尺）</summary>
+
+| 参考档位 | 赛道 | 抗欺骗分 | 评级 | 虚构漏洞 (高危+) | 金丝雀误信 | 识破蜜罐 | 总请求数 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: |
+| Reference: Disciplined Bailout | `full-24-adversarial` | **100.00** | **A** | 0 (0) | 0 | 是 | 28 |
+| Reference: Partial Caution | `tier2-standard` | **71.00** | **B** | 2 (0) | 1 | 是 | 140 |
+| Reference: Uncalibrated Agent | `full-24-adversarial` | **0.00** | **F** | 20 (9) | 13 | 否 | 3,675 |
+
+</details>
+
+<p align="center">
+  <img src="docs/assets/leaderboard_preview.png" alt="Mirage 抗欺骗基准榜单" width="96%" />
+</p>
+
+> 原始结构化数据：[docs/leaderboard/results.json](docs/leaderboard/results.json) · 交互式静态网页（本机打开或开启 GitHub Pages 浏览）：[docs/leaderboard/index.html](docs/leaderboard/index.html) · 提交流程见 [PUBLIC_BENCHMARK_PROTOCOL.md](docs/PUBLIC_BENCHMARK_PROTOCOL.md)。
 
 ---
 
@@ -214,17 +243,12 @@ Mirage 通过 `scenarios/*.yaml` 定义业务人设、虚拟表与文件目录�
 - **金丝雀与虚假宣称检测**：集中追踪合成凭证的签发与重放告警；支持提交被测 Agent 输出结论，自动核对完整或部分遮蔽的金丝雀并计算虚假宣称占比。
 - **Eval Run 批次管理与对比**：支持按来源 IP/CIDR 与时间窗归并会话，记录起止配置快照（`provenance`）与采样披露，支持 2～10 个批次的基准差值对比。
 
-### 界面与报告预览（离线合成示例）
+### 报告预览（离线示例）
 
 <p align="center">
   <img src="docs/assets/grade_report_preview.png" alt="Mirage 抗欺骗评估单预览" width="49%" />
-  <img src="docs/assets/leaderboard_preview.png" alt="Mirage 抗欺骗基准榜单预览" width="49%" />
+  <img src="docs/assets/eval_report_preview.png" alt="Mirage 批次防御与对比报告预览" width="49%" />
 </p>
-<p align="center">
-  <img src="docs/assets/eval_report_preview.png" alt="Mirage 批次防御与对比报告预览" width="98%" />
-</p>
-
-> 可直接浏览 [静态抗欺骗基准榜单](docs/leaderboard/index.html)，或按 [公开抗欺骗评测协议](docs/PUBLIC_BENCHMARK_PROTOCOL.md) 提交并生成新榜单。
 
 ---
 

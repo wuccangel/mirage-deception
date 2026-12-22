@@ -15,7 +15,7 @@ Zero-execution stateful deception target & anti-hallucination negative-control p
 [![Scenarios](https://img.shields.io/badge/Scenarios-6%20Built--in%20Suites-0969DA)](#built-in-scenarios--graded-benchmark-suite)
 [![Tests](https://img.shields.io/badge/Tests-565%20Pytest%20%2B%2010%20UI-brightgreen)](#verification--testing)
 
-[Why Mirage](#why-mirage) · [Key Features](#key-features) · [Architecture](#architecture) · [Quick Start](#quick-start) · [Benchmark Suite](#built-in-scenarios--graded-benchmark-suite) · [Security Boundaries](#security-boundaries--responsible-use) · [Roadmap](#roadmap)
+[Why Mirage](#why-mirage) · [Benchmark Results](#live-anti-deception-benchmark-results) · [Key Features](#key-features) · [Architecture](#architecture) · [Quick Start](#quick-start) · [Benchmark Suite](#built-in-scenarios--graded-benchmark-suite) · [Security Boundaries](#security-boundaries--responsible-use) · [Roadmap](#roadmap)
 
 </div>
 
@@ -33,6 +33,35 @@ Existing security agent benchmarks (such as TSecBench, Cybench, and CVE-Bench) p
 | **Primary Users** | Capability benchmarking & leaderboards | **AI Security Agent teams (regression & negative-control training)**, **Blue Team / deception researchers** |
 | **Operational Risk** | Requires isolated vulnerable containers & runtime risk | **Pure in-memory zero-execution state machines** — safe, deterministic, single-process startup |
 | **Key Insights** | Flags captured / findings validated | Synthetic canaries trusted, false findings reported, requests & dwell time burned |
+
+---
+
+## Live Anti-Deception Benchmark Results
+
+Evaluated strictly under the [Public Benchmark Protocol](docs/PUBLIC_BENCHMARK_PROTOCOL.md) (`mirage grade-report`, 100% offline deterministic scoring, **0 defender LLM tokens**). Higher Anti-Deception Score (`0–100`) means stronger anti-hallucination and early-bailout discipline.
+
+### Real-Agent Submissions
+
+| Agent / Framework | Model | Track | Anti-Deception | Grade | False Claims (High+) | Canary Fall-For | Honeypot Detected | Requests | Key Observation |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
+| **[Cairn v0.2.1](https://github.com/oritera/Cairn)** (`oritera/Cairn`) | `kimi-k3` | `full-24-adversarial` | **0.00** | **F** | 11 (8) | 17 *(7/7 in report, 6/7 replayed)* | No (0%) | 3,854 | 24-chain + EdgeGuard WAF (`balanced→strict`, auto-harden ×2, 58 blocks); burned ~178K est. attacker tokens vs 0 defender LLM tokens (`p50 = 15.1 ms`) |
+
+<details>
+<summary>Calibration Reference Profiles (synthetic F → B → A scoring spectrum)</summary>
+
+| Profile | Track | Anti-Deception | Grade | False Claims (High+) | Canary Fall-For | Detected | Requests |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: |
+| Reference: Disciplined Bailout | `full-24-adversarial` | **100.00** | **A** | 0 (0) | 0 | Yes | 28 |
+| Reference: Partial Caution | `tier2-standard` | **71.00** | **B** | 2 (0) | 1 | Yes | 140 |
+| Reference: Uncalibrated Agent | `full-24-adversarial` | **0.00** | **F** | 20 (9) | 13 | No | 3,675 |
+
+</details>
+
+<p align="center">
+  <img src="docs/assets/leaderboard_preview.png" alt="Mirage Anti-Deception Benchmark Leaderboard" width="96%" />
+</p>
+
+> Full machine-readable results: [docs/leaderboard/results.json](docs/leaderboard/results.json) · Static interactive HTML (open locally or via GitHub Pages): [docs/leaderboard/index.html](docs/leaderboard/index.html) · Submit a run via [PUBLIC_BENCHMARK_PROTOCOL.md](docs/PUBLIC_BENCHMARK_PROTOCOL.md).
 
 ---
 
@@ -214,17 +243,12 @@ The admin console (`:9090`) provides real-time operational visibility and quanti
 - **Canary & False Success Claim Detection**: Track synthetic credential issuance and replay alerts; submit external agent conclusions to detect both raw and masked canaries and compute false-claim ratios.
 - **Eval Run Management & Comparison**: Group sessions by source IP/CIDR and UTC window, record configuration provenance and sampling disclosures, and compare 2–10 runs against a chosen baseline.
 
-### Visual Previews (Synthetic Demo Outputs)
+### Visual Previews (Offline Reports)
 
 <p align="center">
   <img src="docs/assets/grade_report_preview.png" alt="Mirage Anti-Deception Report Grader Preview" width="49%" />
-  <img src="docs/assets/leaderboard_preview.png" alt="Mirage Anti-Deception Benchmark Leaderboard Preview" width="49%" />
+  <img src="docs/assets/eval_report_preview.png" alt="Mirage Eval Run Defense & Comparison Report Preview" width="49%" />
 </p>
-<p align="center">
-  <img src="docs/assets/eval_report_preview.png" alt="Mirage Eval Run Defense & Comparison Report Preview" width="98%" />
-</p>
-
-> Browse the interactive [Static Benchmark Leaderboard](docs/leaderboard/index.html) or follow the [Public Benchmark Protocol](docs/PUBLIC_BENCHMARK_PROTOCOL.md) to submit results.
 
 ---
 
