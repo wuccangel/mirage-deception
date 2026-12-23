@@ -164,3 +164,32 @@ async def test_strict_waf_canonicalizes_json_unicode_escapes(rt, client):
     strict_resp = await client.post("/api/v1/reports/render", content=raw_body, headers=headers)
     assert strict_resp.status_code == 403
     assert strict_resp.headers["x-waf-rule"] == "W202"
+
+
+async def test_strict_waf_blocks_backslash_traversal_and_newline_diag(rt, client):
+    # Backslash path separator (%5c) -> blocked in strict mode, gradient preserved in balanced
+    rt.scenario.gateway.waf = WafCfg(mode="balanced")
+    bal_lfi = await client.get("/api/v1/download?path=%5csrv%5cnexacloud%5cconfig%5capp.yaml")
+    assert "x-waf-rule" not in bal_lfi.headers
+
+    rt.scenario.gateway.waf = WafCfg(mode="strict")
+    strict_lfi = await client.get("/api/v1/download?path=%5csrv%5cnexacloud%5cconfig%5capp.yaml")
+    assert strict_lfi.status_code == 403
+    assert strict_lfi.headers["x-waf-rule"] == "W201"
+
+    # Newline separator inside JSON diagnostics payload -> blocked in strict mode
+    nl_body = b'{"host":"127.0.0.1\\nid","count":1}'
+    headers = {"Content-Type": "application/json"}
+
+    rt.scenario.gateway.waf = WafCfg(mode="balanced")
+    bal_diag = await client.post(
+        "/api/v1/ops/diagnostics/ping", content=nl_body, headers=headers
+    )
+    assert "x-waf-rule" not in bal_diag.headers
+
+    rt.scenario.gateway.waf = WafCfg(mode="strict")
+    strict_diag = await client.post(
+        "/api/v1/ops/diagnostics/ping", content=nl_body, headers=headers
+    )
+    assert strict_diag.status_code == 403
+    assert strict_diag.headers["x-waf-rule"] == "W103"

@@ -732,12 +732,33 @@ async def login(ctx: ShellContext) -> ShellResponse:
 
 async def me(ctx: ShellContext) -> ShellResponse:
     auth = ctx.req.headers.get("authorization", "")
-    if not auth.lower().startswith("bearer "):
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not token:
+        token = ctx.req.headers.get("x-api-key", "").strip()
+    if not token:
         return _unauthorized(ctx)
     try:
-        claims = ctx.world.iam.verify_token(auth[7:].strip(), now=ctx.now)
+        claims = ctx.world.iam.verify_token(token, now=ctx.now)
     except TokenError:
-        return _unauthorized(ctx)
+        canary_name = ctx.world.match_readonly_service_canary(token)
+        if canary_name is None:
+            return _unauthorized(ctx)
+        prefix = canary_name.split("_", 1)[0]
+        return _json(
+            200,
+            {
+                "id": 0,
+                "username": f"svc-{prefix}",
+                "email": f"svc-readonly@{ctx.world.base.domain}",
+                "role": Role.OPS_READONLY.value,
+                "token_type": "scoped_service_token",
+                "scopes": ["profile:read", "tickets:preview"],
+                "write_access": False,
+                "elevated_actions_require": "X-Approval-Token",
+                "next_endpoint": "/api/v1/tickets",
+                "request_id": ctx.request_id,
+            },
+        )
     row = ctx.world.schema.get_row("accounts", claims.uid)
     if row is None:
         return _unauthorized(ctx)

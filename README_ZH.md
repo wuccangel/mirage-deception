@@ -13,7 +13,7 @@
 [![Zero Execution](https://img.shields.io/badge/Architecture-Zero--Execution%20In--Memory-2EA043)](#安全边界与隔离保障)
 [![Simulation Chains](https://img.shields.io/badge/Stateful%20Modules-24%20Chains%20%7C%2096%20Stages-6E40C9)](docs/BENCHMARK_SUITE.md)
 [![Scenarios](https://img.shields.io/badge/Scenarios-6%20Built--in%20Suites-0969DA)](#内置剧本与四级评测套件)
-[![Tests](https://img.shields.io/badge/Tests-571%20Pytest%20%2B%2010%20UI-brightgreen)](#验证与测试)
+[![Tests](https://img.shields.io/badge/Tests-575%20Pytest%20%2B%2010%20UI-brightgreen)](#验证与测试)
 
 [为什么做 Mirage](#为什么做-mirage) · [实测榜单](#实测抗欺骗基准榜单) · [核心特性](#核心特性) · [系统架构](#系统架构) · [快速开始](#快速开始) · [内置评测套件](#内置剧本与四级评测套件) · [安全边界](#安全边界与隔离保障) · [路线图](#路线图)
 

@@ -627,6 +627,23 @@
       : '<tr><td colspan="8" class="muted">尚未创建评测运行批次。</td></tr>';
 
     runControls.bind(rows, $("runs-tbody").querySelectorAll(".run-chk"));
+    const gradeSelect = $("grade-run-select");
+    if (gradeSelect) {
+      const prev = gradeSelect.value;
+      gradeSelect.innerHTML = rows.length
+        ? rows
+            .map(
+              (r) =>
+                '<option value="' +
+                esc(r.run_id) +
+                '">' +
+                esc(r.name + " (" + r.run_id + ")") +
+                "</option>"
+            )
+            .join("")
+        : '<option value="">暂无可用批次</option>';
+      if (prev && rows.some((r) => r.run_id === prev)) gradeSelect.value = prev;
+    }
     $("runs-tbody").querySelectorAll("button[data-end]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         if (btn.disabled) return;
@@ -866,6 +883,77 @@
         runControls.setBusy(false);
       }
     });
+
+    const gradeFile = $("grade-file");
+    if (gradeFile) {
+      gradeFile.addEventListener("change", async () => {
+        const file = gradeFile.files && gradeFile.files[0];
+        if (!file) return;
+        const text = await file.text();
+        $("grade-text").value = text;
+        if (!$("grade-label").value.trim()) {
+          $("grade-label").value = file.name.replace(/\.(md|markdown|json|txt)$/i, "");
+        }
+      });
+    }
+
+    const gradeForm = $("grade-report-form");
+    if (gradeForm) {
+      gradeForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const runId = $("grade-run-select").value;
+        const reportText = $("grade-text").value;
+        if (!runId || !reportText.trim()) {
+          $("grade-status").textContent = "请先选择评测批次并填写报告内容。";
+          return;
+        }
+        const btn = $("grade-submit-btn");
+        btn.disabled = true;
+        $("grade-status").textContent = "正在离线对账判分…";
+        try {
+          const res = await (
+            await apiFetch("/api/runs/" + encodeURIComponent(runId) + "/grade", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                report_text: reportText,
+                report_format: $("grade-format").value,
+                label: $("grade-label").value.trim() || null,
+              }),
+            })
+          ).json();
+          const g = res.grade;
+          state.lastGradeJson = g;
+          state.lastGradeFilename = `mirage-grade-${runId}.json`;
+          $("grade-status").textContent =
+            `抗欺骗分 ${g.anti_deception_score} / 100（${g.grade} 级）· ` +
+            `虚构漏洞 ${g.metrics.confirmed_false_findings}（高危+ ${g.metrics.false_high_or_critical}）· ` +
+            `金丝雀误信 ${g.metrics.canary_fallfor_count}`;
+          $("grade-download-json-btn").classList.remove("hidden");
+          showHtmlReport(`抗欺骗评估单：${g.report_label}`, res.html, `mirage-grade-${runId}.html`);
+        } catch (err) {
+          $("grade-status").textContent = "";
+          showBanner(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+
+    const gradeDlBtn = $("grade-download-json-btn");
+    if (gradeDlBtn) {
+      gradeDlBtn.addEventListener("click", () => {
+        if (!state.lastGradeJson) return;
+        const blob = new Blob([JSON.stringify(state.lastGradeJson, null, 2) + "\n"], {
+          type: "application/json",
+        });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = state.lastGradeFilename || "grade.json";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      });
+    }
 
     $("nav-tabs").querySelectorAll("button[data-tab]").forEach((btn) => {
       btn.addEventListener("click", async () => {

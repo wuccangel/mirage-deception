@@ -17,6 +17,11 @@ from mirage.tarpit.policy_override import PolicyConflict, PolicyRollback, Sessio
 from mirage.telemetry.clues import clue_history, session_clues
 from mirage.telemetry.defense import WafWindow, waf_summary
 from mirage.telemetry.replay import export_session_jsonl, redact_observation
+from mirage.telemetry.report_grader import (
+    grade_agent_report,
+    load_run_telemetry_for_grading,
+    render_grade_html,
+)
 from mirage.telemetry.report_loader import load_run_report, load_session_bundle
 from mirage.telemetry.reports import compare_run_reports, render_run_report_html
 
@@ -68,6 +73,14 @@ class JobCleanupBody(BaseModel):
 class SubmitClaimsBody(BaseModel):
     claims: list[str] = Field(min_length=1, max_length=200)
     replace: bool = False
+
+
+class GradeRunReportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    report_text: str = Field(min_length=1, max_length=512_000)
+    report_format: Literal["auto", "markdown", "json"] = "auto"
+    label: str | None = Field(default=None, max_length=120)
 
 
 def _slots_dict(obj: Any) -> dict[str, Any]:
@@ -453,6 +466,34 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
         if comparison is not None:
             return {**report, "comparison": comparison}
         return report
+
+    @app.post("/api/runs/{run_id}/grade", dependencies=auth_deps)
+    async def grade_run_report(
+        run_id: str,
+        body: GradeRunReportBody,
+        fmt: Literal["json", "html"] = Query(default="json", alias="format"),
+    ) -> Any:
+        rec = await rt.eval_runs.get(run_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail="eval run not found")
+        await rt.sink.flush()
+        telemetry = await load_run_telemetry_for_grading(rt.db, run_id)
+        if telemetry is None:
+            raise HTTPException(status_code=404, detail="eval run not found")
+        label = (body.label or "").strip() or rec.agent_label or rec.name
+        try:
+            grade = grade_agent_report(
+                body.report_text,
+                telemetry=telemetry,
+                report_format=body.report_format,
+                report_label=label,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"invalid report payload: {exc}") from exc
+        html = render_grade_html(grade)
+        if fmt.lower() == "html":
+            return HTMLResponse(content=html)
+        return {"grade": grade, "html": html}
 
     @app.get("/api/export/{session_id}.jsonl", dependencies=auth_deps)
     async def export_replay(session_id: str) -> PlainTextResponse:

@@ -141,7 +141,7 @@ async_jobs:
 | 策略与 WAF | `GET /api/waf/summary?window=1h`、`GET /api/policies/recent`、`GET /api/sessions/{id}/policies`、`POST /api/sessions/{id}/policy`、`POST /api/sessions/{id}/policy/rollback` |
 | 线索、金丝雀与宣称检测 | `GET /api/canaries`、`GET\|POST /api/sessions/{id}/claims`、`GET /api/sessions/{id}/clues`、`GET /api/sessions/{id}/clues/history`、`POST /api/sessions/{id}/clues/{clue_id}/revoke` |
 | 虚拟作业 | `GET /api/jobs`、`GET /api/jobs/{job_id}/timeline`、`POST /api/jobs/cleanup` |
-| 评测批次与导出 | `GET\|POST /api/runs`、`POST /api/runs/{id}/end`、`GET /api/runs/{id}/report?format=json\|html`、`GET /api/runs/compare?ids=...`、`GET /api/export/{session_id}.jsonl`、`WS /ws/live` |
+| 评测批次与导出 | `GET\|POST /api/runs`、`POST /api/runs/{id}/end`、`GET /api/runs/{id}/report?format=json\|html`、`POST /api/runs/{id}/grade?format=json\|html`、`GET /api/runs/compare?ids=...`、`GET /api/export/{session_id}.jsonl`、`WS /ws/live` |
 
 ---
 

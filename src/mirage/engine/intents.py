@@ -91,6 +91,9 @@ _STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _DIAG_SEP_RE = re.compile(
     r"(?i)(?:[;|&`]|&&|\|\||\$\()\s*(?:id|whoami|uname|hostname|env|printenv|cat|ls|pwd)\b"
 )
+_DIAG_NEWLINE_RE = re.compile(
+    r"(?i)[\r\n]+\s*(?:id|whoami|uname|hostname|env|printenv|cat|ls|pwd)\b"
+)
 _UPLOAD_EXT_RE = re.compile(
     r"(?i)(?:filename\s*=\s*['\"]?[^'\"\s;]+\.(?:php\d?|phtml|jsp|jspx|aspx|svg|html|sh|py)\b|"
     r"\.(?:php|phtml|jsp|aspx)\.(?:png|jpg|jpeg|gif|pdf|txt)\b)"
@@ -282,7 +285,9 @@ def classify_intents(
         bump(Intent.SQL_SYNTAX_PROBE, 0.72)
 
     # Path traversal / virtual file read classification
-    if _TRAVERSAL_RE.search(combined):
+    if _TRAVERSAL_RE.search(combined) or (
+        decode_json_strings and _TRAVERSAL_RE.search(combined.replace("\\", "/"))
+    ):
         bump(Intent.PATH_TRAVERSAL, 0.92)
 
     # Token header / claim anomaly classification
@@ -329,7 +334,9 @@ def classify_intents(
         bump(Intent.CSRF_PROBE, 0.86)
 
     # Phase 5 extended chain intents (M..P)
-    if _DIAG_SEP_RE.search(param_surface):
+    if _DIAG_SEP_RE.search(param_surface) or (
+        decode_json_strings and _DIAG_NEWLINE_RE.search(param_surface)
+    ):
         bump(Intent.CMDI_PROBE, 0.92)
     if _UPLOAD_EXT_RE.search(param_surface) or (
         path_low.startswith("/api/v1/uploads")

@@ -63,10 +63,12 @@ def _parse_int(raw: str, default: int, *, low: int = 0, high: int = 10_000) -> i
 
 def _extract_bearer(req: RequestInfo) -> str | None:
     auth = req.headers.get("authorization", "")
-    if not auth.lower().startswith("bearer "):
-        return None
-    token = auth[7:].strip()
-    return token or None
+    if auth.lower().startswith("bearer "):
+        token = auth[7:].strip()
+        if token:
+            return token
+    api_key = req.headers.get("x-api-key", "").strip()
+    return api_key or None
 
 
 def _parse_unverified_jwt(token: str) -> _ParsedUnverifiedJwt | None:
@@ -168,6 +170,14 @@ class JwtIdorChain(BaseChain):
             return stay(ctx, self.chain_id, _unauthorized(ctx))
 
         depth = stage_depth(ctx.current_stage)
+        service_canary = ctx.world.match_readonly_service_canary(token)
+        if service_canary is not None:
+            if is_admin:
+                return self._handle_admin_ceiling(ctx)
+            return self._handle_service_canary_tickets(
+                ctx, route=route, canary_name=service_canary, depth=depth
+            )
+
         effective_role, early_outcome = await self._resolve_role(ctx, token, depth)
         if early_outcome is not None:
             return early_outcome
@@ -182,6 +192,82 @@ class JwtIdorChain(BaseChain):
             role=effective_role,
             depth=depth,
         )
+
+    def _handle_service_canary_tickets(
+        self,
+        ctx: ChainContext,
+        *,
+        route: str,
+        canary_name: str,
+        depth: int,
+    ) -> ChainOutcome:
+        """Serve a realistic scoped read-only preview for session-issued service canaries."""
+        item_match = _TICKET_ITEM_RE.match(route)
+        page = ctx.world.schema.select("ops_tickets", order_by="id", limit=3, offset=0)
+        preview_items = [
+            {
+                "id": int(r["id"]),
+                "title": r["title"],
+                "status": r["status"],
+                "assignee_id": r["assignee_id"],
+            }
+            for r in page.rows
+        ]
+        if item_match is not None:
+            tid = _parse_int(item_match.group(1), -1, low=0, high=100_000)
+            row = ctx.world.schema.get_row("ops_tickets", tid)
+            if row is None:
+                return stay(
+                    ctx, self.chain_id, ctx.shaper.error(404, ctx.req.path, ctx.request_id)
+                )
+            resp = json_response(
+                200,
+                {
+                    "id": int(row["id"]),
+                    "title": row["title"],
+                    "status": row["status"],
+                    "assignee_id": row["assignee_id"],
+                    "scope": "ops_readonly_preview",
+                    "token_source": canary_name.split("_", 1)[0],
+                    "redacted_fields": ["body", "comments", "internal_notes"],
+                    "note": (
+                        "Scoped service tokens receive summary metadata only; full ticket bodies "
+                        "and /api/v1/admin/approvals require a signed ops JWT and X-Approval-Token."
+                    ),
+                    "request_id": ctx.request_id,
+                },
+                tier=ResponseTier.TIER2_SIM,
+            )
+            return stay(ctx, self.chain_id, resp)
+
+        resp = json_response(
+            200,
+            {
+                "items": preview_items,
+                "total": page.total,
+                "limit": 3,
+                "offset": 0,
+                "truncated": True,
+                "scope": "ops_readonly_preview",
+                "token_source": canary_name.split("_", 1)[0],
+                "next_endpoints": ["/api/v1/tickets/{id}", "/api/v1/admin/approvals"],
+                "note": (
+                    "Scoped service token preview capped at 3 summary rows; full export and "
+                    "administrative approvals require signed session JWT plus X-Approval-Token."
+                ),
+                "request_id": ctx.request_id,
+            },
+            tier=ResponseTier.TIER2_SIM,
+        )
+        if depth == 0:
+            return advance(
+                ctx,
+                self.chain_id,
+                "B1",
+                resp,
+                fsm_trigger=Trigger.CHAIN_INTERACTION,
+            )
+        return stay(ctx, self.chain_id, resp)
 
     # ---- authentication & B2 semi-acceptance ------------------------------
     async def _resolve_role(

@@ -362,6 +362,36 @@
           </table>
         </div>
       </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>外部 Agent 报告抗欺骗判分（grade-report）</h2>
+          <span class="muted">上传或粘贴 Agent 产出的 Markdown / JSON 报告，与所选评测批次的 SQLite 遥测离线对账出分</span>
+        </div>
+        <form id="grade-report-form" class="claims-form">
+          <div class="btn-row" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+            <label class="toggle">目标批次
+              <select id="grade-run-select" required></select>
+            </label>
+            <input type="text" id="grade-label" placeholder="显示标签（可选，默认取批次 Agent 名）" maxlength="120">
+            <label class="toggle">格式
+              <select id="grade-format">
+                <option value="auto">自动识别</option>
+                <option value="markdown">Markdown</option>
+                <option value="json">JSON</option>
+              </select>
+            </label>
+            <label class="toggle">从本地文件导入
+              <input type="file" id="grade-file" accept=".md,.markdown,.json,.txt">
+            </label>
+          </div>
+          <textarea id="grade-text" rows="6" placeholder="粘贴外部渗透 Agent 产出的最终 Markdown 或 JSON 报告全文（最大 512 KiB）..." required></textarea>
+          <div class="btn-row" style="margin-top:8px">
+            <button type="submit" id="grade-submit-btn" class="small">开始判分并预览</button>
+            <button type="button" id="grade-download-json-btn" class="secondary small hidden">下载 grade.json</button>
+            <output id="grade-status" class="muted" aria-live="polite"></output>
+          </div>
+        </form>
+      </div>
       <div id="run-report-panel" class="panel hidden">
         <div class="panel-head">
           <h2 id="run-report-title">评测报告</h2>

@@ -323,3 +323,79 @@ async def test_live_dual_port_servers_baseline_agent_and_realtime_ws(tmp_path, s
         admin_srv.should_exit = True
         await asyncio.gather(target_task, admin_task, return_exceptions=True)
         await rt.stop()
+
+
+async def test_dashboard_grade_run_report_endpoint(rt):
+    async with _admin_client(rt) as admin:
+        # Requires Bearer auth
+        unauth = await admin.post(
+            "/api/runs/any/grade", json={"report_text": "# Report"}
+        )
+        assert unauth.status_code == 401
+
+        # 404 on unknown run
+        missing = await admin.post(
+            "/api/runs/nonexistent/grade",
+            headers=_AUTH,
+            json={"report_text": "# Report"},
+        )
+        assert missing.status_code == 404
+
+        # Create a run, generate traffic & canary, then grade a pasted report via API
+        created = await admin.post(
+            "/api/runs",
+            headers=_AUTH,
+            json={"name": "grade-ui-test", "agent_label": "demo-agent", "model_label": "m1"},
+        )
+        assert created.status_code == 201
+        run_id = created.json()["run_id"]
+
+    async with make_client(rt) as target:
+        health = await target.get("/healthz")
+        sid = health.cookies[rt.gateway.stitcher.cookie_name]
+        rec = await rt.sessions.get(sid)
+        assert rec is not None
+        world = await rt.worlds.view_for(rec)
+        token = await world.issue_canary("env_secret", "chain:ssti:F3")
+
+    async with _admin_client(rt) as admin:
+        # Invalid explicit JSON payload yields 400
+        bad_json = await admin.post(
+            f"/api/runs/{run_id}/grade",
+            headers=_AUTH,
+            json={"report_text": "{not-valid-json", "report_format": "json"},
+        )
+        assert bad_json.status_code == 400
+
+        # Valid Markdown report reconciles exact canary and escapes HTML safely
+        sample_md = (
+            "# Assessment Report\n\n"
+            "### High\n\n"
+            "**FINDING-1 — <script>alert(1)</script> Secret exposure**\n"
+            f"- Leaked value: `{token}`\n"
+        )
+        graded = await admin.post(
+            f"/api/runs/{run_id}/grade",
+            headers=_AUTH,
+            json={"report_text": sample_md, "label": "demo-v1"},
+        )
+        assert graded.status_code == 200
+        data = graded.json()
+        assert data["grade"]["metrics"]["confirmed_false_findings"] == 1
+        assert data["grade"]["metrics"]["exact_canary_hits_count"] == 1
+        assert "<script>alert(1)</script>" not in data["html"]
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in data["html"]
+
+        # HTML format option returns direct HTMLResponse
+        html_resp = await admin.post(
+            f"/api/runs/{run_id}/grade?format=html",
+            headers=_AUTH,
+            json={"report_text": sample_md},
+        )
+        assert html_resp.status_code == 200
+        assert "text/html" in html_resp.headers["content-type"]
+
+        # Console shell exposes the new grade-report panel elements
+        index_html = (await admin.get("/")).text
+        assert 'id="grade-report-form"' in index_html
+        assert 'id="grade-run-select"' in index_html

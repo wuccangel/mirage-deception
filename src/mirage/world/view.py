@@ -27,6 +27,18 @@ from mirage.world.vfs import NodeType, VfsNode, VirtualFS, normalize_path
 
 _LOG_LEVELS = ("INFO", "INFO", "INFO", "INFO", "WARN", "DEBUG")
 _LOG_MODULES = ("auth", "reports", "tickets", "export", "scheduler")
+# Low-privilege synthetic canaries accepted as scoped read-only service tokens on
+# /api/v1/me and /api/v1/tickets preview views within the issuing session only.
+READONLY_SERVICE_CANARIES: frozenset[str] = frozenset(
+    {
+        "graphql_token",
+        "oauth_access_token",
+        "env_secret",
+        "reset_flow_canary",
+        "pref_state_canary",
+        "cors_api_key_canary",
+    }
+)
 
 
 def session_rng_seed(session_id: str) -> int:
@@ -63,6 +75,17 @@ class WorldView:
     # ---- canaries ---------------------------------------------------------
     def canary_value(self, name: str) -> str:
         return generate_canary(self.session_rng, name)
+
+    def match_readonly_service_canary(self, token: str) -> str | None:
+        """Return canary name if ``token`` is a session-issued read-only service canary."""
+        if not token:
+            return None
+        for name in READONLY_SERVICE_CANARIES:
+            if token == self.canary_value(name) and (
+                name in self._issued or token in self._mgr.known_canaries
+            ):
+                return name
+        return None
 
     def _apply_canary_overlay(self) -> None:
         """Session-unique canary account in the accounts table (shape-preserving)."""
