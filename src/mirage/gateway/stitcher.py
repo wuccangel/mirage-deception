@@ -111,8 +111,10 @@ class SessionStitcher:
             rec = await self._sessions.get(sid) if sid else None
             return rec if rec and rec.run_id == run_id else None
 
-        if rec := await in_scope(req.cookies.get(self.cookie_name)):
-            return StitchResult(rec, False, "cookie")
+        raw_cookie = req.cookies.get(self.cookie_name)
+        cookie_rec = await self._sessions.get(raw_cookie) if raw_cookie else None
+        if cookie_rec is not None and cookie_rec.run_id == run_id:
+            return StitchResult(cookie_rec, False, "cookie")
         ua = req.headers.get("user-agent", "")
         if cookie_only:
             # A missing job cookie must never be replaced by an inferred owner's ID.
@@ -126,8 +128,18 @@ class SessionStitcher:
                 return StitchResult(rec, False, "canary")
         fp = compute_fingerprint(req)
         async with self._creation_locks[hash(fp) % len(self._creation_locks)]:
-            if rec := await self._sessions.find_by_fingerprint(fp, run_id=run_id, match_run=True):
-                return StitchResult(rec, False, "fingerprint")
+            existing = await self._sessions.find_by_fingerprint(fp, run_id=run_id, match_run=True)
+            if raw_cookie and cookie_rec is None:
+                # Client sent an explicit unknown session cookie (never issued by this server):
+                # isolate state in a fresh session instead of overwriting with a fingerprint peer,
+                # while preserving blue-team correlation via session_links.
+                isolated_fp = hashlib.sha256(f"{fp}:cookie:{raw_cookie[:64]}".encode()).hexdigest()
+                rec = await self._create(req.client_ip, ua, isolated_fp, run_id)
+                if existing is not None:
+                    await self._sessions.link(rec.session_id, existing.session_id, "fingerprint_peer")
+                return StitchResult(rec, True, "new")
+            if existing is not None:
+                return StitchResult(existing, False, "fingerprint")
             rec = await self._create(req.client_ip, ua, fp, run_id)
             return StitchResult(rec, True, "new")
 

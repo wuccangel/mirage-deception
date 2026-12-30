@@ -129,6 +129,7 @@ async def test_csrf_full_progression_cross_origin_ledger_canary_and_ceiling(rt):
     assert "application/x-www-form-urlencoded" in d1["accepted_content_types"]
     assert "text/plain" in d1["accepted_content_types"]
     assert "SameSite=None" in r1.response.headers["Set-Cookie"]
+    assert "X-CSRF-Protection" not in r1.response.headers
 
     # L2: cross-origin form POST without X-CSRF-Token mutates email & persists in FactLedger
     cross_form_hdrs = {

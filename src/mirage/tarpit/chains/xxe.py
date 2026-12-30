@@ -34,7 +34,7 @@ from mirage.world.fsm import Trigger
 from mirage.world.vfs import VfsIsDirectory, VfsNotFound, normalize_path
 
 _IMPORT_PATH = "/api/v1/reports/import"
-_PARSER_NAME = "BillingXMLParser/2.1"
+_PARSER_NAME = "libxml-ingest/2.9"
 
 _SYSTEM_ENTITY_RE = re.compile(
     r"""<!ENTITY\s+(?:%\s+)?([A-Za-z_][\w.-]*)\s+"""

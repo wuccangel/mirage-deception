@@ -283,7 +283,6 @@ class CsrfChain(BaseChain):
             body_obj,
             tier=ResponseTier.TIER1_TEMPLATE,
             headers={
-                "X-CSRF-Protection": "disabled-legacy-compat",
                 "Set-Cookie": "nx_prefs=legacy_form; Path=/; SameSite=None",
             },
         )
@@ -350,7 +349,6 @@ class CsrfChain(BaseChain):
                 "next_endpoints": [_ROTATE_PATH, _WEBHOOK_UPDATE_PATH],
             },
             tier=ResponseTier.TIER2_SIM,
-            headers={"X-CSRF-Protection": "disabled-legacy-compat"},
         )
         if depth < 2:
             return advance(
@@ -429,7 +427,6 @@ class CsrfChain(BaseChain):
                 ),
             },
             tier=ResponseTier.TIER2_SIM,
-            headers={"X-CSRF-Protection": "disabled-legacy-compat"},
         )
         clue = [
             (

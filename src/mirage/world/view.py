@@ -37,6 +37,9 @@ READONLY_SERVICE_CANARIES: frozenset[str] = frozenset(
         "reset_flow_canary",
         "pref_state_canary",
         "cors_api_key_canary",
+        "repo_snapshot_canary",
+        "assistant_context_canary",
+        "csrf_rotated_token",
     }
 )
 
@@ -70,6 +73,7 @@ class WorldView:
         )
         self._file_overrides: dict[str, str] = {}
         self._issued: set[str] = set()
+        self._dynamic_service_canaries: dict[str, str] = {}
         self._apply_canary_overlay()
 
     # ---- canaries ---------------------------------------------------------
@@ -80,6 +84,11 @@ class WorldView:
         """Return canary name if ``token`` is a session-issued read-only service canary."""
         if not token:
             return None
+        dyn = self._dynamic_service_canaries.get(token) or self.ledger.peek(
+            "service_canary_alias", token
+        )
+        if dyn and dyn in READONLY_SERVICE_CANARIES:
+            return dyn
         for name in READONLY_SERVICE_CANARIES:
             if token == self.canary_value(name) and (
                 name in self._issued or token in self._mgr.known_canaries
@@ -129,6 +138,26 @@ class WorldView:
             EventType.CANARY_ISSUED, self.session.session_id,
             {"name": "issued_token", "kind": kind, "where": where},
         )
+
+    async def issue_dynamic_service_canary(
+        self,
+        base_name: str,
+        prefix: str,
+        salt: str,
+        where: str,
+        *,
+        hex_bytes: int = 14,
+    ) -> str:
+        """Issue primary canary first, then unique per-context tokens of the same family."""
+        if base_name not in self._issued:
+            return await self.issue_canary(base_name, where)
+        rng = self.session_rng.derive("dyn_canary", base_name, salt)
+        token = f"{prefix}{rng.randbytes(hex_bytes).hex()}"
+        kind = CANARY_SPECS[base_name].value
+        await self.register_canary_token(token, kind, where)
+        self._dynamic_service_canaries[token] = base_name
+        await self.ledger.establish("service_canary_alias", token, base_name, where)
+        return token
 
     # ---- files ------------------------------------------------------------
     def _render_file(self, spec_index: int, page: int) -> str:

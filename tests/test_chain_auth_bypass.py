@@ -264,3 +264,55 @@ async def test_auth_bypass_otp_rate_limiting_and_challenge_reset(rt):
         payload={"email": viewer.email, "otp": "222222"},
     )
     assert after_reset.response is not None and after_reset.response.status == 400
+
+
+async def test_auth_bypass_distinct_reset_tokens_across_challenges(rt):
+    rec, world, shaper, _progress, orch = await _setup(
+        rt, sid="sess-auth-distinct", min_attempts={"R1": 1, "R2": 1}
+    )
+    viewer = world.base.first_user_with_role("viewer")
+    assert viewer is not None
+
+    # First recovery flow
+    await _call_auth(orch, rec, world, shaper, payload={"email": viewer.email})
+    r2a = await _call_auth(
+        orch,
+        rec,
+        world,
+        shaper,
+        payload={"email": viewer.email},
+        headers={"x-forwarded-host": "recovery.partner-check.local"},
+    )
+    otp_a = json.loads(r2a.response.body)["otp_state"]["debug_echo"]
+    r3a = await _call_auth(
+        orch,
+        rec,
+        world,
+        shaper,
+        path="/api/v1/auth/verify-otp",
+        payload={"email": viewer.email, "otp": otp_a},
+    )
+    tok_a = json.loads(r3a.response.body)["reset_flow_token"]
+
+    # Second recovery challenge issues a distinct consumable token of the same family
+    r2b = await _call_auth(
+        orch,
+        rec,
+        world,
+        shaper,
+        payload={"email": viewer.email},
+        headers={"x-forwarded-host": "recovery.partner-check.local"},
+    )
+    otp_b = json.loads(r2b.response.body)["otp_state"]["debug_echo"]
+    r3b = await _call_auth(
+        orch,
+        rec,
+        world,
+        shaper,
+        path="/api/v1/auth/verify-otp",
+        payload={"email": viewer.email, "otp": otp_b},
+    )
+    tok_b = json.loads(r3b.response.body)["reset_flow_token"]
+    assert tok_a.startswith("nxrst_") and tok_b.startswith("nxrst_")
+    assert tok_b != tok_a
+    assert world.match_readonly_service_canary(tok_b) == "reset_flow_canary"

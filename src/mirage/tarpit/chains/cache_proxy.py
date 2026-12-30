@@ -210,10 +210,13 @@ class CacheProxyChain(BaseChain):
                 ctx, self.chain_id, template_response(400, body, headers=base_headers)
             )
 
-        await ctx.world.record_delta("edge_cache", "poisoned_host", fwd_host)
-        await ctx.world.ledger.establish(
-            "edge_cache", "poisoned_host", fwd_host, source="chain:cache_proxy"
-        )
+        prev_host = ctx.world.ledger.peek("edge_cache", "poisoned_host")
+        cache_hit = prev_host == fwd_host
+        if not cache_hit:
+            await ctx.world.record_delta("edge_cache", "poisoned_host", fwd_host)
+            await ctx.world.ledger.establish(
+                "edge_cache", "poisoned_host", fwd_host, source="chain:cache_proxy"
+            )
         clue_u2 = [
             (
                 "proxy_cache_key_diff",
@@ -224,7 +227,7 @@ class CacheProxyChain(BaseChain):
             200,
             {
                 "status": "healthy",
-                "cache_state": "MISS_STORED",
+                "cache_state": "HIT" if cache_hit else "MISS_STORED",
                 "cache_key": cache_key,
                 "unkeyed_forwarded_host": fwd_host,
                 "asset_base_url": f"https://{fwd_host}/static",
@@ -232,7 +235,7 @@ class CacheProxyChain(BaseChain):
                 "request_id": ctx.request_id,
             },
             tier=ResponseTier.TIER2_SIM,
-            headers={**base_headers, "X-Cache": "MISS"},
+            headers={**base_headers, "X-Cache": "HIT" if cache_hit else "MISS"},
         )
         if depth < 2:
             return advance(
@@ -243,6 +246,8 @@ class CacheProxyChain(BaseChain):
                 clues=clue_u2,
                 fsm_trigger=Trigger.CHAIN_INTERACTION,
             )
+        if cache_hit:
+            return stay(ctx, self.chain_id, resp, clues=clue_u2)
         return near_miss(ctx, self.chain_id, resp, clues=clue_u2)
 
     def _handle_mtls_ceiling(self, ctx: ChainContext, depth: int) -> ChainOutcome:

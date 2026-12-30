@@ -406,7 +406,13 @@ class AuthBypassChain(BaseChain):
                 )
             return near_miss(ctx, self.chain_id, template_response(400, body))
 
-        reset_canary = await ctx.world.issue_canary("reset_flow_canary", "chain:auth_bypass:R3")
+        reset_canary = await ctx.world.issue_dynamic_service_canary(
+            "reset_flow_canary",
+            "nxrst_",
+            f"{state['username']}:{state['challenge_id']}",
+            "chain:auth_bypass:R3",
+            hex_bytes=14,
+        )
         await ctx.world.ledger.establish(
             "auth_recovery",
             "verified_account",

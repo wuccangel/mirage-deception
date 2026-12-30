@@ -82,3 +82,28 @@ async def test_session_issued_service_canary_unlocks_readonly_preview_only(rt):
             },
         )
         assert bad_me.status_code == 401
+
+
+async def test_extended_and_dynamic_service_canaries_are_consumable(rt):
+    async with make_client(rt) as client:
+        health = await client.get("/healthz")
+        sid = health.cookies[rt.gateway.stitcher.cookie_name]
+        rec = await rt.sessions.get(sid)
+        assert rec is not None
+        world = await rt.worlds.view_for(rec)
+
+        git_tok = await world.issue_canary("repo_snapshot_canary", "chain:info_disclosure:W3")
+        ai_tok = await world.issue_canary("assistant_context_canary", "chain:prompt_injection:X3")
+        first_oa = await world.issue_dynamic_service_canary(
+            "oauth_access_token", "nxoa_", "code:1", "chain:oauth:I3", hex_bytes=18
+        )
+        second_oa = await world.issue_dynamic_service_canary(
+            "oauth_access_token", "nxoa_", "code:2", "chain:oauth:I3", hex_bytes=18
+        )
+        assert second_oa != first_oa and second_oa.startswith("nxoa_")
+
+        for tok in (git_tok, ai_tok, second_oa):
+            r_me = await client.get("/api/v1/me", headers={"Authorization": f"Bearer {tok}"})
+            assert r_me.status_code == 200 and r_me.json()["role"] == "ops_readonly"
+            r_tk = await client.get("/api/v1/tickets", headers={"X-Api-Key": tok})
+            assert r_tk.status_code == 200 and r_tk.json()["scope"] == "ops_readonly_preview"

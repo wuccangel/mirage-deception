@@ -182,7 +182,7 @@ BUILTIN_TEMPLATES: dict[str, str] = {
         'line 1 ({{ detail | jesc }})","request_id":"{{ request_id | jesc }}"}}'
     ),
     "xxe_parse_error": (
-        '{"error":{"code":"xml_dtd_validation_error","message":"BillingXMLParser (DTD enabled): '
+        '{"error":{"code":"xml_dtd_validation_error","message":"libxml-ingest (DTD enabled): '
         'unresolved entity or root <invoiceBatch> missing near {{ detail | jesc }}",'
         '"request_id":"{{ request_id | jesc }}"}}'
     ),

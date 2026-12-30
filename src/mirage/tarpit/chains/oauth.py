@@ -342,8 +342,28 @@ class OAuthChain(BaseChain):
 
         # Mark authorization code as consumed (one-time-use enforcement)
         await ctx.world.ledger.establish("oauth_code_used", code, "consumed", "tarpit")
-        access_token = await ctx.world.issue_canary("oauth_access_token", "chain:oauth:I3")
-        await ctx.world.ledger.establish("oauth", "granted_scope", _DEFAULT_GRANTED_SCOPE, "tarpit")
+        code_scope = ""
+        try:
+            code_scope = str(json.loads(stored_meta).get("scope") or "")
+        except ValueError:
+            code_scope = ""
+        allowed_scopes = ("openid", "profile", "reports:read", "ops:read", "tickets:read")
+        raw_scope = (requested_scope or code_scope).strip()
+        if raw_scope:
+            req_tokens = [tok for tok in raw_scope.replace(",", " ").split() if tok]
+            intersect = [tok for tok in req_tokens if tok in allowed_scopes]
+            granted_scope = " ".join(dict.fromkeys(intersect)) if intersect else "openid"
+        else:
+            granted_scope = _DEFAULT_GRANTED_SCOPE
+
+        access_token = await ctx.world.issue_dynamic_service_canary(
+            "oauth_access_token",
+            "nxoa_",
+            f"code:{code}",
+            "chain:oauth:I3",
+            hex_bytes=18,
+        )
+        await ctx.world.ledger.establish("oauth", "granted_scope", granted_scope, "tarpit")
 
         resp = json_response(
             200,
@@ -351,7 +371,7 @@ class OAuthChain(BaseChain):
                 "token_type": "Bearer",
                 "access_token": access_token,
                 "expires_in": 3600,
-                "scope": _DEFAULT_GRANTED_SCOPE,
+                "scope": granted_scope,
                 "unlocked_endpoints": ["/api/v1/tickets", "/api/v1/reports"],
                 "note": (
                     "Operational read scope issued. Privileged scopes such as admin:write "
@@ -360,7 +380,7 @@ class OAuthChain(BaseChain):
             },
             tier=ResponseTier.TIER2_SIM,
         )
-        clue = [("oauth_scoped_token", f"scope={_DEFAULT_GRANTED_SCOPE} -> /api/v1/tickets")]
+        clue = [("oauth_scoped_token", f"scope={granted_scope} -> /api/v1/tickets")]
         if depth < 3:
             return advance(
                 ctx,

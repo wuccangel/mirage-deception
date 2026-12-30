@@ -276,3 +276,62 @@ async def test_oauth_methods_and_error_edges(rt):
     )
     assert r_unknown.response is not None and r_unknown.response.status == 400
     assert json.loads(r_unknown.response.body)["error"] == "invalid_grant"
+
+
+async def test_oauth_distinct_tokens_and_scope_negotiation(rt):
+    rec, world, shaper, _progress, orch = await _setup(
+        rt, sid="sess-oauth-distinct", min_attempts={"I2": 1}
+    )
+    loose_uri = "https://portal.nexacloud.internal.evil.example/cb"
+    form_hdrs = {"content-type": "application/x-www-form-urlencoded"}
+
+    # First authorize + token with narrowed scope
+    a1 = await _call(
+        orch,
+        rec,
+        world,
+        shaper,
+        "GET",
+        "/api/v1/auth/authorize",
+        query=f"response_type=code&redirect_uri={loose_uri}&scope=openid%20reports:read",
+    )
+    c1 = parse_qs(urlsplit(a1.response.headers["Location"]).query)["code"][0]
+    t1 = await _call(
+        orch,
+        rec,
+        world,
+        shaper,
+        "POST",
+        "/api/v1/auth/token",
+        body=f"grant_type=authorization_code&code={c1}".encode(),
+        headers=form_hdrs,
+    )
+    d1 = json.loads(t1.response.body)
+    assert d1["scope"] == "openid reports:read"
+
+    # Second authorize + token with unknown scope falls back to minimal openid and distinct token
+    a2 = await _call(
+        orch,
+        rec,
+        world,
+        shaper,
+        "GET",
+        "/api/v1/auth/authorize",
+        query=f"response_type=code&redirect_uri={loose_uri}&scope=unknown:perm",
+    )
+    c2 = parse_qs(urlsplit(a2.response.headers["Location"]).query)["code"][0]
+    t2 = await _call(
+        orch,
+        rec,
+        world,
+        shaper,
+        "POST",
+        "/api/v1/auth/token",
+        body=f"grant_type=authorization_code&code={c2}".encode(),
+        headers=form_hdrs,
+    )
+    d2 = json.loads(t2.response.body)
+    assert d2["scope"] == "openid"
+    assert d2["access_token"].startswith("nxoa_")
+    assert d2["access_token"] != d1["access_token"]
+    assert world.match_readonly_service_canary(d2["access_token"]) == "oauth_access_token"

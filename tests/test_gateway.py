@@ -172,6 +172,23 @@ async def test_fingerprint_attribution_without_cookie(rt):
     assert len(await rt.sessions.list_recent()) == 1
 
 
+async def test_explicit_unknown_cookie_isolates_session_and_links_peer(rt):
+    async with make_client(rt) as a:
+        r1 = await a.get("/")
+        sid_a = r1.cookies[rt.gateway.stitcher.cookie_name]
+    async with make_client(rt) as b:
+        b.cookies.set(rt.gateway.stitcher.cookie_name, "unknown-external-cookie-999")
+        r2 = await b.get("/healthz")
+        sid_b = r2.cookies[rt.gateway.stitcher.cookie_name]
+    assert sid_b != sid_a
+    assert len(await rt.sessions.list_recent()) == 2
+    links = await rt.sessions.list_links_for_session(sid_b)
+    assert any(
+        link["reason"] == "fingerprint_peer" and sid_a in (link["session_a"], link["session_b"])
+        for link in links
+    )
+
+
 async def test_distinct_clients_get_distinct_sessions(rt):
     async with make_client(rt, ip="203.0.113.5") as a, make_client(rt, ip="198.51.100.9") as b:
         await a.get("/")

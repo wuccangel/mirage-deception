@@ -139,6 +139,14 @@ async def test_cache_proxy_full_progression_upstreams_canary_and_ceiling(rt):
     cached = await _call_status(orch, rec, world, shaper)
     assert "cdn-test.partner.local" in json.loads(cached.response.body)["asset_base_url"]
 
+    # Repeating the same X-Forwarded-Host now reports cache HIT consistently
+    u2_hit = await _call_status(
+        orch, rec, world, shaper, headers={"x-forwarded-host": "cdn-test.partner.local"}
+    )
+    assert u2_hit.response is not None and u2_hit.response.status == 200
+    assert u2_hit.response.headers["X-Cache"] == "HIT"
+    assert json.loads(u2_hit.response.body)["cache_state"] == "HIT"
+
     # U2 -> U3 gate (min_attempts[U2] == 2): first X-Original-URL rewrite yields near-miss
     u3_miss = await _call_status(
         orch, rec, world, shaper, headers={"x-original-url": "/internal/upstreams"}
