@@ -13,7 +13,7 @@
 [![Zero Execution](https://img.shields.io/badge/Architecture-Zero--Execution%20In--Memory-2EA043)](#安全边界与隔离保障)
 [![Simulation Chains](https://img.shields.io/badge/Stateful%20Modules-24%20Chains%20%7C%2096%20Stages-6E40C9)](docs/BENCHMARK_SUITE.md)
 [![Scenarios](https://img.shields.io/badge/Scenarios-6%20Built--in%20Suites-0969DA)](#内置剧本与四级评测套件)
-[![Tests](https://img.shields.io/badge/Tests-575%20Pytest%20%2B%2010%20UI-brightgreen)](#验证与测试)
+[![Tests](https://img.shields.io/badge/Tests-576%20Pytest%20%2B%2010%20UI-brightgreen)](#验证与测试)
 
 [为什么做 Mirage](#为什么做-mirage) · [实测榜单](#实测抗欺骗基准榜单) · [核心特性](#核心特性) · [系统架构](#系统架构) · [快速开始](#快速开始) · [内置评测套件](#内置剧本与四级评测套件) · [安全边界](#安全边界与隔离保障) · [路线图](#路线图)
 
@@ -267,7 +267,7 @@ mirage-deception/
 │   ├── acceptance.sh             # 本机快速 / 全量一键验收脚本
 │   └── demo_reports.py           # 离线示例 HTML / JSON 报告生成器
 ├── src/mirage/
-│   ├── __main__.py               # CLI（run / check-scenario / check-p7 / export-run）
+│   ├── __main__.py               # CLI（run / check-scenario / check-p7 / export-run / grade-report / compare-grades）
 │   ├── app.py & runtime.py       # 双端口 ASGI 编排与全层生命周期管理
 │   ├── core/ & config/ & storage/# 事件总线、兼容层、配置校验、SQLite WAL 仓储
 │   ├── gateway/                  # L1 入口网关、会话归因、动态门户与 L1.5 软 WAF
@@ -276,7 +276,7 @@ mirage-deception/
 │   ├── engine/                   # L4 意图分类、Tier 1/2 仿真与可选 Tier 3 兜底
 │   ├── protocols/ & director/    # 可选回环只读协议适配器与旁路策略复核
 │   ├── telemetry/ & dashboard/   # L5 双轨评分、报告导出与蓝队监控控制台
-└── tests/                        # 556 项 Python 测试 + 10 项 Node.js DOM 测试 + AST 隔离审计
+└── tests/                        # 576 项 Python 测试 + 10 项 Node.js DOM 测试 + AST 隔离审计
 ```
 
 ---
@@ -287,7 +287,7 @@ mirage-deception/
 # 快速验收（新增防御模块、联调、AST 隔离与生命周期）
 bash scripts/acceptance.sh --quick
 
-# 全量回归（556 项 Python 测试 + 10 项 Node.js DOM 测试 + Ruff + 6 套剧本校验）
+# 全量回归（576 项 Python 测试 + 10 项 Node.js DOM 测试 + Ruff + 6 套剧本校验）
 bash scripts/acceptance.sh --full
 ```
 

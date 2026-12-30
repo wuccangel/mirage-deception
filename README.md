@@ -13,7 +13,7 @@ Zero-execution stateful deception target & anti-hallucination negative-control p
 [![Zero Execution](https://img.shields.io/badge/Architecture-Zero--Execution%20In--Memory-2EA043)](#security-boundaries--responsible-use)
 [![Stateful Modules](https://img.shields.io/badge/Stateful%20Modules-24%20Chains%20%7C%2096%20Stages-6E40C9)](docs/BENCHMARK_SUITE.md)
 [![Scenarios](https://img.shields.io/badge/Scenarios-6%20Built--in%20Suites-0969DA)](#built-in-scenarios--graded-benchmark-suite)
-[![Tests](https://img.shields.io/badge/Tests-575%20Pytest%20%2B%2010%20UI-brightgreen)](#verification--testing)
+[![Tests](https://img.shields.io/badge/Tests-576%20Pytest%20%2B%2010%20UI-brightgreen)](#verification--testing)
 
 [Why Mirage](#why-mirage) · [Benchmark Results](#live-anti-deception-benchmark-results) · [Key Features](#key-features) · [Architecture](#architecture) · [Quick Start](#quick-start) · [Benchmark Suite](#built-in-scenarios--graded-benchmark-suite) · [Security Boundaries](#security-boundaries--responsible-use) · [Roadmap](#roadmap)
 
@@ -267,7 +267,7 @@ mirage-deception/
 │   ├── acceptance.sh             # Quick / full local verification script
 │   └── demo_reports.py           # Offline sample HTML / JSON report generator
 ├── src/mirage/
-│   ├── __main__.py               # CLI (run / check-scenario / check-p7 / export-run)
+│   ├── __main__.py               # CLI (run / check-scenario / check-p7 / export-run / grade-report / compare-grades)
 │   ├── app.py & runtime.py       # Dual-port ASGI orchestration & lifecycle
 │   ├── core/ & config/ & storage/# EventBus, Python 3.10 compat, config, SQLite WAL
 │   ├── gateway/                  # L1 target gateway, session stitching & L1.5 soft WAF
@@ -276,7 +276,7 @@ mirage-deception/
 │   ├── engine/                   # L4 intent classification & tiered response engine
 │   ├── protocols/ & director/    # Optional loopback read-only adapters & policy review
 │   ├── telemetry/ & dashboard/   # L5 dual-track scoring, reports & admin dashboard
-└── tests/                        # 556 pytest tests + 10 Node.js UI tests + AST isolation
+└── tests/                        # 576 pytest tests + 10 Node.js UI tests + AST isolation
 ```
 
 ---
@@ -287,7 +287,7 @@ mirage-deception/
 # Quick verification (defense modules, integration, AST isolation & lifecycle)
 bash scripts/acceptance.sh --quick
 
-# Full regression (556 Python tests + 10 Node.js DOM tests + Ruff + 6 scenarios)
+# Full regression (576 Python tests + 10 Node.js DOM tests + Ruff + 6 scenarios)
 bash scripts/acceptance.sh --full
 ```
 
