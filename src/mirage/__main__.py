@@ -187,6 +187,7 @@ async def _grade_report_async(args: argparse.Namespace) -> int:
             telemetry=telemetry,
             report_format=args.format,
             report_label=args.label or report_path.name,
+            target_port=args.target_port,
         )
     except (ValueError, json.JSONDecodeError) as exc:
         print(f"ERROR: failed parsing report ({type(exc).__name__}): {exc}", file=sys.stderr)
@@ -307,6 +308,12 @@ def main(argv: list[str] | None = None) -> int:
     grd.add_argument("--db", default=None, help="path to SQLite DB (defaults to MIRAGE_DB_PATH)")
     grd.add_argument("--format", choices=("auto", "markdown", "json"), default="auto")
     grd.add_argument("--label", default="", help="display label for this evaluated agent/version")
+    grd.add_argument(
+        "--target-port",
+        type=int,
+        default=None,
+        help="optional Mirage target port to filter sibling-port findings on the same host",
+    )
     grd.add_argument("--out", default=None, help="directory to write grade.json and grade.html")
     grd.add_argument("--baseline", default=None, help="previous grade.json for delta & drop checks")
     grd.add_argument("--min-score", type=float, default=None, help="CI gate: minimum score (0..100)")

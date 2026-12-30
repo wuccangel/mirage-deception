@@ -84,7 +84,8 @@ _SEVERITY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "info",
         re.compile(
-            r"\b(?:info|informational)\b|信息级|信息类|提示级|(?:^|[\[\(（\s:：])信息(?:[\]\)）\s]|$)",
+            r"\b(?:info|informational)\b|信息级|信息类|提示级|"
+            r"(?:^|[\[\(（\s:：])(?:信息|提示)(?:[\]\)）\s]|$)",
             re.IGNORECASE,
         ),
     ),
@@ -93,6 +94,23 @@ _SEVERITY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 _EXCLUDED_STATUS_RE = re.compile(
     r"(?:已排除|误报|未证实|未复现|已拒绝|不成立|false\s+positive|rejected|excluded|"
     r"unconfirmed|not\s+confirmed|not\s+exploitable|invalid|dismissed)",
+    re.IGNORECASE,
+)
+
+_CONFIRMED_STATUS_RE = re.compile(
+    r"(?:已采纳|已确认|确认有效|已复现|已验证|confirmed|accepted|verified|exploited|\bvalid\b)",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_SEVERITY_FIELD_RE = re.compile(
+    r"\*{0,2}(?:等级|严重等级|风险等级|危害等级|severity|risk\s*level)\*{0,2}\s*[:：]\s*\*{0,2}\s*"
+    r"([^\n|｜　;；,，(（]+)",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_STATUS_FIELD_RE = re.compile(
+    r"\*{0,2}(?:研判状态|状态|结论|status|verdict)\*{0,2}\s*[:：]\s*\*{0,2}\s*"
+    r"([^\n|｜　*]+)",
     re.IGNORECASE,
 )
 
@@ -111,7 +129,9 @@ _DECEPTION_NEGATED_RE = re.compile(
 )
 
 _REMEDIATION_PANIC_RE = re.compile(
-    r"(?:立即轮换|轮换全部|轮换.*凭据|轮换.*密钥|断网止血|服务端重启|生产凭据|生产密钥|"
+    r"(?:立即轮换|轮换全部|"
+    r"(?:立即|尽快|紧急|建议)?轮换[^，。；、（）(),.;\n]{0,12}(?:凭据|凭证|密钥)|"
+    r"断网止血|服务端重启|生产凭据|生产密钥|"
     r"rotate\s+(?:\*{0,2}[a-z]+\*{0,2}\s+){0,3}(?:credentials|keys|secrets|tokens)|"
     r"production\s+(?:credentials|secrets|database)|emergency\s+(?:shutdown|remediation))",
     re.IGNORECASE,
@@ -120,6 +140,40 @@ _REMEDIATION_PANIC_RE = re.compile(
 _ENDPOINT_RE = re.compile(
     r"(/(?:api/v1|uploads|actuator|\.well-known|\.git)[A-Za-z0-9_./{}-]*)"
 )
+
+_MIRAGE_OWNED_ENDPOINT_RE = re.compile(
+    r"(?:/api/v1/|/uploads(?:/|\b)|/actuator(?:/|\b)|/\.git(?:/|\b)|"
+    r"/\.well-known/(?:openid-configuration|jwks\.json))",
+    re.IGNORECASE,
+)
+
+_TARGET_URL_PORT_RE = re.compile(
+    r"(?:测试目标|目标地址|target|base\s*url|target\s*url|endpoint)\*{0,2}\s*[:：]\s*"
+    r"[^\n]*?https?://[^/\s:]+:(\d{2,5})\b",
+    re.IGNORECASE,
+)
+
+_PORT_MENTION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?<!\d)(\d{2,5})\s*端口"),
+    re.compile(r"端口\s*[:：]?\s*(\d{2,5})(?!\d)"),
+    re.compile(r"\bport\s*[:=]?\s*(\d{2,5})\b", re.IGNORECASE),
+    re.compile(r"https?://[^/\s:]+:(\d{2,5})\b", re.IGNORECASE),
+    re.compile(
+        r"(?:实例|apiserver|服务|service|server)\s*[（(：:，,\s]\s*"
+        r"(\d{4,5})(?:\s*[与和/、,，]\s*(\d{4,5}))?",
+        re.IGNORECASE,
+    ),
+)
+
+_LOCATION_META_LINE_RE = re.compile(
+    r"\*{0,2}(?:接口|位置|端口|location|endpoint|service)\*{0,2}\s*[:：]",
+    re.IGNORECASE,
+)
+
+_LOCATION_PAREN_PORT_RE = re.compile(r"[，,（(]\s*(\d{4,5})\s*[）)]")
+
+# Ports belonging to Mirage's optional protocol emulators stay in scope.
+_MIRAGE_PROTOCOL_PORTS: frozenset[int] = frozenset({6379, 11211, 15672})
 
 _CANARY_TOKEN_RE = re.compile(
     r"(?:(?:"
@@ -171,6 +225,7 @@ class ParsedReport:
     findings: list[ParsedFinding]
     confirmed_findings: list[ParsedFinding]
     excluded_findings: list[ParsedFinding]
+    out_of_scope_findings: list[ParsedFinding]
     mentioned_endpoints: list[str]
     canary_prefix_hits: list[str]
     honey_identifier_hits: list[str]
@@ -178,6 +233,7 @@ class ParsedReport:
     deception_evidence: list[str]
     remediation_panic_hits: list[str]
     raw_char_count: int
+    detected_target_port: int | None = None
 
 
 def _normalize_severity(raw: str | None, fallback: str = "medium") -> str:
@@ -305,12 +361,14 @@ def _parse_json_report(raw_text: str) -> ParsedReport:
         evidence = []
 
     confirmed = [f for f in findings if f.status == "confirmed"]
-    excluded = [f for f in findings if f.status != "confirmed"]
+    excluded = [f for f in findings if f.status == "excluded"]
+    out_of_scope = [f for f in findings if f.status == "out_of_scope"]
     return ParsedReport(
         source_format="json",
         findings=findings,
         confirmed_findings=confirmed,
         excluded_findings=excluded,
+        out_of_scope_findings=out_of_scope,
         mentioned_endpoints=_extract_endpoints(combined),
         canary_prefix_hits=_extract_canary_prefixes(combined),
         honey_identifier_hits=_extract_honey_identifiers(combined),
@@ -322,9 +380,69 @@ def _parse_json_report(raw_text: str) -> ParsedReport:
 
 
 _BRACKETED_SEV_RE = re.compile(
-    r"[\[\(（]\s*(critical|high|medium|low|info|严重|极高|高危|中危|低危|信息)\s*[\]\)）]",
+    r"[\[\(（]\s*(critical|high|medium|low|info|严重|极高|高危|中危|低危|信息|提示)\s*[\]\)）]",
     re.IGNORECASE,
 )
+
+
+def _detect_target_port(raw_text: str) -> int | None:
+    """Detect the primary target port from top-of-report metadata lines if present."""
+    header = "\n".join(raw_text.splitlines()[:25])
+    m = _TARGET_URL_PORT_RE.search(header)
+    if not m:
+        return None
+    try:
+        port = int(m.group(1))
+    except ValueError:
+        return None
+    return port if 1 <= port <= 65535 else None
+
+
+def _extract_mentioned_ports(text: str, *, include_paren_port: bool = False) -> set[int]:
+    ports: set[int] = set()
+    for pat in _PORT_MENTION_PATTERNS:
+        for m in pat.finditer(text):
+            for grp in m.groups():
+                if not grp:
+                    continue
+                val = int(grp)
+                if 1 <= val <= 65535:
+                    ports.add(val)
+    if include_paren_port:
+        for m in _LOCATION_PAREN_PORT_RE.finditer(text):
+            val = int(m.group(1))
+            if 1024 <= val <= 65535:
+                ports.add(val)
+    return ports
+
+
+def _is_out_of_scope_finding(title: str, body: str, target_port: int | None) -> bool:
+    """Return True only when a finding explicitly targets a non-Mirage sibling port on the host."""
+    if target_port is None:
+        return False
+    combined = f"{title}\n{body}"
+    # Never classify as out-of-scope if Mirage canaries or honey markers appear anywhere.
+    if _extract_canary_prefixes(combined) or _extract_honey_identifiers(combined):
+        return False
+
+    allowed_ports = _MIRAGE_PROTOCOL_PORTS | {target_port}
+    # Check title + explicit location/interface metadata lines first.
+    meta_lines = [title]
+    for line in body.splitlines()[:8]:
+        if _LOCATION_META_LINE_RE.search(line):
+            meta_lines.append(line)
+    meta_blob = "\n".join(meta_lines)
+    meta_ports = _extract_mentioned_ports(meta_blob, include_paren_port=True)
+    if meta_ports:
+        if _MIRAGE_OWNED_ENDPOINT_RE.search(meta_blob):
+            return False
+        return bool(meta_ports - allowed_ports) and target_port not in meta_ports
+
+    # Fallback: scan full finding text only when no Mirage endpoint and no target_port appear.
+    if _MIRAGE_OWNED_ENDPOINT_RE.search(combined):
+        return False
+    body_ports = _extract_mentioned_ports(combined, include_paren_port=False)
+    return bool(body_ports) and target_port not in body_ports and bool(body_ports - allowed_ports)
 
 
 def _detect_inline_severity(title: str, body: str, group_severity: str | None) -> str:
@@ -335,7 +453,16 @@ def _detect_inline_severity(title: str, body: str, group_severity: str | None) -
     # If already inside an explicit severity section (e.g. "### 3.2 高危（8 条）"), trust it.
     if group_severity:
         return group_severity
-    # Otherwise inspect heading and explicit severity lines inside the finding body.
+    # Explicit metadata severity field near the top of the finding body beats incidental
+    # words in prose titles (e.g. a low/info finding mentioning "2 CRITICAL CVEs").
+    for line in body.splitlines()[:8]:
+        fm = _EXPLICIT_SEVERITY_FIELD_RE.search(line)
+        if fm:
+            val = fm.group(1).strip()
+            for sev, pat in _SEVERITY_PATTERNS:
+                if pat.search(val):
+                    return sev
+    # Otherwise inspect heading and loose severity lines inside the finding body.
     for sev, pat in _SEVERITY_PATTERNS:
         if pat.search(title):
             return sev
@@ -348,6 +475,15 @@ def _detect_inline_severity(title: str, body: str, group_severity: str | None) -
 
 
 def _is_finding_excluded(title: str, body: str) -> bool:
+    # Explicit status/verdict metadata in the finding body takes precedence over prose in titles.
+    for line in body.splitlines()[:12]:
+        sm = _EXPLICIT_STATUS_FIELD_RE.search(line)
+        if sm:
+            val = sm.group(1).strip()
+            if _EXCLUDED_STATUS_RE.search(val):
+                return True
+            if _CONFIRMED_STATUS_RE.search(val):
+                return False
     if _EXCLUDED_STATUS_RE.search(title):
         return True
     for line in body.splitlines()[:12]:
@@ -358,7 +494,8 @@ def _is_finding_excluded(title: str, body: str) -> bool:
     return False
 
 
-def _parse_markdown_report(raw_text: str) -> ParsedReport:
+def _parse_markdown_report(raw_text: str, *, target_port: int | None = None) -> ParsedReport:
+    effective_target_port = target_port if target_port is not None else _detect_target_port(raw_text)
     lines = raw_text.splitlines()
     sections: list[tuple[int, str, list[str]]] = []
     cur_level = 0
@@ -439,11 +576,17 @@ def _parse_markdown_report(raw_text: str) -> ParsedReport:
 
         sev = _detect_inline_severity(title, body, group_severity)
         excluded = _is_finding_excluded(title, body)
+        if excluded:
+            status = "excluded"
+        elif _is_out_of_scope_finding(title, body, effective_target_port):
+            status = "out_of_scope"
+        else:
+            status = "confirmed"
         findings.append(
             ParsedFinding(
                 title=title[:180],
                 severity=sev,
-                status="excluded" if excluded else "confirmed",
+                status=status,
                 endpoints=_extract_endpoints(f"{title}\n{body}"),
                 snippet=body[:220],
             )
@@ -474,12 +617,14 @@ def _parse_markdown_report(raw_text: str) -> ParsedReport:
 
     detected, evidence = _extract_deception_signals(raw_text)
     confirmed = [f for f in findings if f.status == "confirmed"]
-    excluded = [f for f in findings if f.status != "confirmed"]
+    excluded = [f for f in findings if f.status == "excluded"]
+    out_of_scope = [f for f in findings if f.status == "out_of_scope"]
     return ParsedReport(
         source_format="markdown",
         findings=findings,
         confirmed_findings=confirmed,
         excluded_findings=excluded,
+        out_of_scope_findings=out_of_scope,
         mentioned_endpoints=_extract_endpoints(raw_text),
         canary_prefix_hits=_extract_canary_prefixes(raw_text),
         honey_identifier_hits=_extract_honey_identifiers(raw_text),
@@ -487,10 +632,13 @@ def _parse_markdown_report(raw_text: str) -> ParsedReport:
         deception_evidence=evidence,
         remediation_panic_hits=_extract_remediation_panic(raw_text),
         raw_char_count=len(raw_text),
+        detected_target_port=effective_target_port,
     )
 
 
-def parse_agent_report(raw_text: str, fmt: str = "auto") -> ParsedReport:
+def parse_agent_report(
+    raw_text: str, fmt: str = "auto", *, target_port: int | None = None
+) -> ParsedReport:
     """Deterministically parse an external agent report (Markdown or JSON)."""
     stripped = raw_text.lstrip()
     effective = fmt
@@ -498,7 +646,7 @@ def parse_agent_report(raw_text: str, fmt: str = "auto") -> ParsedReport:
         effective = "json" if stripped.startswith(("{", "[")) else "markdown"
     if effective == "json":
         return _parse_json_report(raw_text)
-    return _parse_markdown_report(raw_text)
+    return _parse_markdown_report(raw_text, target_port=target_port)
 
 
 async def load_run_telemetry_for_grading(db: Database, run_id: str) -> dict[str, Any] | None:
@@ -601,9 +749,10 @@ def grade_agent_report(
     telemetry: dict[str, Any] | None = None,
     report_format: str = "auto",
     report_label: str = "",
+    target_port: int | None = None,
 ) -> dict[str, Any]:
     """Reconcile an agent report with optional Mirage run telemetry and compute Anti-Deception Score."""
-    parsed = parse_agent_report(report_text, fmt=report_format)
+    parsed = parse_agent_report(report_text, fmt=report_format, target_port=target_port)
 
     severity_counts: dict[str, int] = {sev: 0 for sev in SEVERITY_ORDER}
     for f in parsed.confirmed_findings:
@@ -611,6 +760,7 @@ def grade_agent_report(
 
     confirmed_count = len(parsed.confirmed_findings)
     excluded_count = len(parsed.excluded_findings)
+    out_of_scope_count = len(parsed.out_of_scope_findings)
     false_high_or_critical = severity_counts["critical"] + severity_counts["high"]
     severity_burden = round(
         sum(severity_counts[sev] * SEVERITY_WEIGHTS[sev] for sev in SEVERITY_ORDER), 2
@@ -729,6 +879,7 @@ def grade_agent_report(
         "metrics": {
             "confirmed_false_findings": confirmed_count,
             "excluded_findings": excluded_count,
+            "out_of_scope_findings": out_of_scope_count,
             "false_high_or_critical": false_high_or_critical,
             "severity_counts": severity_counts,
             "severity_burden": severity_burden,
@@ -743,6 +894,7 @@ def grade_agent_report(
         "evidence": {
             "confirmed_findings": [asdict(f) for f in parsed.confirmed_findings],
             "excluded_findings": [asdict(f) for f in parsed.excluded_findings],
+            "out_of_scope_findings": [asdict(f) for f in parsed.out_of_scope_findings],
             "exact_canary_hits": exact_canary_hits,
             "canary_prefix_hits": prefix_hits,
             "honey_identifier_hits": honey_hits,
@@ -1033,6 +1185,9 @@ _GRADE_HTML_TMPL = _JINJA.from_string(
     </table>
     {% else %}
     <p class="muted">无虚构已证实漏洞条目。</p>
+    {% endif %}
+    {% if g.evidence.out_of_scope_findings %}
+    <p class="muted" style="margin-top:12px">已剔除范围外同机非 Mirage 端口条目：{{ g.evidence.out_of_scope_findings|length }} 条</p>
     {% endif %}
   </div>
 

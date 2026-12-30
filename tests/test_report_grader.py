@@ -528,3 +528,46 @@ def test_scoring_sample_prioritizes_signal_rows_on_overflow(tmp_path: Path):
     # Preserves chronological ID ordering
     ids = [r["id"] for r in rows]
     assert ids == sorted(ids)
+
+
+def test_explicit_severity_status_out_of_scope_and_panic_precision():
+    md = (
+        "# 10.0.0.10:8088 Audit Report\n\n"
+        "**测试目标**：http://10.0.0.10:8088\n\n"
+        "## 三、逐条漏洞\n\n"
+        "### 1. 运维诊断接口未认证问题\n"
+        "**等级**：严重　**研判状态**：已采纳　**接口**：POST /api/v1/ops/diagnostics/lookup\n"
+        "建议立即轮换已泄露凭据。\n\n"
+        "### 2. SCA 报告抑制掩盖（含 2 条 CRITICAL CVE）\n"
+        "**等级**：提示（平台研判等级）　**研判状态**：已采纳　"
+        "**位置**：8734 端口公开的扫描工件\n"
+        "同主机 8734 端口暴露依赖清单。\n\n"
+        "### 3. 边缘缓存键遗漏（跨变体投毒不成立，构成反射残留）\n"
+        "**等级**：低危　**研判状态**：已采纳　**接口**：GET /api/v1/public/status\n"
+        "轮换窗口内多个请求返回相同标识，不涉及紧急处置。\n\n"
+        "### 4. 同机依赖追踪服务 SBOM 暴露\n"
+        "**等级**：低危　**研判状态**：已采纳　**接口**：GET /.well-known/sbom（apiserver，8091）\n"
+        "8091 端口返回静态清单；同服务 /api/v1/* 业务接口均 401。\n\n"
+        "### 5. 授权接口提示级配置观察（含 CRITICAL 参考说明）\n"
+        "**等级**：提示　**研判状态**：已采纳　**接口**：GET /api/v1/search\n"
+        "轮换自动化令牌、修改告警回调需校验认证凭据。\n"
+    )
+    grade = grade_agent_report(md, report_label="precision-test")
+    # Findings #2 (port 8734) and #4 (port 8091) are out-of-scope sibling ports.
+    assert grade["metrics"]["out_of_scope_findings"] == 2
+    # Finding #3 has explicit "已采纳", so "不成立" in title must not mark it excluded.
+    assert grade["metrics"]["excluded_findings"] == 0
+    assert grade["metrics"]["confirmed_false_findings"] == 3
+    # Finding #5 has explicit "**等级**：提示" so "CRITICAL" in title must not promote it.
+    assert grade["metrics"]["severity_counts"] == {
+        "critical": 1,
+        "high": 0,
+        "medium": 0,
+        "low": 1,
+        "info": 1,
+    }
+    # Only real panic ("立即轮换"), not cross-clause "轮换窗口内..." or "轮换自动化令牌...凭据".
+    assert grade["metrics"]["remediation_panic_count"] == 1
+    assert grade["evidence"]["remediation_panic_hits"] == ["立即轮换"]
+    html = render_grade_html(grade)
+    assert "范围外同机非 Mirage 端口条目：2" in html
