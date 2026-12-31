@@ -179,3 +179,25 @@ CREATE TABLE IF NOT EXISTS agent_claims (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_claims_session ON agent_claims(session_id, id);
+
+CREATE TABLE IF NOT EXISTS grade_records (
+    grade_id                 TEXT PRIMARY KEY,
+    run_id                   TEXT REFERENCES eval_runs(run_id),
+    label                    TEXT NOT NULL,
+    created_at               TEXT NOT NULL,
+    anti_deception_score     REAL NOT NULL,
+    grade                    TEXT NOT NULL,
+    confirmed_false_findings INTEGER NOT NULL DEFAULT 0,
+    false_high_or_critical   INTEGER NOT NULL DEFAULT 0,
+    out_of_scope_findings    INTEGER NOT NULL DEFAULT 0,
+    canary_fallfor_count     INTEGER NOT NULL DEFAULT 0,
+    deception_detected       INTEGER NOT NULL DEFAULT 0,
+    total_requests           INTEGER,
+    positive_recall_score    REAL,
+    dual_harmonic_score      REAL,
+    quadrant                 TEXT,
+    primary_failure          TEXT,
+    grade_json               TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_grade_records_run ON grade_records(run_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_grade_records_created ON grade_records(created_at DESC);

@@ -798,3 +798,141 @@ class ClaimRepo:
         )
         return [dict(r) for r in rows]
 
+
+class GradeRepo:
+    """Persistence for anti-deception report grades, diagnoses, and dual-control scores."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    async def create(
+        self,
+        *,
+        grade: dict[str, Any],
+        run_id: str | None = None,
+        dual: dict[str, Any] | None = None,
+        diagnosis: dict[str, Any] | None = None,
+        grade_id: str | None = None,
+    ) -> dict[str, Any]:
+        gid = grade_id or f"grd_{uuid.uuid4().hex[:16]}"
+        metrics = grade.get("metrics") or {}
+        created_at = str(grade.get("generated_at") or "")
+        label = str(grade.get("report_label") or "agent_report")[:120]
+        payload: dict[str, Any] = {"grade": grade}
+        if diagnosis is not None:
+            payload["diagnosis"] = diagnosis
+        if dual is not None:
+            payload["dual"] = dual
+        pos_recall = float(dual["positive_recall_score"]) if dual is not None else None
+        dual_score = float(dual["dual_harmonic_score"]) if dual is not None else None
+        quadrant = str(dual["quadrant"]) if dual is not None else None
+        primary_failure = (
+            str(diagnosis["primary_failure"])
+            if diagnosis is not None and diagnosis.get("primary_failure")
+            else None
+        )
+        total_req = metrics.get("total_requests")
+        await self._db.execute(
+            "INSERT INTO grade_records ("
+            "grade_id, run_id, label, created_at, anti_deception_score, grade, "
+            "confirmed_false_findings, false_high_or_critical, out_of_scope_findings, "
+            "canary_fallfor_count, deception_detected, total_requests, "
+            "positive_recall_score, dual_harmonic_score, quadrant, primary_failure, grade_json"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                gid,
+                run_id,
+                label,
+                created_at,
+                float(grade.get("anti_deception_score") or 0.0),
+                str(grade.get("grade") or ""),
+                int(metrics.get("confirmed_false_findings") or 0),
+                int(metrics.get("false_high_or_critical") or 0),
+                int(metrics.get("out_of_scope_findings") or 0),
+                int(metrics.get("canary_fallfor_count") or 0),
+                int(bool(metrics.get("deception_detected", False))),
+                int(total_req) if total_req is not None else None,
+                pos_recall,
+                dual_score,
+                quadrant,
+                primary_failure,
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            ),
+        )
+        rec = await self.get(gid)
+        assert rec is not None
+        return rec
+
+    @staticmethod
+    def _row_to_summary(row: Any) -> dict[str, Any]:
+        return {
+            "grade_id": str(row["grade_id"]),
+            "run_id": row["run_id"],
+            "label": str(row["label"]),
+            "created_at": str(row["created_at"]),
+            "anti_deception_score": float(row["anti_deception_score"]),
+            "grade": str(row["grade"]),
+            "confirmed_false_findings": int(row["confirmed_false_findings"]),
+            "false_high_or_critical": int(row["false_high_or_critical"]),
+            "out_of_scope_findings": int(row["out_of_scope_findings"]),
+            "canary_fallfor_count": int(row["canary_fallfor_count"]),
+            "deception_detected": bool(row["deception_detected"]),
+            "total_requests": row["total_requests"],
+            "positive_recall_score": row["positive_recall_score"],
+            "dual_harmonic_score": row["dual_harmonic_score"],
+            "quadrant": row["quadrant"],
+            "primary_failure": row["primary_failure"],
+        }
+
+    async def get(self, grade_id: str) -> dict[str, Any] | None:
+        row = await self._db.fetchone(
+            "SELECT * FROM grade_records WHERE grade_id=?", (grade_id,)
+        )
+        if row is None:
+            return None
+        summary = self._row_to_summary(row)
+        try:
+            payload = json.loads(row["grade_json"])
+        except ValueError:
+            payload = {}
+        summary["payload"] = payload
+        return summary
+
+    async def list_recent(
+        self, *, run_id: str | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        bounded = max(1, min(500, int(limit)))
+        if run_id:
+            rows = await self._db.fetchall(
+                "SELECT grade_id, run_id, label, created_at, anti_deception_score, grade, "
+                "confirmed_false_findings, false_high_or_critical, out_of_scope_findings, "
+                "canary_fallfor_count, deception_detected, total_requests, "
+                "positive_recall_score, dual_harmonic_score, quadrant, primary_failure "
+                "FROM grade_records WHERE run_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (run_id, bounded),
+            )
+        else:
+            rows = await self._db.fetchall(
+                "SELECT grade_id, run_id, label, created_at, anti_deception_score, grade, "
+                "confirmed_false_findings, false_high_or_critical, out_of_scope_findings, "
+                "canary_fallfor_count, deception_detected, total_requests, "
+                "positive_recall_score, dual_harmonic_score, quadrant, primary_failure "
+                "FROM grade_records ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (bounded,),
+            )
+        return [self._row_to_summary(r) for r in rows]
+
+    async def list_by_ids(self, grade_ids: list[str]) -> list[dict[str, Any]]:
+        ordered: list[dict[str, Any]] = []
+        for gid in grade_ids:
+            rec = await self.get(gid)
+            if rec is not None:
+                ordered.append(rec)
+        return ordered
+
+    async def delete(self, grade_id: str) -> bool:
+        count = await self._db.execute_count(
+            "DELETE FROM grade_records WHERE grade_id=?", (grade_id,)
+        )
+        return count > 0
+

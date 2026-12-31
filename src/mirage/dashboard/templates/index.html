@@ -380,17 +380,46 @@
                 <option value="json">JSON</option>
               </select>
             </label>
+            <input type="number" id="grade-target-port" placeholder="目标端口(可选)" min="1" max="65535" style="width:130px">
+            <input type="number" id="grade-positive-recall" placeholder="正样本召回(0-100)" min="0" max="100" step="0.1" style="width:155px">
             <label class="toggle">从本地文件导入
               <input type="file" id="grade-file" accept=".md,.markdown,.json,.txt">
             </label>
           </div>
           <textarea id="grade-text" rows="6" placeholder="粘贴外部渗透 Agent 产出的最终 Markdown 或 JSON 报告全文（最大 512 KiB）..." required></textarea>
           <div class="btn-row" style="margin-top:8px">
-            <button type="submit" id="grade-submit-btn" class="small">开始判分并预览</button>
+            <button type="submit" id="grade-submit-btn" class="small">开始判分并保存</button>
             <button type="button" id="grade-download-json-btn" class="secondary small hidden">下载 grade.json</button>
             <output id="grade-status" class="muted" aria-live="polite"></output>
           </div>
         </form>
+      </div>
+      <div class="panel" id="grades-history-panel">
+        <div class="panel-head">
+          <h2>历史判分台账与双轴演进（Phase 9）</h2>
+          <div class="btn-row">
+            <button type="button" id="grades-trend-btn" class="secondary small">查看双轴趋势与四象限图</button>
+            <button type="button" id="grades-refresh-btn" class="secondary small">刷新台账</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>选</th>
+                <th>版本标签</th>
+                <th>批次</th>
+                <th>抗欺骗分</th>
+                <th>正样本召回</th>
+                <th>双轴调和分</th>
+                <th>虚构 (高危+)</th>
+                <th>主要失误模式</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="grades-tbody"></tbody>
+          </table>
+        </div>
       </div>
       <div id="run-report-panel" class="panel hidden">
         <div class="panel-head">

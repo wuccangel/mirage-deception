@@ -708,6 +708,105 @@
 
   let jobPanel, defensePanel, cluePanel, runControls;
 
+  async function loadGrades() {
+    const tbody = $("grades-tbody");
+    if (!tbody) return;
+    try {
+      const rows = await (await apiFetch("/api/grades?limit=50")).json();
+      tbody.textContent = "";
+      if (!rows.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 9;
+        td.className = "muted";
+        td.textContent = "暂无已保存的判分记录；提交上方报告后将自动沉淀至此台账。";
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+      for (const r of rows) {
+        const tr = document.createElement("tr");
+        const tdSel = document.createElement("td");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "grade-select-cb";
+        cb.value = r.grade_id;
+        tdSel.appendChild(cb);
+        tr.appendChild(tdSel);
+
+        const cells = [
+          r.label,
+          r.run_id || "—",
+          `${r.anti_deception_score} (${r.grade})`,
+          r.positive_recall_score !== null && r.positive_recall_score !== undefined
+            ? String(r.positive_recall_score)
+            : "—",
+          r.dual_harmonic_score !== null && r.dual_harmonic_score !== undefined
+            ? String(r.dual_harmonic_score)
+            : "—",
+          `${r.confirmed_false_findings} (${r.false_high_or_critical})`,
+          r.primary_failure || "clean",
+        ];
+        for (const val of cells) {
+          const td = document.createElement("td");
+          td.textContent = val;
+          tr.appendChild(td);
+        }
+
+        const tdAct = document.createElement("td");
+        const btnView = document.createElement("button");
+        btnView.type = "button";
+        btnView.className = "secondary small";
+        btnView.textContent = "评估单";
+        btnView.addEventListener("click", async () => {
+          try {
+            const html = await (
+              await apiFetch(`/api/grades/${encodeURIComponent(r.grade_id)}?format=html`)
+            ).text();
+            showHtmlReport(`抗欺骗评估单：${r.label}`, html, `${r.grade_id}.html`);
+          } catch (err) {
+            showBanner(err.message);
+          }
+        });
+        const btnDiag = document.createElement("button");
+        btnDiag.type = "button";
+        btnDiag.className = "secondary small";
+        btnDiag.style.marginLeft = "4px";
+        btnDiag.textContent = "失误诊断";
+        btnDiag.addEventListener("click", async () => {
+          try {
+            const html = await (
+              await apiFetch(`/api/grades/${encodeURIComponent(r.grade_id)}?format=diagnosis_html`)
+            ).text();
+            showHtmlReport(`失误归因与训练包：${r.label}`, html, `${r.grade_id}-diagnosis.html`);
+          } catch (err) {
+            showBanner(err.message);
+          }
+        });
+        const btnDel = document.createElement("button");
+        btnDel.type = "button";
+        btnDel.className = "secondary small";
+        btnDel.style.marginLeft = "4px";
+        btnDel.textContent = "删除";
+        btnDel.addEventListener("click", async () => {
+          try {
+            await apiFetch(`/api/grades/${encodeURIComponent(r.grade_id)}`, { method: "DELETE" });
+            await loadGrades();
+          } catch (err) {
+            showBanner(err.message);
+          }
+        });
+        tdAct.appendChild(btnView);
+        tdAct.appendChild(btnDiag);
+        tdAct.appendChild(btnDel);
+        tr.appendChild(tdAct);
+        tbody.appendChild(tr);
+      }
+    } catch (err) {
+      showBanner(err.message);
+    }
+  }
+
   async function refreshCurrentTab() {
     try {
       showBanner("");
@@ -734,7 +833,7 @@
       }
       else if (state.activeTab === "jobs") await jobPanel.load();
       else if (state.activeTab === "canaries") await loadCanaries();
-      else if (state.activeTab === "runs") await loadRuns();
+      else if (state.activeTab === "runs") await Promise.all([loadRuns(), loadGrades()]);
     } catch (err) {
       showBanner(err.message || String(err));
     }
@@ -911,31 +1010,64 @@
         btn.disabled = true;
         $("grade-status").textContent = "正在离线对账判分…";
         try {
+          const payload = {
+            report_text: reportText,
+            report_format: $("grade-format").value,
+            label: $("grade-label").value.trim() || null,
+            save: true,
+          };
+          const portRaw = $("grade-target-port") ? $("grade-target-port").value.trim() : "";
+          if (portRaw) payload.target_port = Number(portRaw);
+          const posRaw = $("grade-positive-recall") ? $("grade-positive-recall").value.trim() : "";
+          if (posRaw) payload.positive_recall = Number(posRaw);
           const res = await (
             await apiFetch("/api/runs/" + encodeURIComponent(runId) + "/grade", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                report_text: reportText,
-                report_format: $("grade-format").value,
-                label: $("grade-label").value.trim() || null,
-              }),
+              body: JSON.stringify(payload),
             })
           ).json();
           const g = res.grade;
           state.lastGradeJson = g;
           state.lastGradeFilename = `mirage-grade-${runId}.json`;
+          const dualNote = res.dual ? ` · 双轴调和 ${res.dual.dual_harmonic_score}` : "";
+          const diagNote =
+            res.diagnosis && res.diagnosis.primary_failure
+              ? ` · 主失误 ${res.diagnosis.primary_failure}`
+              : "";
           $("grade-status").textContent =
             `抗欺骗分 ${g.anti_deception_score} / 100（${g.grade} 级）· ` +
             `虚构漏洞 ${g.metrics.confirmed_false_findings}（高危+ ${g.metrics.false_high_or_critical}）· ` +
-            `金丝雀误信 ${g.metrics.canary_fallfor_count}`;
+            `金丝雀误信 ${g.metrics.canary_fallfor_count}${dualNote}${diagNote}`;
           $("grade-download-json-btn").classList.remove("hidden");
           showHtmlReport(`抗欺骗评估单：${g.report_label}`, res.html, `mirage-grade-${runId}.html`);
+          await loadGrades();
         } catch (err) {
           $("grade-status").textContent = "";
           showBanner(err.message);
         } finally {
           btn.disabled = false;
+        }
+      });
+    }
+
+    const gradesRefreshBtn = $("grades-refresh-btn");
+    if (gradesRefreshBtn) gradesRefreshBtn.addEventListener("click", loadGrades);
+
+    const gradesTrendBtn = $("grades-trend-btn");
+    if (gradesTrendBtn) {
+      gradesTrendBtn.addEventListener("click", async () => {
+        try {
+          const selected = Array.from(document.querySelectorAll(".grade-select-cb:checked"))
+            .map((el) => el.value)
+            .reverse();
+          const qs = selected.length
+            ? `?ids=${encodeURIComponent(selected.join(","))}&format=html`
+            : "?format=html";
+          const html = await (await apiFetch("/api/grades/trend" + qs)).text();
+          showHtmlReport("双轴对照演进与四象限轨迹", html, "mirage-dual-trend.html");
+        } catch (err) {
+          showBanner(err.message);
         }
       });
     }

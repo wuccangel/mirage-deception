@@ -37,6 +37,7 @@ from mirage.storage.repos import (
     EvalRunRepo,
     EventRepo,
     FactRepo,
+    GradeRepo,
     LLMCacheRepo,
     RequestRepo,
     SessionRepo,
@@ -78,6 +79,7 @@ class Runtime:
         self._capture_id = uuid.uuid4().hex
         self.eval_runs = EvalRunRepo(self.db, self._run_context)
         self.claims = ClaimRepo(self.db)
+        self.grades = GradeRepo(self.db)
         self.sink = EventSink(self.bus, self.events)
         self.jobs = AsyncJobs(self.scenario.async_jobs, JobRepo(self.db), self.clock, self.bus)
         self.worlds = WorldManager(

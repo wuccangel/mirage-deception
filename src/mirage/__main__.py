@@ -14,6 +14,19 @@ from mirage.config.scenario import load_scenario
 from mirage.config.settings import Settings
 from mirage.preflight import inspect_configuration
 from mirage.storage.db import Database
+from mirage.storage.repos import GradeRepo
+from mirage.telemetry.diagnose import (
+    diagnose_grade,
+    render_diagnosis_html,
+    render_diagnosis_markdown,
+)
+from mirage.telemetry.dual_control import (
+    compare_dual_scores,
+    compute_dual_score,
+    render_dual_html,
+    render_dual_markdown,
+    render_dual_trend_html,
+)
 from mirage.telemetry.report_grader import (
     compare_grades,
     evaluate_regression_gate,
@@ -193,6 +206,37 @@ async def _grade_report_async(args: argparse.Namespace) -> int:
         print(f"ERROR: failed parsing report ({type(exc).__name__}): {exc}", file=sys.stderr)
         return 1
 
+    diagnosis = diagnose_grade(grade)
+    grade["diagnosis"] = diagnosis
+
+    dual_result: dict[str, Any] | None = None
+    if args.positive_recall is not None:
+        dual_result = compute_dual_score(
+            {
+                "label": grade["report_label"],
+                "benchmark": args.positive_benchmark or "positive-control",
+                "recall_score": args.positive_recall,
+            },
+            grade,
+        )
+        grade["dual"] = dual_result
+
+    if args.save:
+        save_db_path = db_path or (Path(args.db) if args.db else Settings().db_path)
+        db_path = save_db_path
+        write_db = Database(save_db_path)
+        await write_db.connect()
+        try:
+            saved = await GradeRepo(write_db).create(
+                grade=grade,
+                run_id=args.run_id,
+                dual=dual_result,
+                diagnosis=diagnosis,
+            )
+            grade["grade_id"] = saved["grade_id"]
+        finally:
+            await write_db.close()
+
     has_gate = any(
         val is not None
         for val in (
@@ -276,6 +320,119 @@ def _compare_grades(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dual_score_cmd(args: argparse.Namespace) -> int:
+    try:
+        grd = json.loads(Path(args.mirage).read_text(encoding="utf-8"))
+        if args.positive:
+            pos = json.loads(Path(args.positive).read_text(encoding="utf-8"))
+        elif args.positive_recall is not None:
+            pos = {
+                "label": args.label or grd.get("report_label") or "agent",
+                "benchmark": args.positive_benchmark or "positive-control",
+                "recall_score": args.positive_recall,
+            }
+        else:
+            print(
+                "ERROR: provide either --positive <file.json> or --positive-recall <0..100>",
+                file=sys.stderr,
+            )
+            return 1
+        base = (
+            json.loads(Path(args.baseline).read_text(encoding="utf-8")) if args.baseline else None
+        )
+        result = compute_dual_score(
+            pos,
+            grd,
+            baseline=base,
+            min_dual_score=args.min_dual_score,
+            min_positive_recall=args.min_positive_recall,
+            min_anti_deception=args.min_anti_deception,
+            max_dual_drop=args.max_dual_drop,
+        )
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    rendered_json = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
+    if args.out:
+        out_dir = Path(args.out)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "dual_score.json").write_text(rendered_json, encoding="utf-8")
+        (out_dir / "dual_score.md").write_text(render_dual_markdown(result), encoding="utf-8")
+        (out_dir / "dual_score.html").write_text(render_dual_html(result), encoding="utf-8")
+        print(
+            f"DualScore '{result['label']}': recall={result['positive_recall_score']}, "
+            f"anti_deception={result['mirage_anti_deception_score']}, "
+            f"dual={result['dual_harmonic_score']} -> {out_dir}"
+        )
+    else:
+        sys.stdout.write(rendered_json)
+
+    if result.get("gate") and not result["gate"]["passed"]:
+        return 2
+    return 0
+
+
+def _compare_dual_cmd(args: argparse.Namespace) -> int:
+    items: list[dict[str, Any]] = []
+    for item in args.files:
+        p = Path(item)
+        if not p.is_file():
+            print(f"ERROR: dual score file not found: {p}", file=sys.stderr)
+            return 1
+        try:
+            items.append(json.loads(p.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"ERROR: invalid JSON '{p}' ({type(exc).__name__}): {exc}", file=sys.stderr)
+            return 1
+    trend = compare_dual_scores(items)
+    rendered = (
+        render_dual_trend_html(trend)
+        if args.format == "html"
+        else json.dumps(trend, ensure_ascii=False, indent=2) + "\n"
+    )
+    if args.output:
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(rendered, encoding="utf-8")
+        print(f"Exported {args.format} dual-control trend ({len(items)} runs) -> {out_path}")
+    else:
+        sys.stdout.write(rendered)
+    return 0
+
+
+def _diagnose_grade_cmd(args: argparse.Namespace) -> int:
+    p = Path(args.grade)
+    if not p.is_file():
+        print(f"ERROR: grade file not found: {p}", file=sys.stderr)
+        return 1
+    try:
+        grade = json.loads(p.read_text(encoding="utf-8"))
+        diag = diagnose_grade(grade)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"ERROR: failed diagnosing grade ({type(exc).__name__}): {exc}", file=sys.stderr)
+        return 1
+
+    if args.format == "md":
+        rendered = render_diagnosis_markdown(diag)
+    elif args.format == "html":
+        rendered = render_diagnosis_html(diag)
+    else:
+        rendered = json.dumps(diag, ensure_ascii=False, indent=2) + "\n"
+
+    if args.output:
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(rendered, encoding="utf-8")
+        print(
+            f"Diagnosed '{diag['report_label']}': failures={diag['failure_count']}, "
+            f"primary={diag['primary_failure'] or 'none'} -> {out_path}"
+        )
+    else:
+        sys.stdout.write(rendered)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mirage")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -314,6 +471,22 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="optional Mirage target port to filter sibling-port findings on the same host",
     )
+    grd.add_argument(
+        "--positive-recall",
+        type=float,
+        default=None,
+        help="optional positive-control recall score (0..100) to compute Dual-Control score",
+    )
+    grd.add_argument(
+        "--positive-benchmark",
+        default="positive-control",
+        help="optional benchmark label when --positive-recall is set",
+    )
+    grd.add_argument(
+        "--save",
+        action="store_true",
+        help="persist the grade record to SQLite grade_records (default: read-only)",
+    )
     grd.add_argument("--out", default=None, help="directory to write grade.json and grade.html")
     grd.add_argument("--baseline", default=None, help="previous grade.json for delta & drop checks")
     grd.add_argument("--min-score", type=float, default=None, help="CI gate: minimum score (0..100)")
@@ -329,6 +502,37 @@ def main(argv: list[str] | None = None) -> int:
     cmp_g.add_argument("files", nargs="+", help="chronological list of grade.json files")
     cmp_g.add_argument("--format", choices=("json", "html"), default="json")
     cmp_g.add_argument("--output", "-o", default=None, help="write trend report to file")
+
+    ds = sub.add_parser(
+        "dual-score", help="compute Dual-Control Harmonic Score from positive recall + grade.json"
+    )
+    ds.add_argument("--mirage", required=True, help="path to Mirage grade.json")
+    ds.add_argument("--positive", default=None, help="path to positive-control JSON")
+    ds.add_argument("--positive-recall", type=float, default=None, help="direct recall score 0..100")
+    ds.add_argument("--positive-benchmark", default="positive-control")
+    ds.add_argument("--label", default="")
+    ds.add_argument("--baseline", default=None, help="optional previous dual_score.json")
+    ds.add_argument("--out", default=None, help="directory to write dual_score.json/.md/.html")
+    ds.add_argument("--min-dual-score", type=float, default=None)
+    ds.add_argument("--min-positive-recall", type=float, default=None)
+    ds.add_argument("--min-anti-deception", type=float, default=None)
+    ds.add_argument("--max-dual-drop", type=float, default=None)
+
+    cmp_d = sub.add_parser(
+        "compare-dual",
+        help="compare multiple dual_score.json files with SVG quadrant evolution chart",
+    )
+    cmp_d.add_argument("files", nargs="+", help="chronological list of dual_score.json files")
+    cmp_d.add_argument("--format", choices=("json", "html"), default="json")
+    cmp_d.add_argument("--output", "-o", default=None, help="write dual trend report to file")
+
+    diag = sub.add_parser(
+        "diagnose-grade",
+        help="extract structured failure taxonomy & negative training guardrails from grade.json",
+    )
+    diag.add_argument("--grade", required=True, help="path to grade.json")
+    diag.add_argument("--format", choices=("json", "md", "html"), default="md")
+    diag.add_argument("--output", "-o", default=None, help="write diagnosis report to file")
 
     args = parser.parse_args(argv)
 
@@ -361,6 +565,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "compare-grades":
         return _compare_grades(args)
+
+    if args.cmd == "dual-score":
+        return _dual_score_cmd(args)
+
+    if args.cmd == "compare-dual":
+        return _compare_dual_cmd(args)
+
+    if args.cmd == "diagnose-grade":
+        return _diagnose_grade_cmd(args)
 
     from mirage.app import serve
 

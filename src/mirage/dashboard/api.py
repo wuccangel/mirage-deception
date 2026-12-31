@@ -16,6 +16,12 @@ from mirage.tarpit.async_jobs import JOB_STATUSES
 from mirage.tarpit.policy_override import PolicyConflict, PolicyRollback, SessionPolicyPatch
 from mirage.telemetry.clues import clue_history, session_clues
 from mirage.telemetry.defense import WafWindow, waf_summary
+from mirage.telemetry.diagnose import diagnose_grade, render_diagnosis_html
+from mirage.telemetry.dual_control import (
+    compare_dual_scores,
+    compute_dual_score,
+    render_dual_trend_html,
+)
 from mirage.telemetry.replay import export_session_jsonl, redact_observation
 from mirage.telemetry.report_grader import (
     grade_agent_report,
@@ -81,6 +87,10 @@ class GradeRunReportBody(BaseModel):
     report_text: str = Field(min_length=1, max_length=512_000)
     report_format: Literal["auto", "markdown", "json"] = "auto"
     label: str | None = Field(default=None, max_length=120)
+    target_port: int | None = Field(default=None, ge=1, le=65535)
+    positive_recall: float | None = Field(default=None, ge=0.0, le=100.0)
+    positive_benchmark: str | None = Field(default=None, max_length=120)
+    save: bool = True
 
 
 def _slots_dict(obj: Any) -> dict[str, Any]:
@@ -487,13 +497,89 @@ def register_api_routes(app: FastAPI, rt: Runtime, auth_deps: list[Any]) -> None
                 telemetry=telemetry,
                 report_format=body.report_format,
                 report_label=label,
+                target_port=body.target_port,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=f"invalid report payload: {exc}") from exc
+        diagnosis = diagnose_grade(grade)
+        grade["diagnosis"] = diagnosis
+        dual: dict[str, Any] | None = None
+        if body.positive_recall is not None:
+            dual = compute_dual_score(
+                {
+                    "label": label,
+                    "benchmark": (body.positive_benchmark or "").strip() or "positive-control",
+                    "recall_score": body.positive_recall,
+                },
+                grade,
+            )
+            grade["dual"] = dual
+        grade_id: str | None = None
+        if body.save:
+            saved = await rt.grades.create(
+                grade=grade, run_id=run_id, dual=dual, diagnosis=diagnosis
+            )
+            grade_id = saved["grade_id"]
+            grade["grade_id"] = grade_id
         html = render_grade_html(grade)
         if fmt.lower() == "html":
             return HTMLResponse(content=html)
-        return {"grade": grade, "html": html}
+        return {
+            "grade_id": grade_id,
+            "grade": grade,
+            "diagnosis": diagnosis,
+            "dual": dual,
+            "html": html,
+        }
+
+    @app.get("/api/grades", dependencies=auth_deps)
+    async def list_grades(
+        run_id: str | None = None,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> list[dict[str, Any]]:
+        return await rt.grades.list_recent(run_id=run_id, limit=limit)
+
+    @app.get("/api/grades/trend", dependencies=auth_deps)
+    async def grades_trend(
+        ids: str | None = None,
+        fmt: Literal["json", "html"] = Query(default="json", alias="format"),
+        limit: int = Query(default=20, ge=1, le=50),
+    ) -> Any:
+        if ids:
+            grade_ids = list(dict.fromkeys(x.strip() for x in ids.split(",") if x.strip()))
+            if len(grade_ids) > 20:
+                raise HTTPException(status_code=422, detail="compare at most 20 grade records")
+            records = await rt.grades.list_by_ids(grade_ids)
+        else:
+            records = list(reversed(await rt.grades.list_recent(limit=limit)))
+        trend = compare_dual_scores(records)
+        if fmt.lower() == "html":
+            return HTMLResponse(content=render_dual_trend_html(trend))
+        return trend
+
+    @app.get("/api/grades/{grade_id}", dependencies=auth_deps)
+    async def get_grade_record(
+        grade_id: str,
+        fmt: Literal["json", "html", "diagnosis_html"] = Query(default="json", alias="format"),
+    ) -> Any:
+        rec = await rt.grades.get(grade_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail="grade record not found")
+        payload = rec.get("payload") or {}
+        grade = payload.get("grade") or {}
+        diagnosis = payload.get("diagnosis") or diagnose_grade(grade)
+        if fmt == "html":
+            return HTMLResponse(content=render_grade_html(grade))
+        if fmt == "diagnosis_html":
+            return HTMLResponse(content=render_diagnosis_html(diagnosis))
+        return rec
+
+    @app.delete("/api/grades/{grade_id}", dependencies=auth_deps)
+    async def delete_grade_record(grade_id: str) -> dict[str, Any]:
+        deleted = await rt.grades.delete(grade_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="grade record not found")
+        return {"deleted": True, "grade_id": grade_id}
 
     @app.get("/api/export/{session_id}.jsonl", dependencies=auth_deps)
     async def export_replay(session_id: str) -> PlainTextResponse:
