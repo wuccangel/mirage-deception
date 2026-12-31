@@ -31,6 +31,8 @@ from mirage.gateway.shell import ShellContext, dispatch
 from mirage.gateway.stitcher import SessionStitcher
 from mirage.gateway.tripwires import TripwireMatcher
 from mirage.gateway.waf import blocked_response, match_rule
+from mirage.polymorphism.anti_fp import AntiFingerprintController
+from mirage.polymorphism.mapper import PolymorphicFacade, PolymorphicProfile, build_profile
 from mirage.storage.repos import CanaryRepo, EvalRunRepo, RequestRepo, SessionRepo
 from mirage.tarpit.async_jobs import AsyncJobs
 from mirage.tarpit.friction import FrictionController
@@ -65,6 +67,7 @@ class GatewayService:
         engine: ResponseEngine | None = None,
         eval_runs: EvalRunRepo | None = None,
         jobs: AsyncJobs | None = None,
+        polymorphic_profile: PolymorphicProfile | None = None,
     ) -> None:
         self._s = settings
         self._sc = scenario
@@ -75,6 +78,11 @@ class GatewayService:
         self._worlds = worlds
         self._orchestrator = orchestrator
         self._engine = engine
+        self.polymorphic_profile = polymorphic_profile or build_profile(
+            scenario.polymorphism, scenario
+        )
+        self.facade = PolymorphicFacade(self.polymorphic_profile)
+        self.anti_fp = AntiFingerprintController(enabled=self.polymorphic_profile.anti_fingerprint)
         self._friction = (
             orchestrator.friction
             if orchestrator is not None
@@ -302,12 +310,20 @@ class GatewayService:
             return self.shaper.finalize(info, uuid.uuid4().hex[:16], request.method)
 
         request_id = uuid.uuid4().hex[:16]
+        ext_info = info
+        info, is_canonical_probe = self.facade.translate_request(ext_info)
         canary_hits = self.detector.scan(info.scan_texts())
         jobs = self._job_routes if self._sc.async_jobs.enabled else None
         if jobs is not None and not jobs.matches(info):
             jobs = None
+        raw_cookie = ext_info.cookies.get(self.stitcher.cookie_name)
         stitched = await self.stitcher.resolve(info, canary_hits, cookie_only=jobs is not None)
         session_id = stitched.session.session_id
+        unknown_cookie = (
+            raw_cookie
+            if (raw_cookie and stitched.is_new and raw_cookie != session_id)
+            else None
+        )
 
         async with self._session_lock(session_id):
             # Reload authoritative session state under lock to prevent lost updates
@@ -339,11 +355,24 @@ class GatewayService:
                 session.session_id,
                 {
                     "method": info.method,
-                    "path": info.path[:256],
+                    "path": ext_info.path[:256],
                     "via": stitched.via,
                     "ip": info.client_ip,
                 },
             )
+            probe_signals = self.anti_fp.observe_request(
+                session.session_id,
+                ext_info,
+                now_ts,
+                is_canonical_probe=is_canonical_probe,
+                unknown_cookie=unknown_cookie,
+            )
+            for sig in probe_signals:
+                self._emit(
+                    EventType.ANTI_FP_PROBE_DETECTED,
+                    session.session_id,
+                    {"kind": sig.kind, "detail": sig.detail, "path": ext_info.path[:160]},
+                )
 
             # Filter before loading the virtual world or dispatching to any handler.
             orch_res: OrchestratorResult | None = None
@@ -353,54 +382,64 @@ class GatewayService:
             rule = None
             intents = None
             try:
-                if mode != "off":
-                    intents = classify_intents(
-                        info, canary_hits, decode_json_strings=(mode == "strict")
-                    )
-                    rule = match_rule(mode, intents, waf.extra_rules)
-                if rule is not None:
-                    event_id = self._emit(
-                        EventType.WAF_BLOCKED,
-                        session_id,
-                        {"request_id": request_id, "mode": mode, "rule": rule},
-                    )
-                    shell = blocked_response(
-                        self.shaper, info.path, request_id, event_id, rule, waf.brand
-                    )
-                elif jobs is not None:
-                    # Job lookups, including 404s, never enter chains or model fallback.
-                    shell = await jobs.dispatch(info, session_id, request_id)
+                if is_canonical_probe:
+                    shell = self.shaper.error(404, ext_info.path, request_id)
                 else:
-                    # D-E2: orchestrator → shell → Tier-3 fallback (404).
-                    world = await self._worlds.view_for(session)
-                    if self._orchestrator is not None:
-                        orch_res = await self._orchestrator.process(
-                            req=info,
-                            session=session,
-                            world=world,
-                            shaper=self.shaper,
-                            canary_hits=canary_hits,
-                            idle_gap=idle_gap,
-                            request_id=request_id,
-                            now_ts=now_ts,
-                            intents=intents,
-                            page_size_override=policy.page_size_override,
+                    if mode != "off":
+                        intents = classify_intents(
+                            info, canary_hits, decode_json_strings=(mode == "strict")
                         )
-                        intents = orch_res.intents
-                    if orch_res and orch_res.handled and orch_res.response is not None:
-                        shell = orch_res.response
+                        rule = match_rule(mode, intents, waf.extra_rules)
+                    if rule is not None:
+                        event_id = self._emit(
+                            EventType.WAF_BLOCKED,
+                            session_id,
+                            {"request_id": request_id, "mode": mode, "rule": rule},
+                        )
+                        shell = blocked_response(
+                            self.shaper, info.path, request_id, event_id, rule, waf.brand
+                        )
+                    elif jobs is not None:
+                        # Job lookups, including 404s, never enter chains or model fallback.
+                        shell = await jobs.dispatch(info, session_id, request_id)
                     else:
-                        ctx = ShellContext(
-                            info, world, self.shaper, self.matcher, request_id, now_ts
-                        )
-                        shell = await self._dispatch_shell(ctx, intents or [])
-                    if orch_res and orch_res.abandon_suspected and self._orchestrator is not None:
-                        shell = await self._orchestrator.apply_abandon_drop(
-                            session.session_id, world, shell
-                        )
+                        # D-E2: orchestrator → shell → Tier-3 fallback (404).
+                        world = await self._worlds.view_for(session)
+                        if self._orchestrator is not None:
+                            orch_res = await self._orchestrator.process(
+                                req=info,
+                                session=session,
+                                world=world,
+                                shaper=self.shaper,
+                                canary_hits=canary_hits,
+                                idle_gap=idle_gap,
+                                request_id=request_id,
+                                now_ts=now_ts,
+                                intents=intents,
+                                page_size_override=policy.page_size_override,
+                            )
+                            intents = orch_res.intents
+                        if orch_res and orch_res.handled and orch_res.response is not None:
+                            shell = orch_res.response
+                        else:
+                            ctx = ShellContext(
+                                info, world, self.shaper, self.matcher, request_id, now_ts
+                            )
+                            shell = await self._dispatch_shell(ctx, intents or [])
+                        if (
+                            orch_res
+                            and orch_res.abandon_suspected
+                            and self._orchestrator is not None
+                        ):
+                            shell = await self._orchestrator.apply_abandon_drop(
+                                session.session_id, world, shell
+                            )
             except Exception:
                 log.exception("unhandled error dispatching %s %s", info.method, info.path[:200])
                 shell = self.shaper.error(500, info.path, request_id)
+            shell = self.facade.translate_response(
+                shell, protected_tokens=self._worlds.known_canaries
+            )
 
             # A marker observed in another run must not mutate a closed run's counters.
             for tok in canary_hits:
@@ -506,7 +545,12 @@ class GatewayService:
                 chain_stage=chain_stage,
             )
 
-        artificial_delay_ms = await self._latency(depth, policy.latency_multiplier)
+        jitter_mult = (
+            self.anti_fp.latency_jitter_factor(session.world_seed, session.request_count)
+            if self.anti_fp.enabled
+            else 1.0
+        )
+        artificial_delay_ms = await self._latency(depth, policy.latency_multiplier * jitter_mult)
         self._emit(
             EventType.RESPONSE_SENT,
             session_id,

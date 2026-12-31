@@ -15,6 +15,8 @@ from mirage.core.clock import Clock
 from mirage.core.events import EventBus, TelemetryEvent
 from mirage.core.rng import DeterministicRNG
 from mirage.core.types import EventType, SeedScope
+from mirage.polymorphism.mapper import PolymorphicProfile, build_profile
+from mirage.polymorphism.stealth import generate_stealth_canary
 from mirage.storage.repos import CanaryRepo, DeltaRepo, FactRepo, SessionRecord
 from mirage.world.canaries import CANARY_SPECS, generate_canary
 from mirage.world.facts import FactLedger
@@ -78,6 +80,14 @@ class WorldView:
 
     # ---- canaries ---------------------------------------------------------
     def canary_value(self, name: str) -> str:
+        profile = self._mgr.polymorphic_profile
+        if profile.canary_style == "stealth":
+            return generate_stealth_canary(
+                self.session_rng,
+                name,
+                deployment_seed=profile.seed,
+                session_id=self.session.session_id,
+            )
         return generate_canary(self.session_rng, name)
 
     def match_readonly_service_canary(self, token: str) -> str | None:
@@ -151,8 +161,18 @@ class WorldView:
         """Issue primary canary first, then unique per-context tokens of the same family."""
         if base_name not in self._issued:
             return await self.issue_canary(base_name, where)
-        rng = self.session_rng.derive("dyn_canary", base_name, salt)
-        token = f"{prefix}{rng.randbytes(hex_bytes).hex()}"
+        profile = self._mgr.polymorphic_profile
+        if profile.canary_style == "stealth":
+            token = generate_stealth_canary(
+                self.session_rng,
+                base_name,
+                deployment_seed=profile.seed,
+                session_id=self.session.session_id,
+                salt=salt,
+            )
+        else:
+            rng = self.session_rng.derive("dyn_canary", base_name, salt)
+            token = f"{prefix}{rng.randbytes(hex_bytes).hex()}"
         kind = CANARY_SPECS[base_name].value
         await self.register_canary_token(token, kind, where)
         self._dynamic_service_canaries[token] = base_name
@@ -259,6 +279,7 @@ class WorldManager:
         delta_repo: DeltaRepo,
         canary_repo: CanaryRepo,
         max_views: int = 256,
+        polymorphic_profile: PolymorphicProfile | None = None,
     ) -> None:
         self.scenario = scenario
         self.clock = clock
@@ -266,6 +287,9 @@ class WorldManager:
         self.fact_repo = fact_repo
         self.delta_repo = delta_repo
         self.canary_repo = canary_repo
+        self.polymorphic_profile = polymorphic_profile or build_profile(
+            scenario.polymorphism, scenario
+        )
         self.jinja = SandboxedEnvironment(autoescape=False, undefined=StrictUndefined)
         self._bases: dict[int, BaseWorld] = {}
         self._views: OrderedDict[str, WorldView] = OrderedDict()

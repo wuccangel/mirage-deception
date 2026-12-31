@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import secrets
 from pathlib import Path
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from mirage.config.scenario import ProtocolsCfg
-from mirage.core.types import DeploymentMode
+from mirage.config.scenario import PolymorphismCfg, ProtocolsCfg
+from mirage.core.types import CanaryStyle, DeploymentMode, PolymorphicIndustry
 
 DEFAULT_ADMIN_TOKEN = "change-me-in-production"
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
@@ -33,6 +34,12 @@ class Settings(BaseSettings):
 
     # Unset inherits the scenario; an explicit False is a deployment-wide kill switch.
     protocols_enabled: bool | None = None
+
+    # Optional Phase 10 anti-contamination polymorphism overrides.
+    polymorphic_enabled: bool | None = None
+    polymorphic_seed: int | None = Field(None, ge=0, le=2_147_483_647)
+    polymorphic_industry: PolymorphicIndustry | None = None
+    canary_style: CanaryStyle | None = None
 
     # Off-path monitoring and automatic enforcement require separate opt-ins.
     director_enabled: bool = False
@@ -72,6 +79,26 @@ class Settings(BaseSettings):
                 if port in (self.target_port, self.admin_port):
                     raise ValueError(f"protocols.{name}_port conflicts with target or admin port")
         return cfg.model_copy(update={"enabled": enabled})
+
+    def resolve_polymorphism(self, cfg: PolymorphismCfg, base_seed: int) -> PolymorphismCfg:
+        enabled = cfg.enabled if self.polymorphic_enabled is None else self.polymorphic_enabled
+        raw_seed = cfg.seed if self.polymorphic_seed is None else self.polymorphic_seed
+        if raw_seed == 0:
+            resolved_seed = secrets.randbelow(2_147_483_646) + 1
+        elif raw_seed is not None:
+            resolved_seed = raw_seed
+        else:
+            resolved_seed = base_seed
+        industry = cfg.industry if self.polymorphic_industry is None else self.polymorphic_industry
+        canary_style = cfg.canary_style if self.canary_style is None else self.canary_style
+        return cfg.model_copy(
+            update={
+                "enabled": enabled,
+                "seed": resolved_seed,
+                "industry": industry,
+                "canary_style": canary_style,
+            }
+        )
 
     @model_validator(mode="after")
     def _guard_admin_surface(self) -> Settings:

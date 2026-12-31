@@ -9,7 +9,14 @@ from typing import Annotated, Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from mirage.core.types import ProtocolName, SeedScope, WafMode
+from mirage.core.types import (
+    CanaryStyle,
+    ErrorStyle,
+    PolymorphicIndustry,
+    ProtocolName,
+    SeedScope,
+    WafMode,
+)
 from mirage.core.waf_rules import RULES
 
 
@@ -275,12 +282,24 @@ class ProtocolsCfg(_Strict):
         return self
 
 
+class PolymorphismCfg(_Strict):
+    enabled: bool = Field(False, strict=True)
+    seed: int | None = Field(None, ge=0, le=2_147_483_647)
+    industry: PolymorphicIndustry = "auto"
+    canary_style: CanaryStyle = "legacy"
+    reject_canonical_paths: bool = Field(True, strict=True)
+    field_aliasing: bool = Field(True, strict=True)
+    error_style: ErrorStyle = "auto"
+    anti_fingerprint: bool = Field(True, strict=True)
+
+
 class Scenario(_Strict):
     persona: PersonaCfg
     world: WorldCfg
     gateway: GatewayCfg = Field(default_factory=GatewayCfg)
     protocols: ProtocolsCfg = Field(default_factory=ProtocolsCfg)
     async_jobs: AsyncJobsCfg = Field(default_factory=AsyncJobsCfg)
+    polymorphism: PolymorphismCfg = Field(default_factory=PolymorphismCfg)
     clue_tracking_ttl_seconds: int = Field(86400, strict=True, ge=60, le=2592000)
     chains: ChainsCfg = Field(default_factory=ChainsCfg)
     friction: FrictionCfg = Field(default_factory=FrictionCfg)

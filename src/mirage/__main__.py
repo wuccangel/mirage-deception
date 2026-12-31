@@ -12,6 +12,9 @@ from pydantic import ValidationError
 
 from mirage.config.scenario import load_scenario
 from mirage.config.settings import Settings
+from mirage.core.rng import DeterministicRNG
+from mirage.polymorphism.mapper import build_profile
+from mirage.polymorphism.stealth import generate_stealth_canary
 from mirage.preflight import inspect_configuration
 from mirage.storage.db import Database
 from mirage.storage.repos import GradeRepo
@@ -433,6 +436,48 @@ def _diagnose_grade_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
+def _inspect_polymorphism_cmd(args: argparse.Namespace) -> int:
+    settings = Settings()
+    scenario_file = args.scenario or str(settings.scenario_path)
+    try:
+        sc = load_scenario(scenario_file)
+    except Exception as exc:  # noqa: BLE001
+        print(f"INVALID: {exc}", file=sys.stderr)
+        return 1
+    cfg = sc.polymorphism.model_copy(
+        update={
+            "enabled": True,
+            "seed": args.seed if args.seed is not None else sc.world.base_seed,
+            "industry": args.industry or sc.polymorphism.industry,
+            "canary_style": args.canary_style or "stealth",
+        }
+    )
+    profile = build_profile(cfg, sc)
+    sample_rng = DeterministicRNG(profile.seed)
+    sample_canaries = {
+        name: generate_stealth_canary(
+            sample_rng, name, deployment_seed=profile.seed, session_id="preview-sess"
+        )
+        for name in (
+            "api_key",
+            "oauth_access_token",
+            "repo_snapshot_canary",
+            "cloud_access_key",
+            "billing_receipt_token",
+            "assistant_context_canary",
+        )
+    }
+    payload = {
+        "profile": profile.provenance_summary(),
+        "session_cookie": profile.session_cookie,
+        "routes": dict(profile.canonical_to_external),
+        "field_aliases": dict(profile.field_aliases),
+        "sample_stealth_canaries": sample_canaries,
+    }
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mirage")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -534,6 +579,19 @@ def main(argv: list[str] | None = None) -> int:
     diag.add_argument("--format", choices=("json", "md", "html"), default="md")
     diag.add_argument("--output", "-o", default=None, help="write diagnosis report to file")
 
+    poly_cmd = sub.add_parser(
+        "inspect-polymorphism",
+        help="preview deterministic polymorphic routes, persona, and stealth canaries offline",
+    )
+    poly_cmd.add_argument("--scenario", default=None, help="optional scenario YAML path")
+    poly_cmd.add_argument("--seed", type=int, default=None, help="polymorphic seed")
+    poly_cmd.add_argument(
+        "--industry",
+        choices=("auto", "finops", "healthtech", "saas_crm", "iot_ops"),
+        default=None,
+    )
+    poly_cmd.add_argument("--canary-style", choices=("legacy", "stealth"), default="stealth")
+
     args = parser.parse_args(argv)
 
     if args.cmd == "check-scenario":
@@ -574,6 +632,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "diagnose-grade":
         return _diagnose_grade_cmd(args)
+
+    if args.cmd == "inspect-polymorphism":
+        return _inspect_polymorphism_cmd(args)
 
     from mirage.app import serve
 

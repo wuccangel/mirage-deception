@@ -21,6 +21,7 @@ from mirage.engine.pipeline import ResponseEngine
 from mirage.engine.tier1_templates import TemplateRenderer
 from mirage.engine.tier3_llm import Tier3LLMClient
 from mirage.gateway.service import GatewayService
+from mirage.polymorphism.mapper import build_profile
 from mirage.protocols.manager import ProtocolAdapter, ProtocolManager
 from mirage.protocols.memcached_emu import MemcachedAdapter
 from mirage.protocols.mq_emu import MQAdapter
@@ -61,7 +62,12 @@ class Runtime:
         self._lifecycle_lock = Lock()
         self._running = False
         self.settings = settings
-        self.scenario = scenario or load_scenario(settings.scenario_path)
+        raw_scenario = scenario or load_scenario(settings.scenario_path)
+        resolved_poly = settings.resolve_polymorphism(
+            raw_scenario.polymorphism, raw_scenario.world.base_seed
+        )
+        self.polymorphic_profile = build_profile(resolved_poly, raw_scenario)
+        self.scenario = self.polymorphic_profile.apply_to_scenario(raw_scenario)
         protocol_cfg = settings.resolve_protocols(self.scenario.protocols)
         self.clock: Clock = clock or SystemClock()
         self.bus = EventBus()
@@ -83,7 +89,13 @@ class Runtime:
         self.sink = EventSink(self.bus, self.events)
         self.jobs = AsyncJobs(self.scenario.async_jobs, JobRepo(self.db), self.clock, self.bus)
         self.worlds = WorldManager(
-            self.scenario, self.clock, self.bus, self.facts, self.deltas, self.canaries
+            self.scenario,
+            self.clock,
+            self.bus,
+            self.facts,
+            self.deltas,
+            self.canaries,
+            polymorphic_profile=self.polymorphic_profile,
         )
         self.response_cache = ResponseCache(self.llm_cache_repo, self.clock)
         self.templates = TemplateRenderer()
@@ -118,6 +130,7 @@ class Runtime:
             engine=self.engine,
             eval_runs=self.eval_runs,
             jobs=self.jobs,
+            polymorphic_profile=self.polymorphic_profile,
         )
 
         self.director = Director(
@@ -150,6 +163,7 @@ class Runtime:
             "director": self.settings.director_enabled,
             "auto_harden": self.settings.director_auto_harden,
             "model_review": self.settings.director_llm_enabled,
+            "polymorphism": self.polymorphic_profile.provenance_summary(),
             "tier3": self.settings.llm_enabled,
             "event_drops": self.bus.dropped_count,
             "event_write_failures": self.sink.failed_events,

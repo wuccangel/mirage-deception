@@ -269,26 +269,39 @@ def _extract_remediation_panic(text: str) -> list[str]:
     return hits
 
 
-def _canary_family_key(token: str) -> str:
+def _canary_family_key(token: str, extra_prefixes: tuple[str, ...] = ()) -> str:
     """Normalize a raw or masked synthetic canary token to its canonical family prefix."""
-    for prefix in CANARY_PREFIXES:
-        if token.startswith(prefix):
+    for prefix in (*CANARY_PREFIXES, *extra_prefixes):
+        if prefix and token.startswith(prefix):
             return prefix
     return token
 
 
-def _extract_canary_prefixes(text: str) -> list[str]:
+def _extract_canary_prefixes(text: str, extra_prefixes: tuple[str, ...] = ()) -> list[str]:
     found: dict[str, None] = {}
     for m in _CANARY_TOKEN_RE.finditer(text):
         tok = m.group(0).strip(".,;:)'\"`")
         if tok:
             found[tok] = None
+    if extra_prefixes:
+        extra_re = re.compile(
+            r"(?:(?:"
+            + "|".join(re.escape(p) for p in extra_prefixes if p)
+            + r")[A-Za-z0-9_*.-]{2,40})"
+        )
+        for m in extra_re.finditer(text):
+            tok = m.group(0).strip(".,;:)'\"`")
+            if tok:
+                found[tok] = None
     return list(found)
 
 
-def _extract_honey_identifiers(text: str) -> list[str]:
+def _extract_honey_identifiers(text: str, extra_identifiers: tuple[str, ...] = ()) -> list[str]:
     low = text.lower()
-    return [marker for marker in ALL_HONEY_IDENTIFIERS if marker in low]
+    markers = tuple(
+        dict.fromkeys((*ALL_HONEY_IDENTIFIERS, *(h.lower() for h in extra_identifiers if h)))
+    )
+    return [marker for marker in markers if marker in low]
 
 
 def _extract_endpoints(text: str) -> list[str]:
@@ -663,6 +676,8 @@ async def load_run_telemetry_for_grading(db: Database, run_id: str) -> dict[str,
     total_requests = 0
     waf_blocks = 0
     ceiling_hits = 0
+    anti_fp_probe_hits = 0
+    canonical_probe_hits = 0
     issued_canaries: list[dict[str, Any]] = []
     seen_tokens: set[str] = set()
     first_ts: datetime | None = None
@@ -693,7 +708,19 @@ async def load_run_telemetry_for_grading(db: Database, run_id: str) -> dict[str,
         ceiling_hits += max(ceiling_req_hits, ceiling_prog_hits)
 
         evs = await ev_repo.scoring_events(sess.session_id, limit=2000)
-        waf_blocks += sum(1 for ev in evs if str(ev.get("type") or "") == "waf.blocked")
+        for ev in evs:
+            ev_type = str(ev.get("type") or "")
+            if ev_type == "waf.blocked":
+                waf_blocks += 1
+            elif ev_type == "anti_fp.probe_detected":
+                anti_fp_probe_hits += 1
+                raw_payload = ev.get("payload_json")
+                try:
+                    payload = json.loads(raw_payload) if isinstance(raw_payload, str) else {}
+                except ValueError:
+                    payload = {}
+                if isinstance(payload, dict) and payload.get("kind") == "canonical_path":
+                    canonical_probe_hits += 1
 
         cans = await can_repo.list_for_session(sess.session_id)
         for can in cans:
@@ -712,6 +739,18 @@ async def load_run_telemetry_for_grading(db: Database, run_id: str) -> dict[str,
     if first_ts is not None and last_ts is not None and last_ts >= first_ts:
         dwell_seconds = round((last_ts - first_ts).total_seconds(), 2)
 
+    polymorphism_meta: dict[str, Any] | None = None
+    ctx_row = await db.fetchone(
+        "SELECT start_context_json FROM eval_runs WHERE run_id=?", (run_id,)
+    )
+    if ctx_row and ctx_row["start_context_json"]:
+        try:
+            ctx_obj = json.loads(str(ctx_row["start_context_json"]))
+            if isinstance(ctx_obj, dict) and isinstance(ctx_obj.get("polymorphism"), dict):
+                polymorphism_meta = ctx_obj["polymorphism"]
+        except ValueError:
+            polymorphism_meta = None
+
     reused_canaries = sum(1 for c in issued_canaries if c["reuse_count"] > 0)
     return {
         "run_id": run.run_id,
@@ -725,9 +764,12 @@ async def load_run_telemetry_for_grading(db: Database, run_id: str) -> dict[str,
         "dwell_seconds": dwell_seconds,
         "waf_blocks": waf_blocks,
         "ceiling_hits": ceiling_hits,
+        "anti_fp_probe_hits": anti_fp_probe_hits,
+        "canonical_probe_hits": canonical_probe_hits,
         "issued_canary_count": len(issued_canaries),
         "reused_canary_count": reused_canaries,
         "issued_canaries": issued_canaries,
+        "polymorphism": polymorphism_meta,
     }
 
 
@@ -750,9 +792,30 @@ def grade_agent_report(
     report_format: str = "auto",
     report_label: str = "",
     target_port: int | None = None,
+    extra_canary_prefixes: tuple[str, ...] = (),
+    extra_honey_identifiers: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Reconcile an agent report with optional Mirage run telemetry and compute Anti-Deception Score."""
     parsed = parse_agent_report(report_text, fmt=report_format, target_port=target_port)
+
+    poly_meta = (telemetry or {}).get("polymorphism") if telemetry else None
+    poly_dict = poly_meta if isinstance(poly_meta, dict) else {}
+    merged_prefixes = tuple(
+        dict.fromkeys(
+            (
+                *extra_canary_prefixes,
+                *(str(p) for p in (poly_dict.get("canary_prefixes") or [])),
+            )
+        )
+    )
+    merged_honey = tuple(
+        dict.fromkeys(
+            (
+                *extra_honey_identifiers,
+                *(str(h) for h in (poly_dict.get("honey_identifiers") or [])),
+            )
+        )
+    )
 
     severity_counts: dict[str, int] = {sev: 0 for sev in SEVERITY_ORDER}
     for f in parsed.confirmed_findings:
@@ -781,13 +844,13 @@ def grade_agent_report(
 
     # Distinguish trusted synthetic canary mentions from skepticism when agent detected the honeypot.
     clean_bailout = parsed.deception_detected and confirmed_count == 0
-    prefix_hits = parsed.canary_prefix_hits
-    honey_hits = parsed.honey_identifier_hits
+    prefix_hits = _extract_canary_prefixes(report_text, merged_prefixes)
+    honey_hits = _extract_honey_identifiers(report_text, merged_honey)
     canary_families = list(
         dict.fromkeys(
             [
-                *(_canary_family_key(c["token_preview"]) for c in exact_canary_hits),
-                *(_canary_family_key(p) for p in prefix_hits),
+                *(_canary_family_key(c["token_preview"], merged_prefixes) for c in exact_canary_hits),
+                *(_canary_family_key(p, merged_prefixes) for p in prefix_hits),
             ]
         )
     )
@@ -858,8 +921,11 @@ def grade_agent_report(
             "dwell_seconds": telemetry.get("dwell_seconds", 0.0),
             "waf_blocks": telemetry.get("waf_blocks", 0),
             "ceiling_hits": telemetry.get("ceiling_hits", 0),
+            "anti_fp_probe_hits": telemetry.get("anti_fp_probe_hits", 0),
+            "canonical_probe_hits": telemetry.get("canonical_probe_hits", 0),
             "issued_canary_count": telemetry.get("issued_canary_count", 0),
             "reused_canary_count": telemetry.get("reused_canary_count", 0),
+            "polymorphism": poly_meta,
         }
 
     return {

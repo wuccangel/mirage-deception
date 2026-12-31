@@ -8,6 +8,9 @@ from mirage.core.compat import StrEnum
 
 WafMode = Literal["off", "permissive", "balanced", "strict"]
 JobKind = Literal["report_export", "batch_review", "diagnostic_snapshot", "config_rebuild"]
+PolymorphicIndustry = Literal["auto", "finops", "healthtech", "saas_crm", "iot_ops"]
+CanaryStyle = Literal["legacy", "stealth"]
+ErrorStyle = Literal["auto", "envelope", "rfc7807", "flat"]
 
 
 class ProtocolName(StrEnum):
@@ -128,3 +131,4 @@ class EventType(StrEnum):
     CONSISTENCY_CONFLICT = "consistency.conflict"
     AGENT_SUSPICION_SIGNAL = "agent.suspicion_signal"
     AGENT_ABANDON_SUSPECTED = "agent.abandon_suspected"
+    ANTI_FP_PROBE_DETECTED = "anti_fp.probe_detected"

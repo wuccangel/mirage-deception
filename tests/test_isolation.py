@@ -159,6 +159,10 @@ def test_layer_dependency_direction():
         "engine": {"tarpit", "gateway", "telemetry", "dashboard", "runtime", "app"},
         "tarpit": {"gateway", "telemetry", "dashboard", "runtime", "app"},
         "telemetry": {"world", "engine", "tarpit", "gateway", "dashboard", "runtime", "app"},
+        "polymorphism": {
+            "storage", "world", "engine", "tarpit",
+            "gateway", "telemetry", "dashboard", "runtime", "app",
+        },
     }
     violations: list[tuple[str, str]] = []
     for layer, forbidden in forbidden_by_layer.items():
