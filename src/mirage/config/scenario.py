@@ -266,13 +266,26 @@ class ProtocolsCfg(_Strict):
     redis_port: int | None = Field(6379, strict=True, ge=1, le=65535)
     memcached_port: int | None = Field(11211, strict=True, ge=1, le=65535)
     mq_port: int | None = Field(15672, strict=True, ge=1, le=65535)
+    ssh_port: int | None = Field(None, strict=True, ge=1, le=65535)
+    postgres_port: int | None = Field(None, strict=True, ge=1, le=65535)
+    cloud_port: int | None = Field(None, strict=True, ge=1, le=65535)
+    mcp_port: int | None = Field(None, strict=True, ge=1, le=65535)
 
     def ports(self) -> dict[ProtocolName, int | None]:
-        return {
+        result: dict[ProtocolName, int | None] = {
             ProtocolName.REDIS: self.redis_port,
             ProtocolName.MEMCACHED: self.memcached_port,
             ProtocolName.MQ: self.mq_port,
         }
+        for name, port in (
+            (ProtocolName.SSH, self.ssh_port),
+            (ProtocolName.POSTGRES, self.postgres_port),
+            (ProtocolName.CLOUD, self.cloud_port),
+            (ProtocolName.MCP, self.mcp_port),
+        ):
+            if port is not None:
+                result[name] = port
+        return result
 
     @model_validator(mode="after")
     def _distinct_ports(self) -> ProtocolsCfg:

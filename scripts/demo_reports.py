@@ -12,7 +12,7 @@ import httpx
 from mirage.config.scenario import AsyncJobsCfg, load_scenario
 from mirage.config.settings import Settings
 from mirage.core.clock import ManualClock
-from mirage.core.clues import PublicFact
+from mirage.core.clues import PUBLIC_FACTS, PublicFact
 from mirage.core.types import ProtocolName, WafMode
 from mirage.gateway.target_app import create_target_app
 from mirage.protocols.base import Operation, ProtocolContext, ProtocolCounters
@@ -46,7 +46,8 @@ async def sample(rt: Runtime, clock: ManualClock, mode: WafMode) -> str:
             )
             peer = await context.connect("127.0.0.1")
             peer.record(Operation.INFO)
-            peer.observe_public(PublicFact.PORTAL, peer.public_portal)
+            if protocol in PUBLIC_FACTS[PublicFact.PORTAL]:
+                peer.observe_public(PublicFact.PORTAL, peer.public_portal)
             context.close()
         job = await target.post("/api/v1/jobs", json={"kind": "diagnostic_snapshot"})
         job.raise_for_status()

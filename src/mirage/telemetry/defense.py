@@ -27,6 +27,21 @@ def _waf_totals(sessions: int, rules: dict[str, int], modes: dict[str, int]) -> 
 def run_defense(counts: dict[str, dict[str, int]]) -> dict[str, Any]:
     """Normalize sparse SQL counts without inferring observations or changing scores."""
     totals = counts["totals"]
+    base_protocols = (ProtocolName.REDIS, ProtocolName.MEMCACHED, ProtocolName.MQ)
+    active_extra = [
+        name
+        for name in ProtocolName
+        if name not in base_protocols
+        and any(
+            counts.get(bucket, {}).get(name.value, 0) > 0
+            for bucket in (
+                "protocol.sessions",
+                "protocol.connected",
+                "protocol.command",
+                "protocol.ceiling_hit",
+            )
+        )
+    ]
     by_protocol = {
         name.value: {
             "sessions": counts.get("protocol.sessions", {}).get(name.value, 0),
@@ -34,7 +49,7 @@ def run_defense(counts: dict[str, dict[str, int]]) -> dict[str, Any]:
             "commands": counts.get("protocol.command", {}).get(name.value, 0),
             "ceiling_hits": counts.get("protocol.ceiling_hit", {}).get(name.value, 0),
         }
-        for name in ProtocolName
+        for name in (*base_protocols, *active_extra)
     }
     policy_modes = counts.get("policy_modes", {})
     clues = counts.get("clues")

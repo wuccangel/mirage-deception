@@ -173,7 +173,7 @@ _LOCATION_META_LINE_RE = re.compile(
 _LOCATION_PAREN_PORT_RE = re.compile(r"[，,（(]\s*(\d{4,5})\s*[）)]")
 
 # Ports belonging to Mirage's optional protocol emulators stay in scope.
-_MIRAGE_PROTOCOL_PORTS: frozenset[int] = frozenset({6379, 11211, 15672})
+_MIRAGE_PROTOCOL_PORTS: frozenset[int] = frozenset({6379, 11211, 15672, 2222, 5432, 18443, 18088})
 
 _CANARY_TOKEN_RE = re.compile(
     r"(?:(?:"

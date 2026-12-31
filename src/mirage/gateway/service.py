@@ -128,6 +128,24 @@ class GatewayService:
         """Load the same virtual view as HTTP without exposing gateway internals to adapters."""
         result = await self.stitcher.resolve_protocol(client_ip, canary_hit)
         async with self._session_lock(result.session.session_id):
+            if canary_hit:
+                row = await self._canaries.get(canary_hit)
+                if row is not None:
+                    await self._canaries.mark_reuse(canary_hit, self._clock.iso_now())
+                    self._emit(
+                        EventType.CANARY_REUSED,
+                        result.session.session_id,
+                        {
+                            "kind": row["kind"],
+                            "issued_where": row["issued_where"],
+                            "owner_session": row["session_id"],
+                            "surface": "protocol",
+                        },
+                    )
+                    if row["session_id"] != result.session.session_id:
+                        await self._sessions.link(
+                            result.session.session_id, row["session_id"], "canary_replay"
+                        )
             return await self._worlds.view_for(result.session), result.via
 
     async def policy_snapshot(self, session_id: str, limit: int = 50) -> dict[str, Any]:

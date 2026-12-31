@@ -22,10 +22,14 @@ from mirage.engine.tier1_templates import TemplateRenderer
 from mirage.engine.tier3_llm import Tier3LLMClient
 from mirage.gateway.service import GatewayService
 from mirage.polymorphism.mapper import build_profile
+from mirage.protocols.cloud_emu import CloudControlAdapter
 from mirage.protocols.manager import ProtocolAdapter, ProtocolManager
+from mirage.protocols.mcp_emu import McpAdapter
 from mirage.protocols.memcached_emu import MemcachedAdapter
 from mirage.protocols.mq_emu import MQAdapter
+from mirage.protocols.pg_emu import PostgresAdapter
 from mirage.protocols.redis_emu import RedisAdapter
+from mirage.protocols.ssh_emu import SshAdapter
 from mirage.storage.activity import ActivityRepo
 from mirage.storage.clues import ClueRepo
 from mirage.storage.db import Database
@@ -144,6 +148,10 @@ class Runtime:
                 ProtocolName.REDIS: RedisAdapter(),
                 ProtocolName.MEMCACHED: MemcachedAdapter(),
                 ProtocolName.MQ: MQAdapter(),
+                ProtocolName.SSH: SshAdapter(),
+                ProtocolName.POSTGRES: PostgresAdapter(),
+                ProtocolName.CLOUD: CloudControlAdapter(),
+                ProtocolName.MCP: McpAdapter(),
             }
         for name, adapter in protocol_adapters.items():
             self.protocols.register(name, adapter)

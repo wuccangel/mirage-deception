@@ -17,6 +17,10 @@ class ProtocolName(StrEnum):
     REDIS = "redis"
     MEMCACHED = "memcached"
     MQ = "mq"
+    SSH = "ssh"
+    POSTGRES = "postgres"
+    CLOUD = "cloud"
+    MCP = "mcp"
 
 
 class DeploymentMode(StrEnum):
